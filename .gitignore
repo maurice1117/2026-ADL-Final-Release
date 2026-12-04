@@ -20,3 +20,8 @@ agents/**/checkpoint/*
 # the sample agent's untrained LoRA (rank 1, a few MB) is committed as a working example
 !agents/example_student/*/checkpoint/
 !agents/example_student/*/checkpoint/*
+
+# Local agent skills
+.agents/
+.claude/
+skills-lock.json
