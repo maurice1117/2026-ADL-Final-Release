@@ -211,3 +211,11 @@ def test_cli_dry_run_only_with_real_runs_nothing(tmp_path, standins, out_root, m
     res = mz.run_all(cfg, plan, repo_root=REPO, runs_dir=tmp_path / "runs", out_root=out_root,
                      mock_run=False, real=True)
     assert res["run_dir"] is None
+
+
+def test_ta_padding_copies_are_not_extra_anchors(tmp_path, standins, out_root):
+    # M1a: 3 B0 sellers + 3 TA = 6 -> 2 markets of 5; the engine pads with a TA copy (_2)
+    cfg = make_cfg(tmp_path, standins, variants=["B0"], replicas=3)
+    m = mz.materialize(cfg, launch(cfg, tmp_path), repo_root=REPO, out_root=out_root)
+    res = mz.dry_run(m, mz.expected_seats(m, students=3))
+    assert res["markets"] == 2

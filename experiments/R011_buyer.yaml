@@ -1,0 +1,28 @@
+# M1a baseline (EXPERIMENT_PLAN §5 M1, tracker R011): B0 only, 3 replicas + 3 TA anchors, E1, rotate off.
+run_id: R011
+milestone: M1a
+hypothesis: >
+  B0 (identity LoRA + Default persona) buyers run end to end under vLLM; this measures the
+  real per-market wall time, no_call rate and the per-agent-market score SD needed to size M3.
+baseline: B0 (identity LoRA + Default persona); TA anchors
+variables:
+  - none (single-variant baseline)
+metrics:
+  - anchor score
+  - no_call rate
+  - wall time per market
+  - per agent-market score SD
+success_criteria: >
+  Run completes with ~1 market(s); metrics, failure labels and SD are produced. Gate to M2:
+  wall time <= 40 min per market (else stop and re-plan with the user).
+compute_budget_gpu_h: 0.6   # 1 market x up to 30 min + vLLM start (plan §6.4)
+role: buyer
+phase: 2
+item_list: scenarios/public/items_example.json   # E1 (public)
+rotate: false
+seed: 0
+variants:
+  - name: B0
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: agents/example_student/buyer/persona_1.md
+    replicas: 3

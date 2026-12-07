@@ -276,7 +276,8 @@ def check_seats(m: Materialized, stdout: str, expected: dict | None = None) -> d
         if len(stud) != exp["students"] or len(set(stud)) != len(stud):
             problems.append(f"economy {rep}: {len(stud)} student seats ({len(set(stud))} distinct), "
                             f"expected {exp['students']}")
-        ta = list(dict.fromkeys(i for i in ids if i.startswith("ta_")))
+        # padding seats are copies of a TA agent (``ta_seller_p1_2``): count the base agents
+        ta = list(dict.fromkeys(re.sub(r"_\d+$", "", i) for i in ids if i.startswith("ta_")))
         # sellers: exactly the anchors; buyers: markets are also padded with (ungraded) TA copies
         if len(ta) < exp["ta_anchors"] or (exp["role"] == "seller" and len(ta) != exp["ta_anchors"]):
             problems.append(f"economy {rep}: {len(ta)} distinct TA agents, expected "
