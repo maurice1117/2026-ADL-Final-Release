@@ -174,6 +174,8 @@ Base model、解碼參數、thinking off、引擎版本（git commit 記錄）�
 LoRA r=16、α=32、dropout 0.05、target = LM 的 attn + MLP（不含 vision）、lr 1e-4、cosine、warmup 3%、**1 epoch**、有效 batch 約 32k tokens、max_len 依 M0 的 P95 決定（上限 16k，超過的從前面截斷到最近 6 turns 的邊界）、只對 assistant token 計算 loss、seed 0。
 理由：P8（Laskar 2026）顯示 LoRA SFT 在小模型 tool-calling 上很強；本輪的目的是「官方資料能帶來什麼」，不是調參數。
 
+> **修訂（2026-12-07，R002 後，使用者確認）**：資料改為「每個 assistant turn 一筆樣本、prompt 為 system＋最近 6 turns（與推論一致）、只對該 turn 算 loss」，不再整條截斷；超過 max_len 的樣本計數後丟棄。`train:false` 遵守、`reasoning_content` 丟棄、persona 保留、舊 window 記錄以 6-turn 重建。細節見 ticket 07。
+
 ### 6.4 預算表 [估]（M1 後校正）
 
 | 項目 | 次數 | 單次 | GPU-h |
