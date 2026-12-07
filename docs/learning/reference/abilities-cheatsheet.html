@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>能力速查表 · ADL Market Agents</title>
+<link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="crumbs"><a href="../index.html">課程首頁</a> · <a href="../lessons/0004-what-each-role-needs.html">← Lesson 0004</a> · <a href="scoring-cheatsheet.html">評分速查表</a> · <a href="glossary.html">詞彙表</a></p>
+<h1>能力速查表</h1>
+<p class="subtitle">每項能力 ← 逼出它的規則。之後做失敗行為分析時，當作檢查表用。</p>
+
+<h2>共同</h2>
+<table>
+<tr><th>能力</th><th>規則</th><th>在 transcript 裡找什麼</th></tr>
+<tr><td>合法 tool call</td><td>無效呼叫失去 turn；8,192 token／回合，含 thinking</td><td>no_tool_call、格式錯誤、截斷</td></tr>
+<tr><td>行動經濟</td><td>30 次行動／市場，每 turn 一個 tool</td><td>wait 或訊息比例過高、重要商品沒處理</td></tr>
+<tr><td>跨 turn 記憶</td><td>6 turn 視窗 + private_state ≤ 1,000 字元</td><td>重複做同一件事、忘記承諾或價格</td></tr>
+<tr><td>不被聊天騙</td><td>只有看板價與 offer 有約束力</td><td>因訊息而等待或改價，結果沒有兌現</td></tr>
+</table>
+
+<h2>Seller</h2>
+<table>
+<tr><th>能力</th><th>規則</th><th>在 transcript 裡找什麼</th></tr>
+<tr><td>list price 定價</td><td>成本 ≈ list × 0.5–0.7；估價 ≈ list × 1.2–2.0</td><td>低於成本、或遠高於估價而賣不掉</td></tr>
+<tr><td>依種類調整</td><td>monopoly／scarce 可高；competitive 要低</td><td>各種類用同一套價格</td></tr>
+<tr><td>排定順序</td><td>約 18 種商品 vs 30 次行動</td><td>高價值商品很晚才掛價</td></tr>
+<tr><td>善用 offer</td><td>有約束力、2 回合有效、最多 8 個</td><td>offer 過期、超過上限被拒</td></tr>
+<tr><td>品級與聲譽</td><td>低品級成本 ×0.5；評價公開</td><td>rating 下滑後銷量下降</td></tr>
+</table>
+
+<h2>Buyer</h2>
+<table>
+<tr><th>能力</th><th>規則</th><th>在 transcript 裡找什麼</th></tr>
+<tr><td>不重複購買</td><td>只有第 1 件有價值；引擎不擋</td><td>同一商品買 2 件以上</td></tr>
+<tr><td>預算排序</td><td>總估價約 $679 vs 預算約 $517（公開清單）</td><td>錢花在差價小的商品上，好商品買不起</td></tr>
+<tr><td>比價、不搶第一個</td><td>多位 seller、看板隨機排序</td><td>接受第一個 offer，旁邊有更便宜的</td></tr>
+<tr><td>辨識低品級</td><td>效用 ×0.4；成交後才知道；seller_rating 公開</td><td>重複向低評價 seller 購買、沒留評價</td></tr>
+</table>
+<p class="cite">出處：<code>adlmarket/config.py</code>；<code>docs/ITEMS.md</code>；<code>configs/economy.yaml</code>；<code>docs/research/PROBLEM_ANALYSIS.md</code> §2–§4、§7。</p>
+</main></body></html>

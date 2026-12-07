@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>市場速查表 · ADL Market Agents</title>
+<link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="crumbs"><a href="../index.html">課程首頁</a> · <a href="../lessons/0002-how-a-market-works.html">← Lesson 0002</a> · <a href="glossary.html">詞彙表</a></p>
+<h1>市場速查表</h1>
+<p class="subtitle">交易環境的壓縮版本。評分與能力會在之後的課程補上。規則以 repo 程式碼為準。</p>
+
+<h2>結構</h2>
+<pre>Phase ─ Economy ×3 ─ Market（5 seller × 10 buyer，24 種商品）
+                       └ Rotation ×5（庫存包輪換座位）
+                           └ Round ×5（offer 到期、token 預算重置）
+                               └ Turn ×6（每人 1 次 tool call）
+每市場每人 30 次行動</pre>
+
+<h2>資訊</h2>
+<table>
+<tr><th></th><th>Seller</th><th>Buyer</th></tr>
+<tr><td>私有</td><td>庫存、成本（低品級成本 ×0.5）</td><td>估價（只有第 1 件有價值）、預算 ≈ $517</td></tr>
+<tr><td>規則告知</td><td>同商品 seller 成本相同</td><td>所有 buyer 估價表、預算相同</td></tr>
+<tr><td>公開</td><td colspan="2">list price、市場總覽、看板（含 seller 評價）、公開評價</td></tr>
+<tr><td>錨點</td><td colspan="2">成本 ≈ list × 0.5–0.7；估價 ≈ list × 1.2–2.0</td></tr>
+</table>
+
+<h2>一個 turn</h2>
+<pre>observation → 全員同時呼叫 1 個 tool → 引擎隨機順序執行（成交即時）
+→ turn 結束：新看板價上板 · 訊息下個 turn 才送達
+→ 每 6 turn：offer 到期、token 預算（8,192）重置</pre>
+
+<h2>Tools 與約束力</h2>
+<table>
+<tr><th>Tool</th><th>誰</th><th>效果</th><th>約束力</th></tr>
+<tr><td><code>set_price</code></td><td>S</td><td>掛看板價；下個 turn 起生效，持續到被改</td><td>有</td></tr>
+<tr><td><code>make_offer</code></td><td>S</td><td>給特定 buyer；有效到下一回合結束；最多 8 個</td><td>有</td></tr>
+<tr><td><code>buy_listed</code></td><td>B</td><td>照看板價買</td><td>有</td></tr>
+<tr><td><code>accept_offer</code></td><td>B</td><td>接受給自己的 offer</td><td>有</td></tr>
+<tr><td><code>post_review</code></td><td>B</td><td>公開評價某筆成交（★1–5）</td><td>—</td></tr>
+<tr><td><code>send_message</code></td><td>全</td><td>私訊，下個 turn 送達（≤ 1,000 字元）</td><td>無</td></tr>
+<tr><td><code>post_to_room</code></td><td>全</td><td>同邊群組聊天（P1 只開 seller room、P2 只開 buyer room、P3 都開）</td><td>無</td></tr>
+<tr><td><code>wait</code></td><td>全</td><td>不做事</td><td>—</td></tr>
+</table>
+<p>每個 tool 都能帶 <code>private_state</code>（≤ 1,000 字元，寫給未來自己的筆記）。agent 只看得到最近 6 個 turn。</p>
+
+<h2>五種商品</h2>
+<table>
+<tr><th>Kind</th><th>誰賣</th><th>供給 / 需求</th><th>效果</th></tr>
+<tr><td>monopoly</td><td>1 家</td><td>1.0</td><td>seller 定價</td></tr>
+<tr><td>oligopoly</td><td>3 家</td><td>1.0</td><td>少數競爭</td></tr>
+<tr><td>scarce</td><td>全部</td><td>0.6</td><td>buyer 互搶</td></tr>
+<tr><td>balanced</td><td>全部</td><td>1.0</td><td>平衡</td></tr>
+<tr><td>competitive</td><td>全部</td><td>1.5</td><td>seller 互搶</td></tr>
+</table>
+
+<h2>品質</h2>
+<p>6 種商品可能是低品級：seller 成本 ×0.5、buyer 價值 ×0.4。品級由 seller 選、buyer 成交後才知道，靠公開評價反制。</p>
+
+<p class="cite">來源：README「The market in brief」；<code>docs/2026-ADL-Final.md</code> p.19–38；<code>docs/ITEMS.md</code>；<code>adlmarket/market.py</code>、<code>engine.py</code>、<code>tools.py</code>。</p>
+</main></body></html>

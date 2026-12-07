@@ -1,0 +1,35 @@
+{
+ "run": "run_economy_20261207-154759",
+ "status": "finished",
+ "script": "run_economy.py",
+ "phase": 1,
+ "command": "python run_economy.py --phase 1 --config materialized/_fixture/R000/economy.yaml --mock-llm",
+ "started": "2026-12-07T15:47:59+0800",
+ "finished": "2026-12-07T15:47:59+0800",
+ "duration_s": 0.2,
+ "git_commit": "367936c08279fcf1608866dc0df40e6336b326b1",
+ "git_dirty": true,
+ "python": "3.12.10",
+ "seed": 0,
+ "mock_llm": true,
+ "economies": 1,
+ "markets": 1,
+ "rotate": false,
+ "agents": {
+  "sellers": 5,
+  "buyers": 3,
+  "padding": {
+   "sellers": 3
+  }
+ },
+ "items": {
+  "0": "scenarios/public/items_example.json"
+ },
+ "turns": 450,
+ "trades": 80,
+ "messages": 286,
+ "score_rows": 15,
+ "model_calls": {
+  "calls": 0
+ }
+}

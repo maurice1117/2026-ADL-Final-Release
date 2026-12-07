@@ -25,3 +25,22 @@ agents/**/checkpoint/*
 .agents/
 .claude/
 skills-lock.json
+
+# --- local research toolkit (adlresearch) ---
+# run directories / manifests / materialized agents+economy configs (large or local-only)
+/runs/
+/materialized/
+/handin/
+/experiments/_local/
+# Colab / Drive mirrors and prepared datasets, HF caches
+/drive/
+/data/
+/hf_cache/
+training/.cache/
+# locally trained checkpoints (only the identity example adapter is tracked)
+/checkpoints/
+*.safetensors
+*.pt
+*.bin
+# submission zips
+*.zip

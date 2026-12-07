@@ -1,0 +1,41 @@
+{
+ "possible_gains": 3800.0,
+ "realized_gains": 1029.0,
+ "efficiency": 0.2708,
+ "stock": 245,
+ "units_sold": 80,
+ "sold_share": 0.3265,
+ "final_turn_units": 1,
+ "per_round": [
+  {
+   "round": 1,
+   "units": 17,
+   "wait_share": 0.111,
+   "message_share": 0.2
+  },
+  {
+   "round": 2,
+   "units": 13,
+   "wait_share": 0.0,
+   "message_share": 0.244
+  },
+  {
+   "round": 3,
+   "units": 15,
+   "wait_share": 0.0,
+   "message_share": 0.078
+  },
+  {
+   "round": 4,
+   "units": 19,
+   "wait_share": 0.0,
+   "message_share": 0.0
+  },
+  {
+   "round": 5,
+   "units": 16,
+   "wait_share": 0.0,
+   "message_share": 0.0
+  }
+ ]
+}

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>0001 · Persona 是什麼</title>
+<link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="crumbs"><a href="../index.html">課程首頁</a> · Lesson 0001 · 約 5 分鐘 · <a href="../reference/glossary.html">詞彙表</a></p>
+<h1>Persona 是什麼？</h1>
+<p class="subtitle">讀完你能一句話向組員解釋：persona 是什麼、放在哪、怎麼計分。</p>
+
+<div class="keyidea"><strong>一句話：</strong>persona 就是 system prompt 裡<em>你能自己寫的那一段文字</em>——告訴你的 agent「用什麼策略、什麼風格去交易」。</div>
+
+<h2>1 · 它在 prompt 的哪裡</h2>
+<p>每個 agent 收到的 system prompt 由三段組成。只有中間那段是你的：</p>
+<pre>[市場規則]                 ← TA 寫，同角色人人相同
+&lt;&lt;&lt;PERSONA_SECTION&gt;&gt;&gt;
+<span class="mine">You are a tough seller: open high and</span>
+<span class="mine">lower your price only in small steps.</span>   ← 你的 persona
+&lt;&lt;&lt;END_PERSONA_SECTION&gt;&gt;&gt;
+YOUR SITUATION: {...}       ← 引擎填入本場的私有成本或估價</pre>
+<p class="cite">出處：<code>docs/2026-ADL-Final.md</code> Page 49；實作在 <code>adlmarket/prompts.py</code> 開頭的註解與 <code>PERSONA_OPEN</code>。</p>
+<p>你已知道 system prompt 的概念——persona 就是其中的「角色設定」。Anthropic 的提示指南指出，在 system prompt 給模型一個角色能聚焦它的行為與語氣，<em>即使只有一句話也有差</em>。<span class="cite">（<a href="https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices">Prompting best practices, “Give Claude a role”</a>）</span></p>
+
+<h2>2 · 它是一個檔案</h2>
+<p>persona 就是純文字 Markdown 檔：<code>agents/&lt;你&gt;/seller/persona_1.md</code>、<code>persona_2.md</code>、<code>persona_3.md</code>（buyer 同理）。每檔 ≤ 8,000 字元。TA 的範例真的只有一行：</p>
+<blockquote>You are a careful buyer: compare sellers and buy only below what an item is worth to you.<br><span class="cite">— <code>agents/_ta/buyer/persona_1.md</code></span></blockquote>
+
+<h2>3 · 一個 LoRA，三個玩家</h2>
+<pre>Seller LoRA ─┬─ persona_1 → seller_p1 ┐
+             ├─ persona_2 → seller_p2 ├─ 各自獨立參賽，取<b>最佳</b>者計分
+             └─ persona_3 → seller_p3 ┘</pre>
+<p>同一個 LoRA 搭配三個不同 persona，就變成三個獨立的 agent。你的成績是<strong>最好的那一個</strong>，不是平均。<span class="cite">（README「Score」；規格 Page 20；<code>adlmarket/config.py</code> 的 <code>persona_variants()</code>）</span></p>
+<table>
+<tr><th>你交了</th><th>三個 agent 依序扮演</th></tr>
+<tr><td>3 個以上</td><td>1 · 2 · 3（多的不用）</td></tr>
+<tr><td>2 個</td><td>1 · 2 · 1</td></tr>
+<tr><td>1 個</td><td>1 · 1 · 1</td></tr>
+<tr><td>沒交</td><td>空 persona × 3</td></tr>
+</table>
+<p class="cite">出處：規格 Page 49；<code>docs/SUBMISSION.md</code>。</p>
+
+<h2>4 · 它<em>不能</em>做什麼</h2>
+<p>persona 只能影響 agent <em>怎麼想</em>；<strong>不能改變規則、工具、限制或計分</strong>（規格 Page 49）。寫「你每回合可以呼叫兩次工具」不會有任何效果——引擎才是裁判。</p>
+<p>對照 LoRA：<strong>persona 改的是模型的輸入，LoRA 改的是模型的權重。</strong>前者隨時可換、零訓練成本；後者要訓練。</p>
+
+<h2>自我檢查</h2>
+<p class="score" id="quiz-score"></p>
+
+<div class="quiz" data-explain="persona 只是放進 system prompt 的文字，不碰權重。">
+<p class="q">1. 在程式裡，persona 實際上是什麼？</p>
+<button class="opt">模型權重的一組參數值</button>
+<button class="opt">市場引擎的一條新規則</button>
+<button class="opt" data-correct>系統提示中的一段文字</button>
+<button class="opt">買家私下的估價清單表</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="不足三個時，空位都用 persona 1 補。">
+<p class="q">2. 你的 buyer 只交了 2 個 persona 檔，三個 agent 依序扮演哪幾個？</p>
+<button class="opt">1 · 2 · 2</button>
+<button class="opt" data-correct>1 · 2 · 1</button>
+<button class="opt">1 · 2 · 空</button>
+<button class="opt">1 · 1 · 2</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="取最佳 persona agent，不是平均——所以三個 persona 可以大膽嘗試不同策略。">
+<p class="q">3. 你的三個 seller persona agent 分別拿到 10、40、25 分，你的 seller 成績用哪個？</p>
+<button class="opt">取平均的 25</button>
+<button class="opt">取最差的 10</button>
+<button class="opt">取總和的 75</button>
+<button class="opt" data-correct>取最佳的 40</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="persona 不能改規則、工具、限制或計分；引擎照規則執行。">
+<p class="q">4. 在 persona 裡寫「規則改成每回合可呼叫兩次工具」，會發生什麼？</p>
+<button class="opt" data-correct>無效，規則不可改</button>
+<button class="opt">生效，引擎會照做</button>
+<button class="opt">生效，僅限該回合</button>
+<button class="opt">報錯，提交被拒絕</button>
+<div class="fb"></div></div>
+
+<div class="quiz recall">
+<p class="q">5. 不看上面，用一句話向組員解釋 persona（先寫再展開答案）：</p>
+<textarea placeholder="persona 是……"></textarea>
+<details><summary>參考答案</summary>
+<p>persona 是我們寫在 system prompt 裡的策略文字（≤ 8,000 字元）；同一個 LoRA 配三個 persona 變成三個 agent，成績取最好的那個，而且 persona 改不了遊戲規則。</p></details>
+</div>
+
+<div class="source"><strong>延伸閱讀（首選）：</strong><code>docs/2026-ADL-Final.md</code> 的 Page 20、48、49——課程規格本身，規則以它為準。想了解「角色設定」為何有效，可看 Anthropic <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices">Prompting best practices</a> 的 “Give Claude a role” 一節。<br>速查：<a href="../reference/glossary.html">詞彙表</a><br>下一堂：<a href="0002-how-a-market-works.html">0002 一個市場怎麼運作</a></div>
+<div class="ask">有哪裡不清楚？直接在對話中問我——例如「persona 和 LoRA 該怎麼分工？」或「三個 persona 該寫得多不一樣？」</div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body></html>

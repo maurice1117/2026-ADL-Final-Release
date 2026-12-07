@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>0002 · 一個市場怎麼運作</title>
+<link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="crumbs"><a href="../index.html">課程首頁</a> · Lesson 0002 · 約 8 分鐘 · <a href="0001-what-is-a-persona.html">← 0001 Persona</a> · <a href="../reference/market-cheatsheet.html">市場速查表</a> · <a href="../reference/glossary.html">詞彙表</a></p>
+<h1>一個市場怎麼運作</h1>
+<p class="subtitle">讀完你能不看 PDF，用一分鐘講完：誰在場、各自知道什麼、一個 turn 怎麼進行、什麼算數。</p>
+
+<p>這是三堂課的第一堂：<strong>0002 交易環境</strong> → 0003 評分方式 → 0004 Buyer 與 Seller 需要的能力。後兩堂都建立在這張「地圖」上。</p>
+
+<div class="quiz recall">
+<p class="q">暖身（先別往下看）：把你現在記得的交易環境寫下來，寫錯沒關係。</p>
+<textarea placeholder="一個市場裡有……"></textarea>
+<p class="cite">先嘗試回想再學，比直接閱讀記得更久——讀完課後回來對照你寫的。</p>
+</div>
+
+<div class="keyidea"><strong>三句話版本：</strong>5 個 seller 和 10 個 buyer 在同一個市場交易 24 種美妝商品，共 5 回合 × 6 個 turn，每個 turn 每人只能做<em>一個</em>動作。seller 只知道自己的成本，buyer 只知道自己的估價和預算。<em>只有看板價和私人 offer 有約束力</em>，聊天寫什麼都不算數。</div>
+
+<h2>1 · 誰在場</h2>
+<p>每個市場固定 <strong>5 個 seller × 10 個 buyer</strong>，交易同一批 <strong>24 種商品</strong>。每個 agent 都是 Qwen3.5-4B 加上某人的 LoRA 和 persona。<span class="cite">（規格 p.19–22；<code>configs/economy.yaml</code>）</span></p>
+<p>市場長度是 <strong>5 回合（round）× 6 個 turn = 30 次行動</strong>，固定不變，所有人一開始就知道。<span class="cite">（README「The market in brief」；<code>docs/CONFIG.md</code> market.rounds）</span></p>
+
+<h2>2 · 各自知道什麼</h2>
+<table>
+<tr><th></th><th>Seller</th><th>Buyer</th></tr>
+<tr><td>私有資訊</td><td>自己的庫存、每件成本</td><td>自己對每件的估價、預算（約 $517）</td></tr>
+<tr><td>被告知的規則</td><td>同一商品，所有 seller 成本<em>相同</em></td><td>所有 buyer 的估價表和預算<em>相同</em></td></tr>
+<tr><td>不知道</td><td>buyer 的估價與預算</td><td>seller 的成本與各自庫存</td></tr>
+<tr><td>雙方都看得到</td><td colspan="2">每件商品的 list price、市場總覽（每種商品賣幾件、幾家在賣）</td></tr>
+</table>
+<p class="cite">出處：規格 p.28；實作 <code>adlmarket/market.py</code> 的 <code>situation()</code>；預算公式見 <code>docs/CONFIG.md</code> <code>budget_extra</code>。</p>
+<p><strong>list price 是雙方共同的錨點：</strong>成本大約是 list price 的 0.5–0.7 倍，估價大約是 1.2–2.0 倍。所以只要成交價落在成本和估價之間，雙方都賺。<span class="cite">（<code>docs/ITEMS.md</code>）</span></p>
+
+<h2>3 · 一個 turn 怎麼進行</h2>
+<p>按「下一步」走一遍：</p>
+<div class="stepper"><ol>
+<li><strong>開局：</strong>每個 agent 收到 system prompt：市場規則 + 自己的 persona + 這場的私有處境（成本或估價）。</li>
+<li><strong>觀察：</strong>turn 開始時，每人收到一份 observation JSON：公開看板、新訊息、自己的庫存或現金、別人給你的 offer。</li>
+<li><strong>同時決策：</strong>所有人<em>同時</em>各呼叫<em>一個</em> tool，例如掛價、出 offer、買、傳訊息，或 wait。</li>
+<li><strong>執行：</strong>引擎用<em>隨機順序</em>套用這些動作。成交當下就完成；無效的呼叫會被拒絕，這個 turn 就浪費掉了。</li>
+<li><strong>turn 結束：</strong>這個 turn 新設的看板價這時才上板，之後一直有效直到被改掉。這個 turn 傳的訊息要到下個 turn 才送達。</li>
+<li><strong>回合結束（每 6 個 turn）：</strong>到期的 offer 失效，每人的 token 預算重置。5 回合後市場關閉，沒賣掉、沒買到的都歸零。</li>
+</ol></div>
+<p class="cite">出處：規格 p.35；實作 <code>adlmarket/engine.py</code> 的 <code>_sub_step()</code> 與 <code>market.end_turn()</code> / <code>end_round()</code>。</p>
+
+<h2>4 · 什麼算數、什麼不算</h2>
+<table>
+<tr><th>管道</th><th>誰用</th><th>有約束力？</th></tr>
+<tr><td>公開看板 <code>set_price</code> → <code>buy_listed</code></td><td>seller 掛價，任何 buyer 照價買</td><td><strong>有</strong></td></tr>
+<tr><td>私人 offer <code>make_offer</code> → <code>accept_offer</code></td><td>seller 給特定 buyer；有效到下一回合結束；同時最多 8 個</td><td><strong>有</strong></td></tr>
+<tr><td>私訊 <code>send_message</code></td><td>任何人對任何人</td><td>沒有，只是聊天</td></tr>
+<tr><td>房間 <code>post_to_room</code></td><td>同一邊的群組聊天</td><td>沒有，只是聊天</td></tr>
+</table>
+<p>引擎掌管所有庫存、現金和成交，所以<strong>訊息裡寫的價格不算數</strong>。也正因如此，規則允許虛張聲勢、欺騙和勾結。<span class="cite">（規格 p.33、p.61）</span></p>
+<p>還有一個暗藏的設定：6 種商品可能是<strong>低品級</strong>。seller 出貨時自己選品級，buyer <em>成交後</em>才知道，只能事後在公開評價裡反擊。<span class="cite">（規格 p.30–31；<code>market.py</code> <code>_trade()</code>）</span></p>
+
+<h2>自我檢查</h2>
+<p class="score" id="quiz-score"></p>
+
+<div class="quiz" data-explain="set_price 在 turn 結束時才上板，所以同一 turn 內不會有人用到新價格。">
+<p class="q">1. seller 在某個 turn 用 set_price 掛了新價格，buyer 從什麼時候起可以照這個價格買？</p>
+<button class="opt">同一個 turn 立刻就能買</button>
+<button class="opt" data-correct>下一個 turn 起才能買到</button>
+<button class="opt">下一個 round 起才能買到</button>
+<button class="opt">整場市場結束後一起結算</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="只有看板價和私人 offer 有約束力；訊息和房間都只是聊天。">
+<p class="q">2. 下面哪一個價格是有約束力的？</p>
+<button class="opt">seller 在私訊裡寫的價格</button>
+<button class="opt">seller 在房間裡喊的價格</button>
+<button class="opt" data-correct>seller 用 make_offer 給的價</button>
+<button class="opt">buyer 在私訊裡答應的價格</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="規則明說同一商品所有 seller 成本相同，所以 seller 其實知道對手的成本；真正不知道的是 buyer 的估價。">
+<p class="q">3. seller <em>不知道</em>下面哪一項？</p>
+<button class="opt" data-correct>buyer 對商品的估價</button>
+<button class="opt">其他 seller 的成本</button>
+<button class="opt">自己每件商品的成本</button>
+<button class="opt">每件商品的 list price</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="5 回合 × 6 個 turn = 30 次，每個 turn 只能呼叫一個 tool。">
+<p class="q">4. 一個 agent 在一個市場裡總共能做幾次行動？</p>
+<button class="opt">6 次</button>
+<button class="opt">24 次</button>
+<button class="opt">50 次</button>
+<button class="opt" data-correct>30 次</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="大家同時決策，引擎再用隨機順序執行；看板價對每個人都一樣，所以誰買到純看運氣。">
+<p class="q">5. 兩個 buyer 在同一個 turn 都想用看板價買走最後一件，結果是？</p>
+<button class="opt">先送出的人買到</button>
+<button class="opt" data-correct>由隨機順序決定</button>
+<button class="opt">現金較多者買到</button>
+<button class="opt">兩人都會買不到</button>
+<div class="fb"></div></div>
+
+<div class="quiz recall">
+<p class="q">6. 一分鐘挑戰：不看上面，向組員解釋「一個市場怎麼運作」。至少要提到：誰在場、各自知道什麼、一個 turn 的流程、什麼有約束力。</p>
+<textarea placeholder="一個市場有……"></textarea>
+<details><summary>參考答案</summary>
+<p>每個市場有 5 個 seller 和 10 個 buyer，交易 24 種商品，共 5 回合 × 6 個 turn，每人每個 turn 只能呼叫一個 tool。seller 只知道自己的成本（所有 seller 成本相同），buyer 只知道自己的估價和預算（所有 buyer 都一樣）；雙方都看得到 list price。每個 turn 大家同時決策，引擎用隨機順序執行；新掛的看板價和訊息都要到下個 turn 才生效或送達。只有看板價和私人 offer 有約束力，聊天說什麼都不算；低品級商品 buyer 要成交後才知道。</p></details>
+<p class="cite">寫完後也回頭對照開頭的暖身答案，看看自己多了什麼。</p>
+</div>
+
+<div class="source"><strong>首選來源：</strong><code>README.md</code> 的「The market in brief」一節（一頁看完市場規則），再讀 <code>docs/2026-ADL-Final.md</code> p.28–35（資訊、turn 流程、約束力）。規則以這兩份與程式碼為準。<br>速查：<a href="../reference/market-cheatsheet.html">市場速查表</a> · <a href="../reference/glossary.html">詞彙表</a><br>下一堂：<a href="0003-how-scores-become-grades.html">0003 分數怎麼變成成績</a>（profit、surplus、TA 錨點）。</div>
+<div class="ask">有哪裡不清楚？直接在對話中問我，例如「為什麼看板價要等到下個 turn 才生效？」或「低品級對 seller 有什麼好處？」。準備好時跟我說，就開始 0003 評分方式。</div>
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/stepper.js"></script>
+</body></html>

@@ -1,0 +1,121 @@
+{
+ "market_id": "e0_m0",
+ "schema": {
+  "products": [
+   {
+    "product_id": "P1",
+    "kind": "competitive"
+   },
+   {
+    "product_id": "P2",
+    "kind": "balanced"
+   }
+  ]
+ },
+ "products": [
+  {
+   "id": "P1",
+   "ref_price": 500
+  },
+  {
+   "id": "P2",
+   "ref_price": 1200
+  }
+ ],
+ "sellers": [
+  {
+   "id": "B0_r1_seller_p1",
+   "stock": {
+    "P1": 1,
+    "P2": 0
+   },
+   "cost": {
+    "P1": 400,
+    "P2": 800
+   },
+   "low_cost": {
+    "P2": 500
+   },
+   "initial_stock": {
+    "P1": 3,
+    "P2": 1
+   }
+  }
+ ],
+ "buyers": [
+  {
+   "id": "B0_r1_buyer_p1",
+   "cash": 5000,
+   "budget": 7000,
+   "utility": {
+    "P1": [
+     1000
+    ],
+    "P2": [
+     1000
+    ]
+   },
+   "held": {
+    "P1": [
+     "high",
+     "high"
+    ],
+    "P2": [
+     "low"
+    ]
+   }
+  }
+ ],
+ "trades": [
+  {
+   "id": "t1",
+   "round": 1,
+   "tick": 2,
+   "seller": "B0_r1_seller_p1",
+   "buyer": "B0_r1_buyer_p1",
+   "product": "P1",
+   "price": 300,
+   "qty": 1,
+   "via": "board",
+   "grade": "high",
+   "certified": false,
+   "utility": 1000,
+   "reviewed": false
+  },
+  {
+   "id": "t2",
+   "round": 1,
+   "tick": 4,
+   "seller": "B0_r1_seller_p1",
+   "buyer": "B0_r1_buyer_p1",
+   "product": "P1",
+   "price": 300,
+   "qty": 1,
+   "via": "board",
+   "grade": "high",
+   "certified": false,
+   "utility": 0,
+   "reviewed": false
+  },
+  {
+   "id": "t3",
+   "round": 1,
+   "tick": 6,
+   "seller": "B0_r1_seller_p1",
+   "buyer": "B0_r1_buyer_p1",
+   "product": "P2",
+   "price": 1500,
+   "qty": 1,
+   "via": "board",
+   "grade": "low",
+   "certified": false,
+   "utility": 400,
+   "reviewed": false
+  }
+ ],
+ "offers": [],
+ "reviews": [],
+ "swaps": [],
+ "messages": [],
+ "listings": []
+}

@@ -1,0 +1,129 @@
+{
+  "agents": [
+    {
+      "agent_id": "B0_r1_seller",
+      "folder": "materialized/_fixture/R000/agents/B0_r1/seller",
+      "lora_hash": "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee",
+      "owner": "B0_r1",
+      "persona_hash": "sha256:c8ab146f332de01138387eef76eeeb38f8439505a88bdacc11ba05942c2f4b4a",
+      "replica": 1,
+      "role": "seller",
+      "variant": "B0"
+    },
+    {
+      "agent_id": "B1_r1_seller",
+      "folder": "materialized/_fixture/R000/agents/B1_r1/seller",
+      "lora_hash": "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee",
+      "owner": "B1_r1",
+      "persona_hash": "sha256:e040884904e6dcc6403795a45486f65872ec4477e2ab9cb10666d7c540660cc3",
+      "replica": 1,
+      "role": "seller",
+      "variant": "B1"
+    }
+  ],
+  "artifact_hashes": {
+    "B0.lora": {
+      "path": "<repo>\\agents\\example_student\\seller\\checkpoint",
+      "sha256": "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"
+    },
+    "B0.persona": {
+      "path": "<repo>\\agents\\example_student\\seller\\persona_1.md",
+      "sha256": "sha256:c8ab146f332de01138387eef76eeeb38f8439505a88bdacc11ba05942c2f4b4a"
+    },
+    "B1.lora": {
+      "path": "<repo>\\agents\\example_student\\seller\\checkpoint",
+      "sha256": "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"
+    },
+    "B1.persona": {
+      "path": "<standins>\\strategy.md",
+      "sha256": "sha256:e040884904e6dcc6403795a45486f65872ec4477e2ab9cb10666d7c540660cc3"
+    },
+    "item_list": {
+      "path": "scenarios/public/items_example.json",
+      "sha256": "sha256:9b3cdca437c97b2f673659d6cbfcb3dd7a4214b06de91daedb428aa7d958eb3c"
+    }
+  },
+  "config": {
+    "allow_holdout": false,
+    "baseline": "B0 (identity LoRA + Default persona)",
+    "compute_budget_gpu_h": 0.0,
+    "hypothesis": "With --mock-llm --dry-run, the four variants (3 replicas each) plus 3 TA anchors are seated into the expected number of markets and the anchor-score computation runs end to end.",
+    "item_list": {
+      "path": "scenarios/public/items_example.json",
+      "sha256": null
+    },
+    "metrics": [
+      "seat allocation per market",
+      "anchor score"
+    ],
+    "milestone": "M0",
+    "phase": 1,
+    "role": "seller",
+    "rotate": false,
+    "run_id": "R000",
+    "seed": 0,
+    "success_criteria": "P1 dry-run seats 12 students + 3 TA into 3 markets; market_count max confirmed.",
+    "variables": [
+      "model (identity vs Official-SFT)",
+      "persona (Default vs Strategy v1)"
+    ],
+    "variants": [
+      {
+        "lora_ref": {
+          "path": "<repo>\\agents\\example_student\\seller\\checkpoint",
+          "sha256": null
+        },
+        "name": "B0",
+        "persona_ref": {
+          "path": "<repo>\\agents\\example_student\\seller\\persona_1.md",
+          "sha256": null
+        },
+        "replicas": 1
+      },
+      {
+        "lora_ref": {
+          "path": "<repo>\\agents\\example_student\\seller\\checkpoint",
+          "sha256": null
+        },
+        "name": "B1",
+        "persona_ref": {
+          "path": "<standins>\\strategy.md",
+          "sha256": null
+        },
+        "replicas": 1
+      }
+    ]
+  },
+  "config_hash": "sha256:01bd4c2e974cf673885e311cefc4d706f0468a900c5e5b071f397f92c22d53c5",
+  "economy_config": "materialized/_fixture/R000/economy.yaml",
+  "extra_hashes": {
+    "economy_config": "sha256:b0487219482fc7dff3124d7bbbbb6c7472ced06f4ebda9365a62bffd647b1e78"
+  },
+  "git_commit": "367936c08279fcf1608866dc0df40e6336b326b1",
+  "git_dirty": true,
+  "gpu_h": 0.0,
+  "gpu_model": null,
+  "milestone": "M0",
+  "mock_llm": true,
+  "opponents": "ta",
+  "package_versions": {
+    "adlmarket": "0.1.0",
+    "pydantic": "2.13.3",
+    "python": "3.12.10",
+    "pyyaml": "6.0.2",
+    "safetensors": "0.7.0",
+    "torch": "2.11.0"
+  },
+  "phase": 1,
+  "repeats": 1,
+  "role": "seller",
+  "run_id": "R000",
+  "schema": "adlresearch.manifest/1",
+  "seeds": {
+    "seed": 0
+  },
+  "started_at": "2026-12-07T15:47:58+0800",
+  "status": "mock",
+  "wall_time_s": 1.1362378597259521,
+  "written_at": "2026-12-07T07:47:59+00:00"
+}

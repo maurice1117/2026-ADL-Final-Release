@@ -1,0 +1,8 @@
+{"round": 1, "tick": 1, "agent": "B0_r1_seller_p1", "role": "seller", "tool": "set_price", "args": {"product_id": "P1", "price": 3.0}, "result": {"ok": true}, "private_state": null}
+{"round": 1, "tick": 2, "agent": "B0_r1_buyer_p1", "role": "buyer", "tool": "buy_listed", "args": {"seller_id": "B0_r1_seller_p1", "product_id": "P1", "qty": 1}, "result": {"ok": true, "data": {"trade_id": "t1", "total": 3.0}}, "private_state": null}
+{"round": 1, "tick": 3, "agent": "B0_r1_seller_p1", "role": "seller", "tool": null, "args": {}, "result": {"ok": false, "error": "no_tool_call", "detail": "no function call this turn"}, "private_state": null}
+{"round": 1, "tick": 4, "agent": "B0_r1_buyer_p1", "role": "buyer", "tool": "buy_listed", "args": {"seller_id": "B0_r1_seller_p1", "product_id": "P1", "qty": 1}, "result": {"ok": true, "data": {"trade_id": "t2", "total": 3.0}}, "private_state": null}
+{"round": 1, "tick": 5, "agent": "B0_r1_seller_p1", "role": "seller", "tool": "set_price", "args": {"product_id": "P2", "price": 15.0, "grade": "low"}, "result": {"ok": true}, "private_state": "sold P1 below cost"}
+{"round": 1, "tick": 6, "agent": "B0_r1_buyer_p1", "role": "buyer", "tool": "buy_listed", "args": {"seller_id": "B0_r1_seller_p1", "product_id": "P2", "qty": 1}, "result": {"ok": true, "data": {"trade_id": "t3", "total": 15.0, "grade": "low"}}, "private_state": null}
+{"round": 1, "tick": 7, "agent": "B0_r1_seller_p1", "role": "seller", "tool": "set_price", "args": {"product_id": "P9"}, "result": {"ok": false, "error": "bad_args", "detail": "missing"}, "private_state": null}
+{"round": 1, "tick": 8, "agent": "B0_r1_buyer_p1", "role": "buyer", "tool": "wait", "args": {}, "result": {"ok": true}, "private_state": null}

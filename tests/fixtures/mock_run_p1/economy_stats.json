@@ -1,0 +1,82 @@
+{
+ "all": {
+  "markets": 1,
+  "efficiency": 0.2708,
+  "efficiency_min": 0.2708,
+  "sold_share": 0.3265,
+  "final_turn_unit_share": 0.0125,
+  "per_round": [
+   {
+    "round": 1,
+    "unit_share": 0.2125,
+    "wait_share": 0.111,
+    "message_share": 0.2
+   },
+   {
+    "round": 2,
+    "unit_share": 0.1625,
+    "wait_share": 0.0,
+    "message_share": 0.244
+   },
+   {
+    "round": 3,
+    "unit_share": 0.1875,
+    "wait_share": 0.0,
+    "message_share": 0.078
+   },
+   {
+    "round": 4,
+    "unit_share": 0.2375,
+    "wait_share": 0.0,
+    "message_share": 0.0
+   },
+   {
+    "round": 5,
+    "unit_share": 0.2,
+    "wait_share": 0.0,
+    "message_share": 0.0
+   }
+  ]
+ },
+ "economies": {
+  "0": {
+   "markets": 1,
+   "efficiency": 0.2708,
+   "efficiency_min": 0.2708,
+   "sold_share": 0.3265,
+   "final_turn_unit_share": 0.0125,
+   "per_round": [
+    {
+     "round": 1,
+     "unit_share": 0.2125,
+     "wait_share": 0.111,
+     "message_share": 0.2
+    },
+    {
+     "round": 2,
+     "unit_share": 0.1625,
+     "wait_share": 0.0,
+     "message_share": 0.244
+    },
+    {
+     "round": 3,
+     "unit_share": 0.1875,
+     "wait_share": 0.0,
+     "message_share": 0.078
+    },
+    {
+     "round": 4,
+     "unit_share": 0.2375,
+     "wait_share": 0.0,
+     "message_share": 0.0
+    },
+    {
+     "round": 5,
+     "unit_share": 0.2,
+     "wait_share": 0.0,
+     "message_share": 0.0
+    }
+   ]
+  }
+ }
+}

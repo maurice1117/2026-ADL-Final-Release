@@ -1,0 +1,25 @@
+[
+ {
+  "market": "e0_m0",
+  "repeat": 0,
+  "sellers": [
+   "ta_seller_p2",
+   "ta_seller_p3",
+   "ta_seller_p1",
+   "B1_r1_seller_p1",
+   "B0_r1_seller_p1"
+  ],
+  "buyers": [
+   "ta_buyer_p1",
+   "ta_buyer_p3",
+   "ta_buyer_p2",
+   "ta_buyer_p2_2",
+   "ta_buyer_p1_2",
+   "ta_buyer_p3_2",
+   "ta_buyer_p3_3",
+   "ta_buyer_p2_3",
+   "ta_buyer_p1_3",
+   "ta_buyer_p3_4"
+  ]
+ }
+]

@@ -1,0 +1,29 @@
+{
+ "run_id": "SYN",
+ "config": {
+  "item_list": {
+   "path": "items.json"
+  },
+  "rotate": false
+ },
+ "agents": [
+  {
+   "agent_id": "B0_r1_seller",
+   "owner": "B0_r1",
+   "role": "seller",
+   "variant": "B0",
+   "replica": 1,
+   "persona_hash": "sha256:p",
+   "lora_hash": "sha256:l"
+  },
+  {
+   "agent_id": "B0_r1_buyer",
+   "owner": "B0_r1",
+   "role": "buyer",
+   "variant": "B0",
+   "replica": 1,
+   "persona_hash": "sha256:p",
+   "lora_hash": "sha256:l"
+  }
+ ]
+}
