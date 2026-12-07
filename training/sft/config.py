@@ -1,0 +1,148 @@
+"""SFT configuration: the fixed round-1 settings (EXPERIMENT_PLAN §6.3) and the rules that
+reject anything the submission would not accept.  No hyper-parameter search lives here."""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+BASE_MODEL = "Qwen/Qwen3.5-4B"
+MAX_RANK = 32
+# LM linear layers a LoRA may touch.  Vision / embedding / output head are never allowed.
+ALLOWED_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+FORBIDDEN_FRAGMENTS = ("visual", "vision", "embed", "lm_head")
+ROLES = ("seller", "buyer")
+MODES = ("smoke", "full")
+MAX_LEN_CAP = 16384
+DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "sft_round1.json"
+
+
+class ConfigRejected(ValueError):
+    """The configuration violates a submission rule or the fixed round-1 design."""
+
+    def __init__(self, problems: list[str]):
+        self.problems = problems
+        super().__init__("; ".join(problems))
+
+
+@dataclass(frozen=True)
+class SFTConfig:
+    base_model: str = BASE_MODEL
+    base_revision: str = "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+    r: int = 16
+    lora_alpha: int = 32
+    lora_dropout: float = 0.05
+    target_modules: tuple = ALLOWED_TARGETS
+    use_dora: bool = False
+    lr: float = 1e-4
+    lr_scheduler: str = "cosine"
+    warmup_ratio: float = 0.03
+    weight_decay: float = 0.0
+    max_grad_norm: float = 1.0
+    epochs: int = 1
+    batch_tokens: int = 32768          # effective batch: ~32k tokens per optimizer step
+    max_len: int = MAX_LEN_CAP
+    window_turns: int = 6
+    ce_chunk: int = 1024               # target positions per chunk of the lm_head + CE
+    gradient_checkpointing: bool = True
+    seed: int = 0
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["target_modules"] = list(self.target_modules)
+        return d
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    """What one invocation does: config + role + mode (+ the smoke / full presets)."""
+    config: SFTConfig
+    role: str
+    mode: str
+    max_records: int | None = None     # smoke: first N train records of the role
+    max_steps: int | None = None       # smoke: stop after N optimizer steps
+    eval_every: int = 50
+    val_max_samples: int = 200
+    ckpt_every: int = 50
+
+    def to_dict(self) -> dict:
+        return {"config": self.config.to_dict(), "role": self.role, "mode": self.mode,
+                "max_records": self.max_records, "max_steps": self.max_steps,
+                "eval_every": self.eval_every, "val_max_samples": self.val_max_samples,
+                "ckpt_every": self.ckpt_every}
+
+
+SMOKE_PRESET = dict(max_records=64, max_steps=30, eval_every=10, val_max_samples=16, ckpt_every=10)
+FULL_PRESET = dict(max_records=None, max_steps=None, eval_every=50, val_max_samples=200, ckpt_every=50)
+
+
+def validate(cfg: SFTConfig) -> list[str]:
+    """Problems with `cfg` (empty list = acceptable)."""
+    p: list[str] = []
+    if isinstance(cfg.r, bool) or not isinstance(cfg.r, int) or not 1 <= cfg.r <= MAX_RANK:
+        p.append(f"rank r={cfg.r!r}: must be an integer in 1..{MAX_RANK} (submission rule)")
+    if cfg.use_dora:
+        p.append("use_dora=true: DoRA cannot be served by vLLM (submission rule)")
+    targets = list(cfg.target_modules or [])
+    if not targets:
+        p.append("target_modules is empty")
+    for t in targets:
+        low = str(t).lower()
+        if any(f in low for f in FORBIDDEN_FRAGMENTS):
+            p.append(f"target {t!r}: vision / embedding / lm_head layers are forbidden "
+                     "(language-model layers only)")
+        elif t not in ALLOWED_TARGETS:
+            p.append(f"target {t!r} is not one of the LM attention / MLP projections {ALLOWED_TARGETS}")
+    if cfg.base_model != BASE_MODEL:
+        p.append(f"base_model={cfg.base_model!r}: must be {BASE_MODEL}")
+    if not 0 <= cfg.lora_dropout < 1:
+        p.append(f"lora_dropout={cfg.lora_dropout}: must be in [0, 1)")
+    if cfg.lora_alpha <= 0:
+        p.append("lora_alpha must be positive")
+    if cfg.lr_scheduler != "cosine":
+        p.append(f"lr_scheduler={cfg.lr_scheduler!r}: round 1 fixes cosine")
+    if not 0 <= cfg.warmup_ratio < 1:
+        p.append("warmup_ratio must be in [0, 1)")
+    if cfg.epochs < 1:
+        p.append("epochs must be >= 1")
+    if not 1 <= cfg.max_len <= MAX_LEN_CAP:
+        p.append(f"max_len={cfg.max_len}: must be in 1..{MAX_LEN_CAP}")
+    if cfg.batch_tokens < cfg.max_len:
+        p.append(f"batch_tokens={cfg.batch_tokens} is smaller than max_len={cfg.max_len}")
+    if cfg.window_turns < 0 or cfg.ce_chunk < 1 or cfg.lr <= 0:
+        p.append("window_turns >= 0, ce_chunk >= 1 and lr > 0 are required")
+    return p
+
+
+def config_from_dict(d: dict) -> SFTConfig:
+    known = {f.name for f in fields(SFTConfig)}
+    unknown = sorted(set(d) - known)
+    if unknown:
+        raise ConfigRejected([f"unknown config keys: {unknown} (no extra training options in round 1)"])
+    d = dict(d)
+    if "target_modules" in d:
+        tm = d["target_modules"]
+        d["target_modules"] = tuple(tm) if isinstance(tm, (list, tuple)) else (tm,)
+    cfg = SFTConfig(**d)
+    problems = validate(cfg)
+    if problems:
+        raise ConfigRejected(problems)
+    return cfg
+
+
+def load_config(path=DEFAULT_CONFIG) -> SFTConfig:
+    return config_from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def make_run_spec(cfg: SFTConfig, role: str, mode: str) -> RunSpec:
+    if role not in ROLES:
+        raise ConfigRejected([f"role={role!r}: must be one of {ROLES}"])
+    if mode not in MODES:
+        raise ConfigRejected([f"mode={mode!r}: must be one of {MODES}"])
+    return RunSpec(cfg, role, mode, **(SMOKE_PRESET if mode == "smoke" else FULL_PRESET))
+
+
+def config_hash(obj) -> str:
+    d = obj.to_dict() if hasattr(obj, "to_dict") else obj
+    return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
