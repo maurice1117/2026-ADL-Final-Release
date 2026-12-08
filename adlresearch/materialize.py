@@ -345,6 +345,12 @@ def _engine_dirs(root: Path) -> set[Path]:
     return {p for p in root.glob(f"{ENGINE_SCRIPT}_*") if p.is_dir()} if root.is_dir() else set()
 
 
+def _engine_resumable(engine_dir: Path | None) -> bool:
+    """The engine's own --resume needs config.yaml and metadata.json in its run folder."""
+    return bool(engine_dir) and (engine_dir / "config.yaml").is_file() \
+        and (engine_dir / "metadata.json").is_file()
+
+
 def read_manifest(run_dir: str | Path) -> dict | None:
     p = Path(run_dir) / "manifest.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
@@ -419,13 +425,23 @@ def run_real(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs"
         if prior.get("config_hash") and prior["config_hash"] != config_hash(m.cfg):
             raise MaterializeError("--resume: experiment config changed since the run started")
         engine_out = prior.get("engine_out")
-        if not engine_out or not (m.repo_root / engine_out).is_dir():
+        if engine_out and not (m.repo_root / engine_out).is_dir():
             raise MaterializeError(f"--resume: engine output {engine_out!r} not found "
                                    "(on Colab, re-link results/ to Drive first)")
+        if not _engine_resumable(m.repo_root / engine_out if engine_out else None):
+            # the engine stopped before it wrote its run folder (e.g. vLLM never came up):
+            # nothing to continue, so start the engine afresh; GPU-h of earlier sessions stay counted
+            print(f"--resume: engine output {engine_out!r} has no run state "
+                  "(config.yaml / metadata.json); starting the engine again", flush=True)
+            engine_out = None
+            resume_engine = False
+        else:
+            resume_engine = True
     else:
         if prior is not None:
             raise MaterializeError(f"{dest} already has a manifest; use --resume or another run_id")
         engine_out = None
+        resume_engine = False
 
     gpu_model = gpu_model if gpu_model is not None else detect_gpu()
     sm = _SessionManifest(m, plan, dest, prior=prior, gpu_model=gpu_model, gpu_count=gpu_count,
@@ -435,7 +451,7 @@ def run_real(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs"
     out_root = _engine_out_root(m)
     before = _engine_dirs(out_root)
     cmd = [sys.executable, "run_economy.py"]
-    cmd += ["--resume", engine_out] if resume else ["--phase", str(m.cfg.phase),
+    cmd += ["--resume", engine_out] if resume_engine else ["--phase", str(m.cfg.phase),
                                                     "--config", m.economy_rel]
     if launch_vllm:
         cmd.append("--launch-vllm")

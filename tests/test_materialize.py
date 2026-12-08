@@ -204,6 +204,28 @@ def test_resume_adds_gpu_hours(tmp_path, standins, out_root, engine_outs):
     assert BudgetLedger(tmp_path / "runs").spent() == pytest.approx(man["gpu_h"])
 
 
+def test_resume_restarts_engine_that_never_wrote_its_run_folder(tmp_path, standins, out_root, engine_outs):
+    """vLLM failed at startup: the engine folder has only vllm/ logs, so the engine's own
+    --resume would refuse; our --resume starts the engine again and keeps the GPU-h."""
+    cfg = make_cfg(tmp_path, standins, variants=["B0", "B1"], replicas=1)
+    plan = launch(cfg, tmp_path)
+    m = mz.materialize(cfg, plan, repo_root=REPO, out_root=out_root)
+    stub = "results/run_economy_19990101-000000"
+    (REPO / stub / "vllm").mkdir(parents=True)
+    engine_outs.append(stub)
+    run = tmp_path / "runs" / cfg.run_id
+    run.mkdir(parents=True)
+    (run / "manifest.json").write_text(json.dumps({
+        "schema": "adlresearch.manifest/1", "run_id": cfg.run_id, "status": "failed",
+        "config_hash": mz.config_hash(cfg), "engine_out": stub, "gpu_h": 0.25,
+        "sessions": [{"status": "failed", "gpu_h": 0.25, "exit_code": 2}]}), encoding="utf-8")
+    _real(m, plan, tmp_path, engine_outs, resume=True)
+    man = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    assert man["status"] == "completed" and man["engine_out"] != stub
+    assert man["gpu_h"] == pytest.approx(0.25 + man["sessions"][-1]["gpu_h"])
+    assert (run / "scores.jsonl").is_file()
+
+
 def test_cli_dry_run_only_with_real_runs_nothing(tmp_path, standins, out_root, monkeypatch):
     cfg = make_cfg(tmp_path, standins, variants=["B0", "B1"], replicas=1)
     plan = launch(cfg, tmp_path)

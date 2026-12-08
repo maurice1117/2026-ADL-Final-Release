@@ -38,9 +38,15 @@ sudo apt update && sudo apt install -y git python3.12-venv build-essential tmux
 cd ~ && git clone https://github.com/maurice1117/2026-ADL-Final-Release.git adl && cd adl
 git checkout <COMMIT>            # 用本手冊所在的 commit 或之後的；pin 完整 sha
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -U pip && pip install -e .          # vllm 0.25.1、torch、transformers、peft（數 GB）
+pip install -U pip setuptools wheel ninja && pip install -e .   # vllm 0.25.1、torch、transformers、peft（數 GB）
+# CUDA toolkit 13.0（只裝 toolkit、不裝驅動）：vLLM 的 FlashInfer 取樣 kernel 和 causal-conv1d 都要用 nvcc 現場編譯，
+# 沒裝會出現 "Could not find nvcc"，vLLM 15 分鐘內起不來
+wget https://developer.download.nvidia.com/compute/cuda/repos/wsl-ubuntu/x86_64/cuda-keyring_1.1-1_all.deb
+sudo dpkg -i cuda-keyring_1.1-1_all.deb && sudo apt-get update && sudo apt-get install -y cuda-toolkit-13-0
+echo 'export CUDA_HOME=/usr/local/cuda' >> ~/.bashrc && echo 'export PATH=/usr/local/cuda/bin:$PATH' >> ~/.bashrc
+source ~/.bashrc && nvcc --version                  # 應顯示 release 13.0
 # Qwen3.5 linear attention kernel（建議裝；causal-conv1d 需要 CUDA toolkit 編譯，失敗只會變慢）
-pip install flash-linear-attention && pip install causal-conv1d --no-build-isolation || echo "kernel 安裝失敗：訓練會走慢速路徑"
+pip install flash-linear-attention && pip install causal-conv1d --no-build-isolation || echo "kernel 安裝失敗：訓練會走慢速路徑"   # causal-conv1d 編譯約 10–30 分鐘
 python scripts/download_ta_loras.py              # M1a 需要 TA 的 LoRA
 ```
 - repo 一定要放在 WSL 自己的檔案系統（`~/adl`），不要放在 `/mnt/c/...`，否則 I/O 會非常慢。
@@ -66,6 +72,7 @@ python -m adlresearch.analyzer runs/R011 --out runs/R011/analysis
 python -m adlresearch.metrics runs/R010 runs/R011 --out runs/M1a_metrics
 ```
 - **中斷（當機、重開機、Ctrl-C）：** 把 `--real` 換成 `--resume` 再執行一次。中斷前那一段會標成 `lost`，時數照算。
+- **vLLM 沒啟動成功就失敗：** 引擎還沒寫出自己的 run 資料夾，`--resume` 會自動重新啟動引擎，之前的時數照算。先看 `results/run_economy_*/vllm/vllm_base_0.log` 修好原因再 `--resume`。
 - **Gate（要自己看）：** 每個市場的實際時間超過 40 分鐘，就停下來回報。3090 比較慢，比 A100 更容易碰到。B0 的 `no_call` 超過 20%，代表格式是第一個瓶頸。
 
 ## 2. R012：SFT smoke（seller，30 step）
@@ -91,6 +98,8 @@ python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache
 
 ## 常見問題
 - **vLLM 啟動失敗，訊息提到 free memory／`gpu_memory_utilization`：** 顯存被其他程式佔用，見 §0 第 4 點。
+- **`Could not find nvcc`：** WSL 沒有 CUDA toolkit，見 §0。
+- **`duplicate session`（tmux）：** 這個名稱的 session 已經存在，改用 `tmux attach -t <名稱>` 進去，不然後面的指令會在 tmux 外面執行。
 - **`CUDA driver version is insufficient`：** Windows 驅動版本低於 580。
 - **WSL 被 OOM 殺掉：** 調高 `.wslconfig` 的 `memory`。
 - **`BudgetExceeded`：** 帳本是加總本機 `runs/**/manifest.json` 的時數。不要自行提高上限，先回報。
