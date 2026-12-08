@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>詞彙表 · ADL Market Agents</title>
+<link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="crumbs"><a href="../index.html">課程首頁</a> · <a href="market-cheatsheet.html">市場速查表</a> · <a href="scoring-cheatsheet.html">評分速查表</a></p>
+<h1>詞彙表</h1>
+<p class="subtitle">ADL 2026 期末專案常用術語。每堂課都以此為準。</p>
+<table>
+<tr><th style="width:9rem">術語</th><th>意思</th><th style="width:11rem">出處</th></tr>
+<tr><td><strong>system prompt</strong></td><td>每次對話開頭給模型的固定指示。本專案的 system prompt = 市場規則 + persona + 你的處境。</td><td class="cite"><code>adlmarket/prompts.py</code></td></tr>
+<tr><td><strong>persona</strong></td><td>system prompt 中<em>屬於你</em>的那一段文字，夾在 <code>&lt;&lt;&lt;PERSONA_SECTION&gt;&gt;&gt;</code> 之間。≤ 8,000 字元；寫策略、風格、優先順序。不能改規則、工具、限制、計分。</td><td class="cite">README；規格 p.49</td></tr>
+<tr><td><strong>LoRA</strong></td><td>掛在凍結的 Qwen3.5-4B 上的小型可訓練權重（rank ≤ 32）。每個角色只交一個。</td><td class="cite">規格 p.20, p.50</td></tr>
+<tr><td><strong>persona agent</strong></td><td>「同一個 LoRA + 某一個 persona」組成的玩家，例如 <code>seller_p2</code>。一個角色有 3 個，各自獨立參賽。</td><td class="cite"><code>config.py</code> <code>persona_variants()</code></td></tr>
+<tr><td><strong>best persona</strong></td><td>你的角色成績 = 3 個 persona agent 中<em>最好</em>的那個（不是平均）。</td><td class="cite">README「Score」；規格（"best performing agent"）</td></tr>
+<tr><td><strong>padding</strong></td><td>persona 檔不足 3 個時用 persona 1 補：3+ 檔 → 1·2·3；2 檔 → 1·2·1；1 檔 → 1·1·1；0 檔 → 空 ×3。</td><td class="cite">規格 p.49；<code>docs/SUBMISSION.md</code></td></tr>
+<tr><td><strong>TA persona</strong></td><td>助教 agent 用的 persona，與學生格式完全相同，例：「You are a tough seller…」。</td><td class="cite"><code>agents/_ta/*/persona_*.md</code></td></tr>
+<tr><td><strong>profit</strong></td><td>Seller 的原始分數 = Σ（成交價 − 成本），只算賣出的單位；低品級成本 ×0.5。</td><td class="cite"><code>scoring.py</code>；規格 p.53</td></tr>
+<tr><td><strong>surplus</strong></td><td>Buyer 的原始分數 = 買到的效用 − 花掉的錢；每種商品只有第 1 件有價值；低品級效用 ×0.4。</td><td class="cite"><code>scoring.py</code>；規格 p.53</td></tr>
+<tr><td><strong>TA 錨點</strong></td><td>P1／P2 中，每個 economy 的 TA 分數排序後，第 10 百分位 → 0.15、第 80 百分位 → 0.85；兩點連線、不設上限，你的分數在線上的高度就是 grade。</td><td class="cite"><code>report.py</code> <code>anchor_value()</code>；規格 p.54</td></tr>
+<tr><td><strong>grade</strong></td><td>錨點直線換算出的成績，對三個 economy 取平均。期末每個 phase 截到 [0, 權重]。</td><td class="cite"><code>report.py</code> <code>grade()</code>；規格 FAQ</td></tr>
+<tr><td><strong>private_state</strong></td><td>agent 每次呼叫 tool 時可附帶的筆記，≤ 1,000 字元；是 6 turn 視窗以外唯一的長期記憶。</td><td class="cite"><code>config.py</code> <code>private_state_chars</code></td></tr>
+<tr><td><strong>行動經濟</strong></td><td>每市場只有 30 次行動、每 turn 一個 tool，所有動作互相搶這 30 次。</td><td class="cite">PROBLEM_ANALYSIS §3.4</td></tr>
+</table>
+<h2>一圖記住</h2>
+<pre>[市場規則]                 ← TA 寫，同角色人人相同
+&lt;&lt;&lt;PERSONA_SECTION&gt;&gt;&gt;
+<span class="mine">你的 persona（≤ 8,000 字元）</span>  ← 你寫
+&lt;&lt;&lt;END_PERSONA_SECTION&gt;&gt;&gt;
+YOUR SITUATION: {...}       ← 引擎填：本場私有成本 / 估價</pre>
+<pre>Seller LoRA ─┬─ persona_1 → seller_p1 ┐
+             ├─ persona_2 → seller_p2 ├─ 取最佳者計分
+             └─ persona_3 → seller_p3 ┘</pre>
+</main></body></html>

@@ -1,0 +1,35 @@
+{
+  "entries": {
+    "E2": {
+      "holdout": false,
+      "kind": "item_list",
+      "path": "scenarios/generated/items_E2.json",
+      "sha256": "sha256:52b6e33e976c8ce37612b4591dc5c6d7b822479b46e36017157fe792f7891151"
+    },
+    "E3": {
+      "holdout": false,
+      "kind": "item_list",
+      "path": "scenarios/generated/items_E3.json",
+      "sha256": "sha256:2241d1a0b4ff1e40acd7c23520e1105e07ca958c598ab2228ed39c5a4bfea03f"
+    },
+    "H1": {
+      "holdout": true,
+      "kind": "item_list",
+      "path": "scenarios/generated/items_H1.json",
+      "sha256": "sha256:de2138df933bb38b3c7de64ccda6618524cc43bed9167f0813a541113da8c5b5"
+    },
+    "H2": {
+      "holdout": true,
+      "kind": "item_list",
+      "path": "scenarios/generated/items_H2.json",
+      "sha256": "sha256:1b3177c521986c7a5d09e159be3264488c6070a2cad8d2ad1daaa307260c4a76"
+    },
+    "H3": {
+      "holdout": true,
+      "kind": "item_list",
+      "path": "scenarios/generated/items_H3.json",
+      "sha256": "sha256:523d17e81efe856ef4c8215e4915888c613c76e99aaf1dbaa62998df42067ad9"
+    }
+  },
+  "schema": "adlresearch.frozen_registry/1"
+}

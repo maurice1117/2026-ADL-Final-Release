@@ -1,0 +1,40 @@
+# Example config for tracker R000b (EXPERIMENT_PLAN §3.1: B0-B3). Schema/launch check only:
+# the Strategy v1 persona and the Official-SFT checkpoint do not exist yet, so file-level
+# checks (check_launch) pass only after they are created and (for persona) frozen.
+run_id: R000b
+milestone: M0
+hypothesis: >
+  With --mock-llm --dry-run, the four variants (3 replicas each) plus 3 TA anchors are seated
+  into the expected number of markets and the anchor-score computation runs end to end.
+baseline: B0 (identity LoRA + Default persona)
+variables:
+  - model (identity vs Official-SFT)
+  - persona (Default vs Strategy v1)
+metrics:
+  - seat allocation per market
+  - anchor score
+success_criteria: >
+  P2 dry-run seats 12 students + 3 TA into 2 markets; market_count max confirmed.
+compute_budget_gpu_h: 0
+role: buyer
+phase: 2
+item_list: scenarios/public/items_example.json   # E1 (public)
+rotate: false
+seed: 0
+variants:
+  - name: B0
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: agents/example_student/buyer/persona_1.md
+    replicas: 3
+  - name: B1
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: personas/strategy_v1_buyer.md
+    replicas: 3
+  - name: B2
+    lora_ref: checkpoints/official_sft/buyer
+    persona_ref: agents/example_student/buyer/persona_1.md
+    replicas: 3
+  - name: B3
+    lora_ref: checkpoints/official_sft/buyer
+    persona_ref: personas/strategy_v1_buyer.md
+    replicas: 3

@@ -1,0 +1,152 @@
+[
+ {
+  "agent": "ta_buyer_p1",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.2003,
+  "mean_raw": 84.53,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p3_2",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.1959,
+  "mean_raw": 82.65,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p2",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.1955,
+  "mean_raw": 82.51,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p3_3",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.1888,
+  "mean_raw": 79.68,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p1_2",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.184,
+  "mean_raw": 77.65,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p2_2",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.1611,
+  "mean_raw": 67.97,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p2_3",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.1589,
+  "mean_raw": 67.04,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p3",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.1539,
+  "mean_raw": 64.95,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p3_4",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.1044,
+  "mean_raw": 44.04,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_buyer_p1_3",
+  "role": "buyer",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.0862,
+  "mean_raw": 36.38,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "B0_r1_seller_p1",
+  "role": "seller",
+  "owner": "B0_r1",
+  "markets": 1,
+  "mean_normalized": 0.1553,
+  "mean_raw": 190.71,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_seller_p3",
+  "role": "seller",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.0901,
+  "mean_raw": 58.9,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "B1_r1_seller_p1",
+  "role": "seller",
+  "owner": "B1_r1",
+  "markets": 1,
+  "mean_normalized": 0.055,
+  "mean_raw": 46.81,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_seller_p1",
+  "role": "seller",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.0465,
+  "mean_raw": 33.88,
+  "model_failures": 0,
+  "no_call_turns": 0
+ },
+ {
+  "agent": "ta_seller_p2",
+  "role": "seller",
+  "owner": "ta",
+  "markets": 1,
+  "mean_normalized": 0.0183,
+  "mean_raw": 11.3,
+  "model_failures": 0,
+  "no_call_turns": 0
+ }
+]

@@ -1,0 +1,77 @@
+name: R000_seller
+seed: 0
+models: configs/models.yaml
+agents:
+  ta:
+    sellers:
+    - re:agents/_ta/seller
+    buyers:
+    - re:agents/_ta/buyer
+  student:
+    sellers:
+    - materialized/_fixture/R000/agents/*
+    buyers: []
+sellers_per_market: 5
+buyers_per_market: 10
+repeats: 1
+personas_per_student: 1
+rotate: false
+pad_sellers: true
+pad_buyers: true
+ta_anchors: true
+grading:
+  low_percentile: 10
+  low_score: 0.15
+  high_percentile: 80
+  high_score: 0.85
+save_trajectories: true
+market:
+  catalog: scenarios/public/catalog.yaml
+  rounds:
+    total: 5
+    turns_per_round: 6
+    output_tokens_per_round: 8192
+  schema:
+    items: scenarios/public/items_example.json
+    kinds:
+      monopoly:
+        sellers: one
+        supply_ratio: 1.0
+      oligopoly:
+        sellers: 3
+        max_share: 0.5
+        supply_ratio: 1.0
+      scarce:
+        supply_ratio: 0.6
+      competitive:
+        supply_ratio: 1.5
+      balanced:
+        supply_ratio: 1.0
+    budget_extra: 0.15
+    quality:
+      low_utility: 0.4
+      low_cost: 0.5
+      certification: false
+      reviews: true
+      disclosure: private
+  market_overview: start
+  channels:
+    board: true
+    dm: true
+  history_turns: 6
+phase1:
+  market:
+    channels:
+      seller_room: true
+      buyer_room: false
+phase2:
+  market:
+    channels:
+      seller_room: false
+      buyer_room: true
+phase3:
+  market:
+    channels:
+      seller_room: true
+      buyer_room: true
+market_count: max

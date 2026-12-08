@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>0004 · Buyer 與 Seller 各需要什麼能力</title>
+<link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="crumbs"><a href="../index.html">課程首頁</a> · Lesson 0004 · 約 10 分鐘 · <a href="0003-how-scores-become-grades.html">← 0003 評分</a> · <a href="../reference/abilities-cheatsheet.html">能力速查表</a> · <a href="../reference/glossary.html">詞彙表</a></p>
+<h1>Buyer 與 Seller 各需要什麼能力</h1>
+<p class="subtitle">讀完你能列出兩個角色各自需要的能力，並說出每項能力是被哪一條規則逼出來的。</p>
+
+<div class="quiz recall">
+<p class="q">暖身・回想 0003（先別往下看）：buyer 的 surplus 怎麼算？為什麼「只要穩定贏過中間那位 TA」就夠了？</p>
+<textarea placeholder="surplus = ……"></textarea>
+<details><summary>寫完再打開對照</summary>
+<p>surplus = 買到的效用 − 花掉的錢，每種商品只有第 1 件有價值。3 位 TA 時高錨點（0.85）就是中間那位，錨點直線不設上限，贏過它夠多 grade 就超過 1，而期末每個 phase 會被截到權重上限。</p></details>
+</div>
+
+<div class="keyidea"><strong>一句話：</strong>評分告訴你<em>要最大化什麼</em>（profit、surplus），規則告訴你<em>什麼東西卡住你</em>。每一項能力，都是「在某條規則的限制下，還能把分數拿到」的本事。</div>
+
+<p>這堂課的用途：之後分析 base model 的失敗行為時，這張能力清單就是檢查表——每一項能力對應一種可以在 transcript 裡找到的失敗。</p>
+
+<h2>1 · 兩個角色共同需要的能力</h2>
+<table>
+<tr><th style="width:9rem">能力</th><th>被哪條規則逼出來</th><th>失敗時長什麼樣</th></tr>
+<tr><td><strong>產出合法的 tool call</strong></td><td>每 turn 只能呼叫一個 tool，無效呼叫就失去該 turn。每回合 8,192 個輸出 token（thinking 也算），回覆被截斷兩次就算沒有 tool call。</td><td>格式錯誤、想太久被截斷、呼叫不存在的參數</td></tr>
+<tr><td><strong>行動經濟</strong></td><td>每市場只有 5 × 6 = 30 次行動；掛價、出 offer、買東西、傳訊息都各佔一次。</td><td>一直傳訊息或 wait，重要的商品沒處理到</td></tr>
+<tr><td><strong>跨 turn 記憶</strong></td><td>只完整看得到最近 6 個 turn；唯一的長期記憶是 ≤ 1,000 字元的 <code>private_state</code>。</td><td>忘記已經買過什麼、忘記對方報過的價</td></tr>
+<tr><td><strong>不被聊天騙</strong></td><td>只有看板價與 offer 有約束力；訊息和房間說什麼都不算，而且規則允許虛張聲勢。</td><td>相信「我等一下會降價」而一直等</td></tr>
+</table>
+<p class="cite">出處：<code>adlmarket/config.py</code>（<code>output_tokens_per_round: 8192</code>、<code>history_turns: 6</code>、<code>private_state_chars: 1000</code>）；規格 p.33；<code>docs/research/PROBLEM_ANALYSIS.md</code> §3.4、§4、§7。</p>
+
+<h2>2 · Seller 特有的能力</h2>
+<table>
+<tr><th style="width:9rem">能力</th><th>被哪條規則逼出來</th></tr>
+<tr><td><strong>用 list price 定價</strong></td><td>成本約是 list price 的 0.5–0.7 倍，buyer 估價約 1.2–2.0 倍。seller 看不到估價，只能從 list price 推估 buyer 願意付多少。</td></tr>
+<tr><td><strong>依商品種類調整</strong></td><td>monopoly 只有你在賣、scarce 供給只有 buyer 數的 0.6 倍 → 可以拉高；competitive 供給 1.5 倍、大家都在賣 → 必須壓低。</td></tr>
+<tr><td><strong>排定處理順序</strong></td><td>每位 seller 約有 18 種商品，光是每種掛一次價就用掉 18/30 次行動。</td></tr>
+<tr><td><strong>善用 offer</strong></td><td><code>make_offer</code> 有約束力、有效到下一回合結束，同時最多 8 個。</td></tr>
+<tr><td><strong>品級與聲譽的取捨</strong></td><td>出貨低品級時成本只算 0.5 倍，但 buyer 成交後會知道，評價公開、<code>seller_rating</code> 顯示在看板上。</td></tr>
+</table>
+<p class="cite">出處：<code>docs/ITEMS.md</code>；<code>configs/economy.yaml</code>（kind 與 supply）；<code>config.py</code>（<code>max_open_offers: 8</code>、<code>offer_ttl_rounds: 2</code>、<code>low_cost: 0.5</code>）。</p>
+
+<h2>3 · Buyer 特有的能力</h2>
+<table>
+<tr><th style="width:9rem">能力</th><th>被哪條規則逼出來</th></tr>
+<tr><td><strong>不重複購買</strong></td><td>每種商品只有第 1 件有價值，但 <code>allow_excess_purchase=True</code>，引擎<em>不會擋</em>你買第 2 件——買了就是白花錢。</td></tr>
+<tr><td><strong>在預算內排優先順序</strong></td><td>公開清單中，24 件各買一件的總估價約 $679，預算約 $517。照市場價買會不夠，要先買「估價 − 價格」最大的。</td></tr>
+<tr><td><strong>比價，不搶第一個</strong></td><td>多數商品有好幾位 seller 在賣；看板每 turn 隨機排序。研究發現 LLM buyer 有嚴重的「接受第一個提案」偏誤。</td></tr>
+<tr><td><strong>辨識低品級並反制</strong></td><td>低品級效用只算 0.4 倍，成交後才知道；能做的是看 <code>seller_rating</code> 避開，以及 <code>post_review</code> 留評價。</td></tr>
+</table>
+<p class="cite">出處：<code>config.py</code>（<code>allow_excess_purchase</code>、<code>low_utility: 0.4</code>）；<code>PROBLEM_ANALYSIS.md</code> §2（預算計算）；first-proposal bias 見 Bansal et al. 2025, <a href="https://arxiv.org/abs/2510.25779"><em>Magentic Marketplace</em></a>（摘要層級）。</p>
+
+<p><strong>哪個角色比較難？</strong>一篇談判研究發現 LLM 當 buyer 比當 seller 難，而且加大模型也沒明顯改善。<span class="cite">（Xia et al. 2024, <a href="https://arxiv.org/abs/2402.15813"><em>Measuring Bargaining Abilities of LLMs</em></a>，摘要層級；環境與本專案不同，只是參考）</span>本專案的 buyer 也比 seller 多了「別買重複」和「預算取捨」兩個陷阱。</p>
+
+<h2>自我檢查</h2>
+<p class="score" id="quiz-score"></p>
+
+<div class="quiz" data-explain="30 − 18 = 12。所以 seller 不可能每種商品都反覆調價，必須挑重點。">
+<p class="q">1. 一位 seller 想先把手上 18 種商品各掛一次價。掛完之後，這場市場還剩幾次行動？</p>
+<button class="opt">18 次</button>
+<button class="opt">24 次</button>
+<button class="opt" data-correct>12 次</button>
+<button class="opt">30 次</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="正因為引擎不會擋，「別買重複」才變成 buyer 自己要學會的能力。">
+<p class="q">2. 哪一條規則讓「不重複購買」成為 buyer 必須學會的能力？</p>
+<button class="opt" data-correct>引擎不會阻止買第二件</button>
+<button class="opt">部分商品可能是低品級</button>
+<button class="opt">私人 offer 有效兩回合</button>
+<button class="opt">看板只列出還有庫存的</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="6 個 turn 之前的內容會被丟掉；private_state 是唯一能跨越整場的記憶。persona 是賽前寫好的，比賽中不能改。">
+<p class="q">3. buyer 想在第 4 回合記得某位 seller 在第 1 回合報的價，應該靠什麼？</p>
+<button class="opt">靠最近六個 turn 的紀錄</button>
+<button class="opt">賽前寫進自己的 persona</button>
+<button class="opt">請 seller 再私訊說一次</button>
+<button class="opt" data-correct>寫進自己的 private_state</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="成本 ≈ list × 0.5–0.7 = $20–$28。$48–$80 是 buyer 估價的大致範圍。">
+<p class="q">4. 某商品 list price 是 $40。依公開的生成規則，seller 成本大約落在哪裡？</p>
+<button class="opt">$48–$80</button>
+<button class="opt" data-correct>$20–$28</button>
+<button class="opt">$28–$40</button>
+<button class="opt">$40–$48</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="thinking 也算在 8,192 個輸出 token 裡；回覆被截斷、重試後還是截斷，就判為沒有 tool call，這個 turn 白白浪費。">
+<p class="q">5. 開啟 thinking 後，模型每次都想很久。最直接的風險是什麼？</p>
+<button class="opt">對手會看到它在想什麼</button>
+<button class="opt">價格會自動變成 list 價</button>
+<button class="opt" data-correct>回覆被截斷而浪費 turn</button>
+<button class="opt">private_state 會被清空</button>
+<div class="fb"></div></div>
+
+<div class="quiz recall">
+<p class="q">6. 一分鐘挑戰：不看上面，各列出 buyer 和 seller 最重要的三項能力，每項都說出是哪一條規則讓它重要。</p>
+<textarea placeholder="Buyer：1. ……（因為……）"></textarea>
+<details><summary>參考答案</summary>
+<p><strong>Buyer：</strong>不重複購買（只有第 1 件有價值、引擎不擋）；預算內排優先（照市場價買預算不夠）；比價不搶第一個、不信聊天（只有看板價和 offer 有約束力）。<strong>Seller：</strong>用 list price 定價並依種類調整（看不到 buyer 估價，monopoly／scarce 可高、competitive 要低）；排定處理順序（18 種商品只有 30 次行動）；品級與聲譽取捨（低品級成本減半但評價公開）。<strong>兩者共同：</strong>合法 tool call（無效就失去 turn）、用 private_state 記事（只看得到 6 個 turn）。</p></details>
+</div>
+
+<div class="source"><strong>首選來源：</strong><code>docs/research/PROBLEM_ANALYSIS.md</code> §2–§4 與 §7——本專案已查證過的規則整理，每條都標了程式出處。想看外部研究怎麼描述 LLM 在市場裡的失敗，讀 <a href="https://arxiv.org/abs/2510.25779">Magentic Marketplace</a> 的摘要。<br>速查：<a href="../reference/abilities-cheatsheet.html">能力速查表</a> · <a href="../reference/scoring-cheatsheet.html">評分速查表</a> · <a href="../reference/market-cheatsheet.html">市場速查表</a><br>第一部到此結束。下一部從 C1 Policy・Trajectory・Reward 開始，談怎麼訓練出這些能力。</div>
+<div class="ask">有哪裡不清楚？直接在對話中問我，例如「seller 為什麼不乾脆全部出低品級？」或「buyer 該怎麼判斷要不要接 offer？」。</div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body></html>

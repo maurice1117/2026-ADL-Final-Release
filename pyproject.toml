@@ -33,4 +33,9 @@ dependencies = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["adlmarket*"]          # the package at the repository root
+include = ["adlmarket*", "adlresearch*"]   # adlresearch = local research toolkit (not submitted)
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "training/tests"]          # CPU-only, no network, no GPU
+addopts = "-q"
+markers = []

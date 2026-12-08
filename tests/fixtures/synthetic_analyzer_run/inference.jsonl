@@ -1,0 +1,4 @@
+{"market": "e0_m0", "round": 1, "tick": 1, "agent": "B0_r1_seller_p1", "tool": "set_price", "outcome": "accepted", "stop_reason": "tool_calls", "usage": {"completion_tokens": 40}, "output_tokens_spent": 40}
+{"market": "e0_m0", "round": 1, "tick": 3, "agent": "B0_r1_seller_p1", "tool": null, "result_error": "no_tool_call", "outcome": "accepted", "stop_reason": "length", "truncated_call": "set_price", "output_tokens_spent": 512, "length_retries": [{}]}
+{"market": "e0_m0", "round": 1, "tick": 5, "agent": "B0_r1_seller_p1", "tool": "set_price", "outcome": "accepted", "stop_reason": "tool_calls", "arguments_repaired": true, "output_tokens_spent": 60}
+{"market": "e0_m0", "round": 1, "tick": 7, "agent": "B0_r1_seller_p1", "tool": "set_price", "outcome": "accepted", "stop_reason": "tool_calls", "output_tokens_spent": 30}

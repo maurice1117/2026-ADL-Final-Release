@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>評分速查表 · ADL Market Agents</title>
+<link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="crumbs"><a href="../index.html">課程首頁</a> · <a href="../lessons/0003-how-scores-become-grades.html">← Lesson 0003</a> · <a href="market-cheatsheet.html">市場速查表</a> · <a href="glossary.html">詞彙表</a></p>
+<h1>評分速查表</h1>
+<p class="subtitle">從一筆交易到期末成績。規則以規格與 <code>adlmarket/</code> 程式為準。</p>
+
+<h2>權重</h2>
+<table>
+<tr><th>部分</th><th>權重</th><th>誰對誰</th><th>怎麼給分</th></tr>
+<tr><td>P1</td><td>30%</td><td>我方 seller vs TA buyer</td><td>TA 錨點直線</td></tr>
+<tr><td>P2</td><td>30%</td><td>TA seller vs 我方 buyer</td><td>TA 錨點直線</td></tr>
+<tr><td>P3</td><td>20%</td><td>學生 seller vs 學生 buyer</td><td>排名：第 1 名 20 → 最後 0，線性</td></tr>
+<tr><td>Report</td><td>20%</td><td>—</td><td>≤ 3 頁 A4</td></tr>
+</table>
+
+<h2>流程</h2>
+<pre>每場市場的原始分數
+  seller profit  = Σ(成交價 − 成本)，只算賣出的；低品級成本 ×0.5
+  buyer  surplus = 效用 − 花掉的錢；只有第 1 件有價值；低品級效用 ×0.4
+        ↓ 平均：所有市場 × 5 rotation × 3 economy
+persona agent 的原始分數
+        ↓ P1/P2：每個 economy 放到 TA 錨點直線上，再對 economy 取平均
+        ↓ P3：和同學排名
+        ↓ 三個 persona 取最好的
+你的 phase 成績 → 期末截到 [0, 該 phase 權重]</pre>
+
+<h2>TA 錨點直線（P1／P2，每個 economy）</h2>
+<pre>TA 分數由低到高排序；位置 = ⌊p/100 × (n − 1)⌋
+低錨點 = 第 10 百分位 → 0.15
+高錨點 = 第 80 百分位 → 0.85
+grade  = 0.15 + (你 − 低) × 0.70 / (高 − 低)     （不設上限）
+
+n = 3 位 TA：低錨點 = 最差的 TA，高錨點 = 中間的 TA</pre>
+
+<h2>P3 排名</h2>
+<pre>分數 = 20 × (人數 − 名次) / (人數 − 1)</pre>
+
+<h2>還不確定</h2>
+<ul>
+<li>grade 換算成 phase 分數的方式（例如 0.85 → 30 分裡的幾分）規格沒有明說。</li>
+<li>期末 TA ≠ 已發布 TA，錨點數值會變。</li>
+</ul>
+<p class="cite">出處：規格 p.21、p.47、p.53–54、FAQ；<code>adlmarket/scoring.py</code>；<code>adlmarket/report.py</code> <code>anchor_value()</code>、<code>grade()</code>、<code>standings()</code>；<code>adlmarket/config.py</code>。</p>
+</main></body></html>

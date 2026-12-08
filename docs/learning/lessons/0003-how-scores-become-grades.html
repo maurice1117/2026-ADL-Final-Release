@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>0003 · 分數怎麼變成成績</title>
+<link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<p class="crumbs"><a href="../index.html">課程首頁</a> · Lesson 0003 · 約 10 分鐘 · <a href="0002-how-a-market-works.html">← 0002 市場運作</a> · <a href="../reference/scoring-cheatsheet.html">評分速查表</a> · <a href="../reference/glossary.html">詞彙表</a></p>
+<h1>分數怎麼變成成績</h1>
+<p class="subtitle">讀完你能不看資料，解釋一個 agent 的交易結果，怎麼一路變成 P1／P2／P3 的成績。</p>
+
+<div class="quiz recall">
+<p class="q">暖身・回想 0002（先別往下看）：用三句話說出一個市場怎麼運作，包括誰在場、一個 turn 怎麼走、什麼有約束力。</p>
+<textarea placeholder="一個市場有……"></textarea>
+<details><summary>寫完再打開對照</summary>
+<p>5 個 seller、10 個 buyer、24 種商品，5 回合 × 6 個 turn，每 turn 每人一個 tool call。大家同時決策、引擎隨機順序執行；新掛的價格和訊息下個 turn 才生效。只有看板價和私人 offer 有約束力。</p></details>
+<p class="cite">隔一段時間再回想，比當下重讀更能留住記憶。想不起來的部分，回 <a href="0002-how-a-market-works.html">0002</a> 看一眼就好。</p>
+</div>
+
+<div class="keyidea"><strong>整條路線一句話：</strong>每筆交易算出<em>原始分數</em>（seller profit、buyer surplus）→ 對所有市場取平均 → 三個 persona 取<em>最好</em>的那個 → P1／P2 放到 <em>TA 錨點直線</em>上換成 grade，P3 則和同學<em>排名</em>。</div>
+
+<h2>1 · 原始分數：一場市場賺了多少</h2>
+<table>
+<tr><th>角色</th><th>原始分數</th><th>要注意</th></tr>
+<tr><td>Seller</td><td><strong>profit</strong> = Σ（成交價 − 成本），只算<em>賣出去</em>的</td><td>沒賣掉的庫存 = 0，不扣分也不加分。出貨低品級時成本只算 0.5 倍。</td></tr>
+<tr><td>Buyer</td><td><strong>surplus</strong> = 買到的效用 + 剩餘現金 − 初始預算<br>（= 效用 − 花掉的錢）</td><td>每種商品<em>只有第 1 件</em>有價值，引擎不會擋你買第 2 件。低品級效用只算 0.4 倍。剩下的現金不扣分。</td></tr>
+</table>
+<p class="cite">出處：規格 p.53；<code>adlmarket/scoring.py</code> <code>score_market()</code>；倍率見 <code>adlmarket/config.py</code>（<code>low_cost: 0.5</code>、<code>low_utility: 0.4</code>）；重複購買見 <code>docs/research/PROBLEM_ANALYSIS.md</code> §2。</p>
+
+<h2>2 · 平均，然後取最佳 persona</h2>
+<p>一個 persona agent 的原始分數，是它在<strong>所有市場 × 5 rotation × 3 economy</strong>的平均。同一個 LoRA 配三個 persona 就是三個 agent；你的成績取<strong>最好的那一個</strong>，不是三者的平均。<span class="cite">（規格 p.53 與 FAQ；<code>adlmarket/report.py</code> <code>standings()</code>）</span></p>
+<p>所以三個 persona 不必都很強：一個穩定的主力，加兩個風格不同的備案，就是「投資組合」的思路。<span class="cite">（本專案決策 D2，<code>PROBLEM_ANALYSIS.md</code> §8）</span></p>
+
+<h2>3 · P1／P2：放到 TA 錨點直線上</h2>
+<p>在 P1（你的 seller 對 TA buyer）和 P2（TA seller 對你的 buyer），同角色的 TA agent 和你坐在同一批市場。<strong>每個 economy</strong> 各自做這件事：</p>
+<div class="stepper"><ol>
+<li>把該 economy 裡每個 TA agent 的平均原始分數，由低到高排好。</li>
+<li>取第 10 百分位的 TA 當<strong>低錨點</strong>，記為 0.15 分；取第 80 百分位的 TA 當<strong>高錨點</strong>，記為 0.85 分。位置 = ⌊p/100 × (n − 1)⌋，從最低往上數。</li>
+<li>TA 只有 3 位時：低錨點 = ⌊0.1 × 2⌋ = 第 0 位（<em>最差</em>的 TA）；高錨點 = ⌊0.8 × 2⌋ = 第 1 位（<em>中間</em>的 TA）。</li>
+<li>穿過兩個錨點畫一條直線，你的原始分數在線上對應的高度就是這個 economy 的 grade。<strong>直線不設上限</strong>，可以超過 1，也可以低於 0。</li>
+<li>三個 economy 的 grade 取平均，就是這個 persona agent 的 P1（或 P2）grade。</li>
+</ol></div>
+<p class="cite">出處：規格 p.54；<code>adlmarket/report.py</code> <code>anchor_value()</code>、<code>grade()</code>；<code>docs/CONFIG.md</code> grading 一節。</p>
+
+<p><strong>自己試試：</strong>改 TA 分數或你的分數，看 grade 怎麼變。黑點是兩個錨點，空心點是其他 TA，紅點是你。</p>
+<div class="calc anchor-calc" data-tas="80, 120, 200" data-you="100"></div>
+<p>試著把「你的分數」改成 200 看看：只要贏過中間的 TA 夠多，grade 就會超過 1。這就是為什麼本專案的主要目標是<em>穩定勝過錨點</em>，而不是追求極端高分。<span class="cite">（決策 D1）</span></p>
+
+<h2>4 · P3：和同學排名</h2>
+<p>P3 是所有學生 seller 對所有學生 buyer，沒有 TA 錨點。同角色依成績排名：<strong>第 1 名 20 分、最後一名 0 分，中間線性分配</strong>。<span class="cite">（規格 FAQ）</span></p>
+<pre>分數 = 20 × (人數 − 名次) / (人數 − 1)</pre>
+
+<h2>5 · 期末截斷，以及還不確定的地方</h2>
+<p>程式算出的每個 phase 分數都不設上限；但期末總成績會把每個 phase 截到 [0, 該 phase 權重]，例如 P1 截到 [0, 30]、P3 截到 [0, 20]。<span class="cite">（規格 FAQ）</span></p>
+<p><strong>尚未確定：</strong>grade（例如 0.85）怎麼換算成 30 分裡的幾分，規格沒有明說，已列為待問 TA 的問題。另外，期末用的 TA agent 和現在發布的不同，所以錨點的實際數值會變。<span class="cite">（<code>PROBLEM_ANALYSIS.md</code> §9）</span></p>
+
+<h2>自我檢查</h2>
+<p class="score" id="quiz-score"></p>
+
+<div class="quiz" data-explain="一般品：35 − 20 = 15；低品級成本只算一半：30 − 10 = 20；沒賣掉的 3 件不計。合計 35。">
+<p class="q">1. 某 seller 以 $35 賣出一件成本 $20 的商品，又以 $30 賣出一件同樣成本 $20、但出貨低品級的商品，另有 3 件沒賣掉。profit 是多少？</p>
+<button class="opt">$65</button>
+<button class="opt" data-correct>$35</button>
+<button class="opt">$15</button>
+<button class="opt">$50</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="第 2 件沒有價值：效用只有 60，卻花了 80，surplus = 60 − 80 = −20。">
+<p class="q">2. 某 buyer 對商品 A 的估價是 $60。他以 $40 買了一件，後來又以 $40 再買一件同樣的 A。這兩筆交易帶來的 surplus 是多少？</p>
+<button class="opt" data-correct>−$20</button>
+<button class="opt">+$40</button>
+<button class="opt">+$20</button>
+<button class="opt">+$80</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="⌊0.8 × (3 − 1)⌋ = 1，由低往上數的第 1 位（從 0 起算），也就是中間那位。">
+<p class="q">3. 某個 economy 只有 3 位 TA seller。高錨點（0.85 分）是哪一位？</p>
+<button class="opt">最差的那位 TA</button>
+<button class="opt">最好的那位 TA</button>
+<button class="opt">三位 TA 平均值</button>
+<button class="opt" data-correct>中間的那位 TA</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="成績取三個 persona agent 中最好的那個，不是平均。">
+<p class="q">4. 你的三個 buyer persona agent 在 P2 的 grade 分別是 0.40、0.90、0.60。你的 P2 grade 是？</p>
+<button class="opt">0.40</button>
+<button class="opt">0.63</button>
+<button class="opt" data-correct>0.90</button>
+<button class="opt">0.60</button>
+<div class="fb"></div></div>
+
+<div class="quiz" data-explain="20 × (11 − 6) / (11 − 1) = 10。">
+<p class="q">5. P3 有 11 位學生 seller，你排第 6 名。你的 P3 分數是？</p>
+<button class="opt" data-correct>10 分</button>
+<button class="opt">12 分</button>
+<button class="opt">11 分</button>
+<button class="opt">15 分</button>
+<div class="fb"></div></div>
+
+<div class="quiz recall">
+<p class="q">6. 一分鐘挑戰：不看上面，向組員解釋「我們的 buyer 在某場市場買了東西，最後怎麼變成 P2 的成績」。至少要提到：surplus 怎麼算、平均的範圍、最佳 persona、TA 錨點直線。</p>
+<textarea placeholder="buyer 每場的 surplus 是……"></textarea>
+<details><summary>參考答案</summary>
+<p>每場 buyer 的 surplus = 買到的效用 − 花掉的錢，每種商品只有第 1 件有價值。一個 persona agent 的原始分數是所有市場 × 5 rotation × 3 economy 的平均。每個 economy 把 TA buyer 的分數由低到高排序，第 10 百分位的 TA 記 0.15、第 80 百分位記 0.85，用兩點連成直線（不設上限），我們的分數在線上的高度就是該 economy 的 grade，再對三個 economy 取平均。三個 persona 取最好的那個。期末時 P2 截在 [0, 30]。</p></details>
+</div>
+
+<div class="source"><strong>首選來源：</strong><code>docs/2026-ADL-Final.md</code> Page 53–54（Your Score、Grades）與開頭的 FAQ，規則以它為準。想看實際計算，讀 <code>adlmarket/report.py</code> 的 <code>anchor_value()</code>、<code>grade()</code>、<code>standings()</code>，每個函式都很短。<br>速查：<a href="../reference/scoring-cheatsheet.html">評分速查表</a> · <a href="../reference/glossary.html">詞彙表</a><br>下一堂：<a href="0004-what-each-role-needs.html">0004 Buyer 與 Seller 各需要什麼能力</a>。</div>
+<div class="ask">有哪裡不清楚？直接在對話中問我，例如「為什麼位置要用 floor？」或「沒賣掉的庫存真的完全不影響分數嗎？」。做完一分鐘挑戰後，把答案貼給我。</div>
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/stepper.js"></script>
+<script src="../assets/anchor.js"></script>
+</body></html>

@@ -1,0 +1,96 @@
+# 實驗室 RTX 3090（Windows + WSL2）執行手冊：M1a 與 R012
+
+Colab 搶不到 GPU 時改用實驗室的 RTX 3090（24GB）。使用者在 2026-12-08 同意這個例外：M1 的 pilot 不在 Colab 上跑（AGENTS.md 第 12 條）。
+
+- **評估：** 官方 `configs/models.yaml` 本來就是為一張 24GB GPU 設定的，不用改任何設定。
+- **訓練：** 3090 支援 bf16，和正式環境一致。
+- **速度（估計）：** 推論大約是 A100 的一半到六成，訓練大約是 A100 的 1/3 到 1/4。
+
+指令和 Colab notebook 做的事完全相同。GPU-h 一樣寫進 `runs/**/manifest.json`，由同一個帳本控管 25 GPU-h 的上限。
+
+| 步驟 | 指令 | 預估（3090） |
+|---|---|---|
+| R010（M1a seller，2 個市場） | `adlresearch.materialize ... --real` | 約 1–2 小時 |
+| R011（M1a buyer，1 個市場） | 同上 | 約 0.5–1 小時 |
+| R012（SFT smoke，seller） | `adlresearch.sft_run --mode smoke` | 約 0.5–1.5 小時 |
+
+評估和訓練不能同時跑（vLLM 會佔滿 GPU），請一個接一個執行。
+
+## 0. 一次性準備
+
+### Windows 端（PowerShell）
+1. **驅動要夠新：** `pyproject.toml` 釘的 torch 2.11 使用 CUDA 13，需要 NVIDIA 驅動 **580 以上**。用 `nvidia-smi` 看右上角的 Driver Version，不夠新就到 NVIDIA 官網更新 Windows 驅動。**WSL 裡面不要另外裝 Linux 驅動。**
+2. **安裝 WSL2 和 Ubuntu**（需要系統管理員權限）：
+   ```powershell
+   wsl --install -d Ubuntu-24.04
+   ```
+3. **調高 WSL 的記憶體上限：** WSL 預設只能用一半的 RAM，載入模型和 vLLM 至少需要約 24GB。在 `%UserProfile%\.wslconfig` 寫入以下內容，然後執行 `wsl --shutdown` 重新啟動：
+   ```
+   [wsl2]
+   memory=32GB
+   ```
+4. **顯示輸出：** 如果 3090 同時接螢幕，桌面會佔用一些顯存。vLLM 啟動時要先預留 24GB 的 85%（約 20.4GB），所以跑之前用 `nvidia-smi` 確認已用顯存低於約 3GB，並關掉瀏覽器、遊戲等會用 GPU 的程式。
+
+### WSL（Ubuntu）端
+```bash
+nvidia-smi                       # 要看得到 RTX 3090；看不到就是 Windows 驅動有問題
+sudo apt update && sudo apt install -y git python3.12-venv build-essential tmux
+cd ~ && git clone https://github.com/maurice1117/2026-ADL-Final-Release.git adl && cd adl
+git checkout <COMMIT>            # 用本手冊所在的 commit 或之後的；pin 完整 sha
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -U pip && pip install -e .          # vllm 0.25.1、torch、transformers、peft（數 GB）
+# Qwen3.5 linear attention kernel（建議裝；causal-conv1d 需要 CUDA toolkit 編譯，失敗只會變慢）
+pip install flash-linear-attention && pip install causal-conv1d --no-build-isolation || echo "kernel 安裝失敗：訓練會走慢速路徑"
+python scripts/download_ta_loras.py              # M1a 需要 TA 的 LoRA
+```
+- repo 一定要放在 WSL 自己的檔案系統（`~/adl`），不要放在 `/mnt/c/...`，否則 I/O 會非常慢。
+- 長時間的工作都放在 `tmux` 裡跑（`tmux new -s adl`；離開按 `Ctrl-b d`，回來用 `tmux attach -t adl`），這樣關掉終端機也不會中斷。
+
+## 1. M1a：R010（seller）與 R011（buyer）
+
+```bash
+cd ~/adl && source .venv/bin/activate
+FLAGS="--expect-students 3 --repeats 1 --opponents ta --runs-dir runs"
+
+# 閘門：檢查預算、凍結 hash、holdout、座位，不會啟動 vLLM（應該看到 seats OK: 2 markets/1 economy）
+python -m adlresearch.materialize experiments/R010_seller.yaml $FLAGS --dry-run-only
+# 正式執行（會啟動 vLLM；manifest 每 60 秒更新一次）
+python -m adlresearch.materialize experiments/R010_seller.yaml $FLAGS --real
+python -m adlresearch.analyzer runs/R010 --out runs/R010/analysis
+
+# buyer：同樣三行，把 R010_seller 換成 R011_buyer
+python -m adlresearch.materialize experiments/R011_buyer.yaml $FLAGS --dry-run-only
+python -m adlresearch.materialize experiments/R011_buyer.yaml $FLAGS --real
+python -m adlresearch.analyzer runs/R011 --out runs/R011/analysis
+
+python -m adlresearch.metrics runs/R010 runs/R011 --out runs/M1a_metrics
+```
+- **中斷（當機、重開機、Ctrl-C）：** 把 `--real` 換成 `--resume` 再執行一次。中斷前那一段會標成 `lost`，時數照算。
+- **Gate（要自己看）：** 每個市場的實際時間超過 40 分鐘，就停下來回報。3090 比較慢，比 A100 更容易碰到。B0 的 `no_call` 超過 20%，代表格式是第一個瓶頸。
+
+## 2. R012：SFT smoke（seller，30 step）
+
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache --work-dir ~/adl_work
+```
+流程和 `02_sft.ipynb` 相同：`download.sh` → **Gate 1** prefix 檢查（約 50 個樣本，有任何 `PrefixMismatch` 就停）→ 預處理（真 tokenizer，取前 400 筆記錄）→ `sft.train` → adapter 檢查（我們自己的檢查加官方 `check_lora`）→ **Gate 2** vLLM 載入測試。
+- 宣告預算預設 1.0 GPU-h，超過剩餘額度會直接拒絕。
+- **中斷：** 執行同一行指令即可。已完成的步驟會跳過，訓練會從 checkpoint 接續，GPU-h 會累加。
+- 訓練一開始會印出 `[kernels]`（fast path 有沒有啟用）和 `[ce-check]`（chunked CE 和模型自己算的 loss 是否一致），請記下來。
+
+## 3. 帶回來的東西
+
+用隨身碟、雲端硬碟或 `scp` 都可以。結果不要 commit 進 repo，`runs/` 只是本機的工作資料夾。
+
+- `~/adl/runs/R010/`、`~/adl/runs/R011/`：整個資料夾，至少要有 `manifest.json`、`analysis/`、`scores.jsonl`、`standings.json`。
+- `~/adl/runs/M1a_metrics/`
+- `~/adl/runs/R012_sft_seller_smoke/manifest.json`
+- `~/adl_work/sft/R012_seller_smoke/`：`metadata.json`、`adapter_check.json`、`train_log.jsonl`、`vllm_check.json`、`sft_run.log`。`adapter/` 不需要。
+- 以及 `nvidia-smi` 的輸出和 `pip list | grep -E "vllm|torch|transformers|peft|flash|causal"`。
+
+## 常見問題
+- **vLLM 啟動失敗，訊息提到 free memory／`gpu_memory_utilization`：** 顯存被其他程式佔用，見 §0 第 4 點。
+- **`CUDA driver version is insufficient`：** Windows 驅動版本低於 580。
+- **WSL 被 OOM 殺掉：** 調高 `.wslconfig` 的 `memory`。
+- **`BudgetExceeded`：** 帳本是加總本機 `runs/**/manifest.json` 的時數。不要自行提高上限，先回報。

@@ -1,0 +1,345 @@
+{
+ "metric": "raw: seller profit (revenue - cost), buyer surplus (value - paid), dollars",
+ "grading": {
+  "low_percentile": 10.0,
+  "low_score": 0.15,
+  "high_percentile": 80.0,
+  "high_score": 0.85
+ },
+ "anchors": {
+  "seller": {
+   "0": {
+    "tas": 3,
+    "low": {
+     "percentile": 10.0,
+     "score": 0.15,
+     "agent": "ta_seller_p2",
+     "raw": 11.3
+    },
+    "high": {
+     "percentile": 80.0,
+     "score": 0.85,
+     "agent": "ta_seller_p1",
+     "raw": 33.88
+    }
+   }
+  }
+ },
+ "students": [
+  {
+   "role": "seller",
+   "owner": "B0_r1",
+   "markets": 1,
+   "mean_raw": 190.71,
+   "se_raw": null,
+   "mean_normalized": 0.1553,
+   "units": 35,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 38.14,
+   "by_economy": {
+    "0": 190.71
+   },
+   "grade_by_economy": {
+    "0": 5.7119
+   },
+   "grade": 5.7119,
+   "agents": 1,
+   "best_agent": "B0_r1_seller_p1",
+   "by_agent": {
+    "B0_r1_seller_p1": 5.7119
+   },
+   "rank": 1
+  },
+  {
+   "role": "seller",
+   "owner": "B1_r1",
+   "markets": 1,
+   "mean_raw": 46.81,
+   "se_raw": null,
+   "mean_normalized": 0.055,
+   "units": 13,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 9.36,
+   "by_economy": {
+    "0": 46.81
+   },
+   "grade_by_economy": {
+    "0": 1.2508
+   },
+   "grade": 1.2508,
+   "agents": 1,
+   "best_agent": "B1_r1_seller_p1",
+   "by_agent": {
+    "B1_r1_seller_p1": 1.2508
+   },
+   "rank": 2
+  }
+ ],
+ "agents": [
+  {
+   "agent": "ta_buyer_p1",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 84.53,
+   "se_raw": null,
+   "mean_normalized": 0.2003,
+   "units": 10,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 16.91,
+   "by_economy": {
+    "0": 84.53
+   },
+   "rank": 1
+  },
+  {
+   "agent": "ta_buyer_p3_2",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 82.65,
+   "se_raw": null,
+   "mean_normalized": 0.1959,
+   "units": 9,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 16.53,
+   "by_economy": {
+    "0": 82.65
+   },
+   "rank": 2
+  },
+  {
+   "agent": "ta_buyer_p2",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 82.51,
+   "se_raw": null,
+   "mean_normalized": 0.1955,
+   "units": 7,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 16.5,
+   "by_economy": {
+    "0": 82.51
+   },
+   "rank": 3
+  },
+  {
+   "agent": "ta_buyer_p3_3",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 79.68,
+   "se_raw": null,
+   "mean_normalized": 0.1888,
+   "units": 9,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 15.94,
+   "by_economy": {
+    "0": 79.68
+   },
+   "rank": 4
+  },
+  {
+   "agent": "ta_buyer_p1_2",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 77.65,
+   "se_raw": null,
+   "mean_normalized": 0.184,
+   "units": 8,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 15.53,
+   "by_economy": {
+    "0": 77.65
+   },
+   "rank": 5
+  },
+  {
+   "agent": "ta_buyer_p2_2",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 67.97,
+   "se_raw": null,
+   "mean_normalized": 0.1611,
+   "units": 7,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 13.59,
+   "by_economy": {
+    "0": 67.97
+   },
+   "rank": 6
+  },
+  {
+   "agent": "ta_buyer_p2_3",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 67.04,
+   "se_raw": null,
+   "mean_normalized": 0.1589,
+   "units": 8,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 13.41,
+   "by_economy": {
+    "0": 67.04
+   },
+   "rank": 7
+  },
+  {
+   "agent": "ta_buyer_p3",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 64.95,
+   "se_raw": null,
+   "mean_normalized": 0.1539,
+   "units": 8,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 12.99,
+   "by_economy": {
+    "0": 64.95
+   },
+   "rank": 8
+  },
+  {
+   "agent": "ta_buyer_p3_4",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 44.04,
+   "se_raw": null,
+   "mean_normalized": 0.1044,
+   "units": 7,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 8.81,
+   "by_economy": {
+    "0": 44.04
+   },
+   "rank": 9
+  },
+  {
+   "agent": "ta_buyer_p1_3",
+   "role": "buyer",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 36.38,
+   "se_raw": null,
+   "mean_normalized": 0.0862,
+   "units": 7,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 7.28,
+   "by_economy": {
+    "0": 36.38
+   },
+   "rank": 10
+  },
+  {
+   "agent": "B0_r1_seller_p1",
+   "role": "seller",
+   "owner": "B0_r1",
+   "markets": 1,
+   "mean_raw": 190.71,
+   "se_raw": null,
+   "mean_normalized": 0.1553,
+   "units": 35,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 38.14,
+   "by_economy": {
+    "0": 190.71
+   },
+   "grade_by_economy": {
+    "0": 5.7119
+   },
+   "grade": 5.7119,
+   "rank": 1
+  },
+  {
+   "agent": "ta_seller_p3",
+   "role": "seller",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 58.9,
+   "se_raw": null,
+   "mean_normalized": 0.0901,
+   "units": 18,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 11.78,
+   "by_economy": {
+    "0": 58.9
+   },
+   "rank": 2
+  },
+  {
+   "agent": "B1_r1_seller_p1",
+   "role": "seller",
+   "owner": "B1_r1",
+   "markets": 1,
+   "mean_raw": 46.81,
+   "se_raw": null,
+   "mean_normalized": 0.055,
+   "units": 13,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 9.36,
+   "by_economy": {
+    "0": 46.81
+   },
+   "grade_by_economy": {
+    "0": 1.2508
+   },
+   "grade": 1.2508,
+   "rank": 3
+  },
+  {
+   "agent": "ta_seller_p1",
+   "role": "seller",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 33.88,
+   "se_raw": null,
+   "mean_normalized": 0.0465,
+   "units": 10,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 6.78,
+   "by_economy": {
+    "0": 33.88
+   },
+   "rank": 4
+  },
+  {
+   "agent": "ta_seller_p2",
+   "role": "seller",
+   "owner": "ta",
+   "markets": 1,
+   "mean_raw": 11.3,
+   "se_raw": null,
+   "mean_normalized": 0.0183,
+   "units": 4,
+   "model_failures": 0,
+   "no_call_turns": 0,
+   "mean_raw_per_round": 2.26,
+   "by_economy": {
+    "0": 11.3
+   },
+   "rank": 5
+  }
+ ]
+}

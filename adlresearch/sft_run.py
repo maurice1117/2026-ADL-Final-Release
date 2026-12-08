@@ -1,0 +1,236 @@
+"""SFT run outside Colab (e.g. the lab GPU): the same steps as notebooks/02_sft.ipynb, plus the
+GPU-h ledger manifest, written at start, every minute, and at the end (also on failure).
+
+    python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache --work-dir ~/adl_work
+
+Steps (each calls `training/`, which stays independent of this package):
+  1. training/download.sh            dataset + base model at pinned revisions (skip: --skip-download)
+  2. prefix check                    ~50 samples with the real tokenizer; any PrefixMismatch stops
+  3. preprocess (07)                 reused if <work>/prepared/<mode>/preprocess_stats.json exists
+  4. sft.train                       resumes from <work>/sft_ckpt/... after an interruption
+  5. adapter checks                  sft.adapter_check + the official check_lora
+  6. vLLM load test                  sft.vllm_check (adapter applied, tool calls parse)
+Re-running the same command after a crash continues: finished steps are skipped or resume.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .budget import BudgetLedger
+from .errors import ResearchError
+from .manifest import MANIFEST_SCHEMA, detect_gpu, git_state, package_versions, write_manifest
+
+MODEL_REVISION = "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+SMOKE_PREPROCESS_RECORDS = 400
+PROBE_RECORDS = 40
+PROBE_N = 50
+HEARTBEAT_S = 60.0
+STEPS = ("download", "prefix_check", "preprocess", "train", "adapter_check", "vllm_check")
+
+
+class StepFailed(ResearchError):
+    pass
+
+
+def run_id_for(role: str, mode: str) -> str:
+    return "R012" if mode == "smoke" else {"seller": "R030", "buyer": "R031"}[role]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class _Ledger:
+    """One manifest per SFT run; GPU-h = wall time of every session of this command x gpu_count."""
+
+    def __init__(self, run_dir: Path, base: dict, gpu_count: int):
+        self.run_dir = run_dir
+        self.base = base
+        self.gpu_count = gpu_count
+        self.t0 = time.time()
+        prev = {}
+        p = run_dir / "manifest.json"
+        if p.exists():
+            prev = json.loads(p.read_text(encoding="utf-8"))
+        self.prev_wall = float(prev.get("wall_time_s") or 0.0)
+        self.started_at = prev.get("started_at") or _now()
+        self.sessions = list(prev.get("sessions") or [])
+        for s in self.sessions:  # a session that never closed was lost (crash / reboot)
+            if s.get("status") == "running":
+                s["status"] = "lost"
+        self.sessions.append({"started_at": _now(), "status": "running", "wall_time_s": 0.0})
+        self.extra: dict = {}
+        self._lock = threading.Lock()
+
+    def write(self, status: str) -> Path:
+        with self._lock:
+            wall = time.time() - self.t0
+            self.sessions[-1].update(wall_time_s=round(wall, 1), status=status,
+                                     ended_at=None if status == "running" else _now())
+            total = self.prev_wall + wall
+            m = {**self.base, **self.extra, "status": status, "sessions": self.sessions,
+                 "wall_time_s": round(total, 1), "gpu_h": total / 3600.0 * self.gpu_count,
+                 "started_at": self.started_at, "written_at": _now()}
+            return write_manifest(self.run_dir, m)
+
+
+def _heartbeat(ledger: _Ledger, stop: threading.Event, every: float) -> None:
+    while not stop.wait(every):
+        ledger.write("running")
+
+
+def _sh(argv: list[str], cwd: Path, log) -> None:
+    print("$ " + " ".join(map(str, argv)), flush=True)
+    log.write("$ " + " ".join(map(str, argv)) + "\n")
+    p = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, bufsize=1)
+    assert p.stdout is not None
+    for line in p.stdout:
+        print(line, end="", flush=True)
+        log.write(line)
+    if p.wait() != 0:
+        raise StepFailed(f"command failed ({p.returncode}): {' '.join(map(str, argv))}")
+
+
+def official_check_lora(repo: Path, adapter: Path, role: str) -> list[str]:
+    """Errors from the official scripts/check_submission.py LoRA rule (loaded by path, not modified)."""
+    spec = importlib.util.spec_from_file_location("check_submission", repo / "scripts" / "check_submission.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+    rep = mod.Report()
+    mod.check_lora(adapter, role, rep)
+    return list(rep.errors)
+
+
+def run(role: str, mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: Path,
+        declared_gpu_h: float, approved_full: bool = False, skip_download: bool = False,
+        gpu_count: int = 1, heartbeat_s: float = HEARTBEAT_S, steps: tuple[str, ...] = STEPS,
+        python: str = sys.executable) -> Path:
+    if mode == "full" and not approved_full:
+        raise ResearchError("full SFT spends GPU-h: pass --approved-full only with the user's approval")
+    run_id = run_id_for(role, mode)
+    run_dir = runs_dir / f"{run_id}_sft_{role}_{mode}"
+    prev = run_dir / "manifest.json"
+    if prev.exists() and json.loads(prev.read_text(encoding="utf-8")).get("status") == "completed":
+        raise ResearchError(f"{run_dir} is already completed; use a new run id instead of overwriting")
+    # resuming: this run's earlier sessions are covered by its own declared budget
+    BudgetLedger(runs_dir, exclude_run_ids=(run_id,)).check(declared_gpu_h)
+
+    training = repo / "training"
+    model_dir = cache_dir / "model" / "Qwen3.5-4B"
+    data_dir = cache_dir / "data"
+    probe_dir = work_dir / "prefix_probe"
+    prep_dir = work_dir / "prepared" / mode
+    out_dir = work_dir / "sft" / f"{run_id}_{role}_{mode}"
+    ckpt_dir = work_dir / "sft_ckpt" / f"{run_id}_{role}_{mode}"
+    for d in (cache_dir, work_dir, out_dir, ckpt_dir, runs_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    git = git_state(repo)
+    base = {"schema": MANIFEST_SCHEMA, "run_id": run_id, "milestone": "M1b" if mode == "smoke" else "M3",
+            "kind": "sft", "role": role, "phase": None, "mode": mode,
+            "git_commit": git["commit"], "git_dirty": git["dirty"], "declared_gpu_h": declared_gpu_h,
+            "package_versions": package_versions(), "gpu_model": detect_gpu(), "gpu_count": gpu_count,
+            "outputs": {"out_dir": str(out_dir), "ckpt_dir": str(ckpt_dir), "prepared_dir": str(prep_dir)}}
+    ledger = _Ledger(run_dir, base, gpu_count)
+    ledger.write("running")
+    stop = threading.Event()
+    hb = threading.Thread(target=_heartbeat, args=(ledger, stop, heartbeat_s), daemon=True)
+    hb.start()
+    status = "failed"
+    log = (out_dir / "sft_run.log").open("a", encoding="utf-8")
+    try:
+        if "download" in steps and not skip_download:
+            _sh(["bash", str(training / "download.sh"), "--cache-dir", str(cache_dir)], repo, log)
+        if "prefix_check" in steps:
+            _sh([python, "-m", "marketdata.preprocess", "--data", data_dir, "--out", probe_dir,
+                 "--max-records", PROBE_RECORDS], training, log)
+            _sh([python, "-m", "sft.prefix_check", "--prepared-dir", probe_dir, "--tokenizer", model_dir,
+                 "-n", PROBE_N], training, log)
+        if "preprocess" in steps:
+            if (prep_dir / "preprocess_stats.json").exists():
+                print(f"reusing {prep_dir}", flush=True)
+            else:
+                limit = ["--max-records", SMOKE_PREPROCESS_RECORDS] if mode == "smoke" else []
+                _sh([python, "-m", "marketdata.preprocess", "--data", data_dir, "--out", prep_dir,
+                     "--max-len", 16384, "--tokenizer", model_dir, "--tokenizer-revision", MODEL_REVISION,
+                     *limit], training, log)
+            ledger.extra["preprocess_stats"] = json.loads((prep_dir / "preprocess_stats.json").read_text(encoding="utf-8")).get("roles")
+        if "train" in steps:
+            _sh([python, "-m", "sft.train", "--role", role, "--mode", mode, "--prepared-dir", prep_dir,
+                 "--model-dir", model_dir, "--out", out_dir, "--ckpt-dir", ckpt_dir], training, log)
+            md = json.loads((out_dir / "metadata.json").read_text(encoding="utf-8"))
+            ledger.extra.update({
+                "config_hash": md.get("config_hash"), "config": md.get("config"),
+                "artifact_hashes": {"adapter": {"path": str(out_dir / "adapter"), "sha256": md.get("safetensors_sha256")}},
+                "extra_hashes": {"data_hash": md.get("data_hash")},
+                "sft": {k: md.get(k) for k in ("steps", "peak_mem_gb", "tokens_per_s", "kernels", "val_loss")}})
+        if "adapter_check" in steps:
+            _sh([python, "-m", "sft.adapter_check", out_dir / "adapter"], training, log)
+            errors = official_check_lora(repo, out_dir / "adapter", role)
+            ledger.extra["official_check_lora_errors"] = errors
+            if errors:
+                raise StepFailed(f"official check_lora rejected the adapter: {errors}")
+        if "vllm_check" in steps:
+            vllm = Path(python).parent / "vllm"
+            _sh([python, "-m", "sft.vllm_check", "--adapter", out_dir / "adapter", "--model-dir", model_dir,
+                 "--prepared-dir", prep_dir, "--role", role, "-n", 8, "--out", out_dir / "vllm_check.json",
+                 *(["--vllm", vllm] if vllm.exists() else [])], training, log)
+            vc = json.loads((out_dir / "vllm_check.json").read_text(encoding="utf-8"))
+            ledger.extra["vllm_check"] = {k: vc.get(k) for k in ("passed", "adapter_effective", "parse_rate", "n_differ_from_base")}
+        status = "completed"
+    except KeyboardInterrupt:
+        status = "interrupted"
+        raise
+    finally:
+        stop.set()
+        hb.join(timeout=5)
+        path = ledger.write(status)
+        log.close()
+        m = json.loads(path.read_text(encoding="utf-8"))
+        rest = BudgetLedger(runs_dir).remaining()
+        print(f"[ledger] {run_id} {status}: {m['gpu_h']:.2f} GPU-h -> {path} | remaining {rest:.2f} GPU-h", flush=True)
+    return run_dir
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--role", required=True, choices=["seller", "buyer"])
+    ap.add_argument("--mode", required=True, choices=["smoke", "full"])
+    ap.add_argument("--repo", default=".")
+    ap.add_argument("--cache-dir", required=True, help="dataset + model download (~9 GB)")
+    ap.add_argument("--work-dir", required=True, help="prepared data, adapter, checkpoints, logs")
+    ap.add_argument("--runs-dir", default="runs", help="GPU-h ledger (runs/**/manifest.json)")
+    ap.add_argument("--declared-gpu-h", type=float, default=None,
+                    help="budget this run may use (default 1.0 for smoke; required for full)")
+    ap.add_argument("--approved-full", action="store_true", help="full SFT: only with the user's approval")
+    ap.add_argument("--skip-download", action="store_true")
+    ap.add_argument("--gpu-count", type=int, default=1)
+    a = ap.parse_args(argv)
+    declared = a.declared_gpu_h
+    if declared is None:
+        if a.mode == "full":
+            ap.error("--declared-gpu-h is required for --mode full")
+        declared = 1.0
+    try:
+        run(a.role, a.mode, repo=Path(a.repo).resolve(), cache_dir=Path(a.cache_dir).expanduser().resolve(),
+            work_dir=Path(a.work_dir).expanduser().resolve(), runs_dir=Path(a.runs_dir).resolve(),
+            declared_gpu_h=declared, approved_full=a.approved_full, skip_download=a.skip_download,
+            gpu_count=a.gpu_count)
+    except ResearchError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

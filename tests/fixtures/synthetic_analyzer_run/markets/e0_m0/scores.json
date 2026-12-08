@@ -1,0 +1,33 @@
+[
+ {
+  "agent": "B0_r1_seller_p1",
+  "role": "seller",
+  "raw": 3.0,
+  "normalized": 0.1,
+  "units_traded": 3,
+  "low_grade_units": 1,
+  "market": "e0_m0",
+  "repeat": 0,
+  "owner": "B0_r1"
+ },
+ {
+  "agent": "B0_r1_buyer_p1",
+  "role": "buyer",
+  "raw": -2.0,
+  "normalized": -0.1,
+  "units_traded": 3,
+  "low_grade_units": 1,
+  "market": "e0_m0",
+  "repeat": 0,
+  "owner": "B0_r1"
+ },
+ {
+  "agent": "ta_seller_p1",
+  "role": "seller",
+  "raw": 1.0,
+  "normalized": 0.0,
+  "market": "e0_m0",
+  "repeat": 0,
+  "owner": "ta"
+ }
+]
