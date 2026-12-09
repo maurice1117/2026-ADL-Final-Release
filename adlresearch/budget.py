@@ -20,6 +20,10 @@ class BudgetLedger:
         self.exclude = set(exclude_run_ids)
 
     def manifests(self) -> list[dict]:
+        return [m for _, m in self.manifest_paths()]
+
+    def manifest_paths(self) -> list[tuple[Path, dict]]:
+        """(manifest.json path, manifest) of every ledger-counted manifest."""
         out = []
         if self.runs_dir.exists():
             for f in sorted(self.runs_dir.rglob("manifest.json")):
@@ -29,7 +33,7 @@ class BudgetLedger:
                     continue
                 if (isinstance(m, dict) and m.get("schema") == MANIFEST_SCHEMA
                         and m.get("run_id") not in self.exclude):
-                    out.append(m)
+                    out.append((f, m))
         return out
 
     def spent(self) -> float:

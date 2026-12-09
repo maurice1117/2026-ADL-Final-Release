@@ -1,0 +1,216 @@
+{
+ "generated_at": "2026-12-09T12:00:00+00:00",
+ "ledger": {
+  "gate": "pass",
+  "limit_gpu_h": 25.0,
+  "remaining_gpu_h": 22.35,
+  "spent_gpu_h": 2.65
+ },
+ "metrics_given": false,
+ "runs": [
+  {
+   "artifacts": {},
+   "failure_distribution": null,
+   "gates": {},
+   "gpu_h": 0.0,
+   "kind": null,
+   "last_heartbeat": null,
+   "manifest_dir": null,
+   "markets": null,
+   "milestone": null,
+   "minutes_per_market": null,
+   "mock": false,
+   "reason": "config in experiments/, no manifest yet",
+   "role": null,
+   "run_id": "R020",
+   "sessions": [],
+   "sft": null,
+   "state": "pending",
+   "time_source": null,
+   "verdicts": null,
+   "wall_time_s": 0.0
+  },
+  {
+   "artifacts": {
+    "manifest": "R021/manifest.json"
+   },
+   "failure_distribution": null,
+   "gates": {
+    "b0_no_call_rate": {
+     "limit": 0.2,
+     "status": "no_data",
+     "value": null
+    },
+    "market_time_min": {
+     "limit": 40.0,
+     "status": "no_data",
+     "value": null
+    }
+   },
+   "gpu_h": 0.5,
+   "kind": null,
+   "last_heartbeat": "2026-12-09T11:59:30+00:00",
+   "manifest_dir": "R021",
+   "markets": null,
+   "milestone": "M1a",
+   "minutes_per_market": null,
+   "mock": false,
+   "reason": "heartbeat 30s old <= 180s",
+   "role": "seller",
+   "run_id": "R021",
+   "sessions": [
+    {
+     "ended_at": null,
+     "exit_code": null,
+     "gpu_h": 0.5,
+     "resume": null,
+     "started_at": "2026-12-09T11:30:00+00:00",
+     "status": "running",
+     "wall_time_s": 1800.0
+    }
+   ],
+   "sft": null,
+   "state": "running",
+   "time_source": null,
+   "verdicts": null,
+   "wall_time_s": 1800.0
+  },
+  {
+   "artifacts": {
+    "manifest": "R022/manifest.json"
+   },
+   "failure_distribution": null,
+   "gates": {
+    "b0_no_call_rate": {
+     "limit": 0.2,
+     "status": "no_data",
+     "value": null
+    },
+    "market_time_min": {
+     "limit": 40.0,
+     "status": "no_data",
+     "value": null
+    }
+   },
+   "gpu_h": 1.75,
+   "kind": null,
+   "last_heartbeat": "2026-12-09T12:00:00+00:00",
+   "manifest_dir": "R022",
+   "markets": null,
+   "milestone": "M1a",
+   "minutes_per_market": null,
+   "mock": false,
+   "reason": "manifest status completed",
+   "role": "seller",
+   "run_id": "R022",
+   "sessions": [
+    {
+     "ended_at": null,
+     "exit_code": null,
+     "gpu_h": 1.0,
+     "resume": null,
+     "started_at": "2026-12-08T09:00:00+00:00",
+     "status": "lost",
+     "wall_time_s": 3600.0
+    },
+    {
+     "ended_at": null,
+     "exit_code": 0,
+     "gpu_h": 0.75,
+     "resume": true,
+     "started_at": "2026-12-08T11:00:00+00:00",
+     "status": "completed",
+     "wall_time_s": 2700.0
+    }
+   ],
+   "sft": null,
+   "state": "completed",
+   "time_source": null,
+   "verdicts": null,
+   "wall_time_s": 6300.0
+  },
+  {
+   "artifacts": {
+    "manifest": "R023/manifest.json"
+   },
+   "failure_distribution": null,
+   "gates": {
+    "b0_no_call_rate": {
+     "limit": 0.2,
+     "status": "no_data",
+     "value": null
+    },
+    "market_time_min": {
+     "limit": 40.0,
+     "status": "no_data",
+     "value": null
+    }
+   },
+   "gpu_h": 0.1,
+   "kind": null,
+   "last_heartbeat": "2026-12-09T12:00:00+00:00",
+   "manifest_dir": "R023",
+   "markets": null,
+   "milestone": "M1a",
+   "minutes_per_market": null,
+   "mock": false,
+   "reason": "manifest status failed",
+   "role": "seller",
+   "run_id": "R023",
+   "sessions": [
+    {
+     "ended_at": null,
+     "exit_code": 1,
+     "gpu_h": 0.1,
+     "resume": null,
+     "started_at": "2026-12-08T09:00:00+00:00",
+     "status": "failed",
+     "wall_time_s": 360.0
+    }
+   ],
+   "sft": null,
+   "state": "failed",
+   "time_source": null,
+   "verdicts": null,
+   "wall_time_s": 360.0
+  },
+  {
+   "artifacts": {
+    "manifest": "R024_sft_seller_smoke/manifest.json"
+   },
+   "failure_distribution": null,
+   "gates": {},
+   "gpu_h": 0.3,
+   "kind": "sft",
+   "last_heartbeat": "2026-12-09T12:00:00+00:00",
+   "manifest_dir": "R024_sft_seller_smoke",
+   "markets": null,
+   "milestone": "M1a",
+   "minutes_per_market": null,
+   "mock": false,
+   "reason": "manifest status completed",
+   "role": "seller",
+   "run_id": "R024",
+   "sessions": [],
+   "sft": {
+    "mode": "smoke",
+    "official_check_lora_errors": null,
+    "steps": 30,
+    "val_loss": 1.25,
+    "vllm_check": {
+     "parse_rate": 1.0,
+     "passed": true
+    }
+   },
+   "state": "completed",
+   "time_source": null,
+   "verdicts": null,
+   "wall_time_s": 1080.0
+  }
+ ],
+ "schema_version": "adlresearch.report/1",
+ "thresholds": {
+  "b0_no_call_rate": 0.2,
+  "market_minutes": 40.0
+ }
+}

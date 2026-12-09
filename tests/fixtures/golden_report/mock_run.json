@@ -1,0 +1,52 @@
+{
+ "generated_at": "2026-12-09T12:00:00+00:00",
+ "ledger": {
+  "gate": "pass",
+  "limit_gpu_h": 25.0,
+  "remaining_gpu_h": 25.0,
+  "spent_gpu_h": 0.0
+ },
+ "metrics_given": false,
+ "runs": [
+  {
+   "artifacts": {
+    "manifest": "R000/manifest.json"
+   },
+   "failure_distribution": null,
+   "gates": {
+    "b0_no_call_rate": {
+     "limit": 0.2,
+     "status": "no_data",
+     "value": null
+    },
+    "market_time_min": {
+     "limit": 40.0,
+     "status": "pass",
+     "value": 0.0033
+    }
+   },
+   "gpu_h": 0.0,
+   "kind": null,
+   "last_heartbeat": "2026-12-07T07:47:59+00:00",
+   "manifest_dir": "R000",
+   "markets": 1,
+   "milestone": "M0",
+   "minutes_per_market": 0.0033,
+   "mock": true,
+   "reason": "mock run (status mock): not a real result",
+   "role": "seller",
+   "run_id": "R000",
+   "sessions": [],
+   "sft": null,
+   "state": "completed",
+   "time_source": "engine metadata.json duration_s",
+   "verdicts": null,
+   "wall_time_s": 1.1362
+  }
+ ],
+ "schema_version": "adlresearch.report/1",
+ "thresholds": {
+  "b0_no_call_rate": 0.2,
+  "market_minutes": 40.0
+ }
+}

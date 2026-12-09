@@ -88,14 +88,16 @@ def run_status(run_id: str, *, experiments_dir: str | Path, runs_dir: str | Path
                heartbeat_s: float = HEARTBEAT_S) -> RunStatus:
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    mine = [m for m in BudgetLedger(runs_dir).manifests() if m.get("run_id") == run_id]
+    found = [(p, m) for p, m in BudgetLedger(runs_dir).manifest_paths() if m.get("run_id") == run_id]
+    mine = [m for _, m in found]
     if not mine:
         if _has_config(run_id, Path(experiments_dir)):
             return RunStatus(run_id, "pending", "config in experiments/, no manifest yet")
         return RunStatus(run_id, "not_found", "no config in experiments/ and no manifest")
 
-    m = max(mine, key=lambda x: str(x.get("written_at") or ""))
+    path, m = max(found, key=lambda pm: str(pm[1].get("written_at") or ""))
     common = dict(
+        manifest_dir=str(path.parent),
         kind=m.get("kind"), gpu_h=sum(float(x.get("gpu_h") or 0.0) for x in mine),
         wall_time_s=sum(float(x.get("wall_time_s") or 0.0) for x in mine),
         sessions=tuple(m.get("sessions") or ()), last_heartbeat=_heartbeat(m))
