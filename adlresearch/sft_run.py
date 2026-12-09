@@ -27,7 +27,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .budget import BudgetLedger
+from .budget import BudgetLedger, ledger_for
 from .errors import ResearchError
 from .manifest import MANIFEST_SCHEMA, detect_gpu, git_state, package_versions, write_manifest
 
@@ -138,7 +138,10 @@ def run(role: str, mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, ru
     if prev.exists() and json.loads(prev.read_text(encoding="utf-8")).get("status") == "completed":
         raise ResearchError(f"{run_dir} is already completed; use a new run id instead of overwriting")
     # resuming: this run's earlier sessions are covered by its own declared budget
-    BudgetLedger(runs_dir, exclude_run_ids=(run_id,)).check(declared_gpu_h)
+    gpu = detect_gpu()
+    milestone = "M1b" if mode == "smoke" else "M3"
+    ledger_for(gpu, milestone, runs_dir, caps_path=repo / "experiments" / "lab_caps.yaml",
+               exclude_run_ids=(run_id,)).check(declared_gpu_h)
 
     training = repo / "training"
     model_dir = cache_dir / "model" / "Qwen3.5-4B"
@@ -151,10 +154,10 @@ def run(role: str, mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, ru
         d.mkdir(parents=True, exist_ok=True)
 
     git = git_state(repo)
-    base = {"schema": MANIFEST_SCHEMA, "run_id": run_id, "milestone": "M1b" if mode == "smoke" else "M3",
+    base = {"schema": MANIFEST_SCHEMA, "run_id": run_id, "milestone": milestone,
             "kind": "sft", "role": role, "phase": None, "mode": mode,
             "git_commit": git["commit"], "git_dirty": git["dirty"], "declared_gpu_h": declared_gpu_h,
-            "package_versions": package_versions(), "gpu_model": detect_gpu(), "gpu_count": gpu_count,
+            "package_versions": package_versions(), "gpu_model": gpu, "gpu_count": gpu_count,
             "outputs": {"out_dir": str(out_dir), "ckpt_dir": str(ckpt_dir), "prepared_dir": str(prep_dir)}}
     ledger = _Ledger(run_dir, base, gpu_count)
     ledger.write("running")
@@ -212,7 +215,7 @@ def run(role: str, mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, ru
         path = ledger.write(status)
         log.close()
         m = json.loads(path.read_text(encoding="utf-8"))
-        rest = BudgetLedger(runs_dir).remaining()
+        rest = ledger_for(gpu, milestone, runs_dir, caps_path=repo / "experiments" / "lab_caps.yaml").remaining()
         print(f"[ledger] {run_id} {status}: {m['gpu_h']:.2f} GPU-h -> {path} | remaining {rest:.2f} GPU-h", flush=True)
     return run_dir
 

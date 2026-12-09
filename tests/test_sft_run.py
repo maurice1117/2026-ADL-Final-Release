@@ -103,3 +103,13 @@ def test_cli_run_id_passes_through(tmp_path, monkeypatch):
     seen.clear()
     sft_run.main(["--role", "seller", "--mode", "smoke", "--cache-dir", str(tmp_path), "--work-dir", str(tmp_path)])
     assert seen["run_id"] is None
+
+
+def test_lab_gpu_needs_user_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: "NVIDIA GeForce RTX 3090")
+    with pytest.raises(BudgetExceeded, match="no lab-3090 cap"):
+        _run(tmp_path)           # tmp_path has no experiments/lab_caps.yaml
+    (tmp_path / "experiments").mkdir()
+    (tmp_path / "experiments" / "lab_caps.yaml").write_text("milestones:\n  M1b: 2\n")
+    _run(tmp_path)
+    assert BudgetLedger(tmp_path / "runs").spent() == 0.0   # lab hours leave the Colab ledger alone

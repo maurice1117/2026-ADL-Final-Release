@@ -6,7 +6,7 @@ Colab 搶不到 GPU 時改用實驗室的 RTX 3090（24GB）。使用者在 2026
 - **訓練：** 3090 支援 bf16，和正式環境一致。
 - **速度（估計）：** 推論大約是 A100 的一半到六成，訓練大約是 A100 的 1/3 到 1/4。
 
-指令和 Colab notebook 做的事完全相同。GPU-h 一樣寫進 `runs/**/manifest.json`，由同一個帳本控管 25 GPU-h 的上限。
+指令和 Colab notebook 做的事完全相同。GPU-h 一樣寫進 `runs/**/manifest.json`，3090 的時數**不計入** 25 GPU-h（那是 Colab 的上限），改按里程碑各自的上限控管（見「3090 里程碑時數上限」）。
 
 | 步驟 | 指令 | 預估（3090） |
 |---|---|---|
@@ -133,10 +133,17 @@ uv venv .venv-cpu --python 3.11 && uv pip install --python .venv-cpu/Scripts/pyt
 - 不會下載 vllm、torch 或模型權重。需要 torch 的測試（`training/tests/test_sft.py` 的 chunked CE 對照）以 `pytest.importorskip` 自動 skip，不是失敗。
 - 已建好環境後，只要 `.venv-cpu/Scripts/python.exe -m pytest`（約 80 秒）。
 
+## 3090 里程碑時數上限
+- 上限寫在 `experiments/lab_caps.yaml` 的 `milestones:`（目前 `M4-pilot: 2.5`、`M4-main: 16.0`），**只有使用者可以修改**；程式不會自行設定或提高。
+- 判定：manifest 的 `gpu_model` 含 "3090" 即為 3090 帳；其餘（Colab 或未標示）計入 25 GPU-h。
+- `materialize --real/--resume` 與 `sft_run` 開跑前會依偵測到的 GPU 選帳本：3090 → 該 config 的 `milestone` 已用時數 + 宣告 ≤ 上限，否則拒絕。
+- 若 milestone 沒有列在檔案裡，一樣拒絕並要求使用者補上（例如 sft smoke 是 `M1b`、full 是 `M3`）。
+- 兩本帳的數字：`adlresearch.budget.ledger_summary(runs_dir)`。
+
 ## 常見問題
 - **vLLM 啟動失敗，訊息提到 free memory／`gpu_memory_utilization`：** 顯存被其他程式佔用，見 §0 第 4 點。
 - **`Could not find nvcc`：** WSL 沒有 CUDA toolkit，見 §0。
 - **`duplicate session`（tmux）：** 這個名稱的 session 已經存在，改用 `tmux attach -t <名稱>` 進去，不然後面的指令會在 tmux 外面執行。
 - **`CUDA driver version is insufficient`：** Windows 驅動版本低於 580。
 - **WSL 被 OOM 殺掉：** 調高 `.wslconfig` 的 `memory`。
-- **`BudgetExceeded`：** 帳本是加總本機 `runs/**/manifest.json` 的時數。不要自行提高上限，先回報。
+- **`BudgetExceeded`：** 帳本是加總本機 `runs/**/manifest.json` 的時數。不要自行提高上限（Colab 25 GPU-h 或 `lab_caps.yaml`），先回報。

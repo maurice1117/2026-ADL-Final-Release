@@ -532,7 +532,8 @@ def run_all(cfg: ExperimentConfig, plan: LaunchPlan, *, repo_root: str | Path = 
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
-    from .budget import BudgetLedger
+    from .budget import BudgetLedger, ledger_for
+    from .manifest import detect_gpu
     from .config import load_config
     from .launch import check_launch
     from .registry import FrozenRegistry
@@ -553,13 +554,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-launch-vllm", action="store_true",
                     help="with --real: use an already running vLLM server")
     ap.add_argument("--registry", default="experiments/frozen_registry.json")
+    ap.add_argument("--lab-caps", default="experiments/lab_caps.yaml",
+                    help="per-milestone lab-3090 caps (user-edited)")
     a = ap.parse_args(argv)
     root = Path(a.repo_root).resolve()
     try:
         cfg = load_config(a.config)
         # resuming: this run's own GPU-h is already inside its declared budget
-        ledger = BudgetLedger(root / a.runs_dir,
-                              exclude_run_ids=(cfg.run_id,) if a.resume else ())
+        excl = (cfg.run_id,) if a.resume else ()
+        if a.real or a.resume:   # real run: the hardware decides the ledger (lab 3090 -> per-milestone cap)
+            ledger = ledger_for(detect_gpu(), cfg.milestone, root / a.runs_dir,
+                                caps_path=root / a.lab_caps, exclude_run_ids=excl)
+        else:
+            ledger = BudgetLedger(root / a.runs_dir, exclude_run_ids=excl)
         plan = check_launch(cfg, ledger=ledger,
                             registry=FrozenRegistry(root / a.registry, base_dir=root), base_dir=root)
         res = run_all(cfg, plan, repo_root=root, runs_dir=a.runs_dir, repeats=a.repeats,
