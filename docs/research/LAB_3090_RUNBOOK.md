@@ -92,13 +92,17 @@ python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache
 
 ## 3. 帶回來的東西
 
-用隨身碟、雲端硬碟或 `scp` 都可以。結果不要 commit 進 repo，`runs/` 只是本機的工作資料夾。
+結果不要 commit 進 repo，`runs/` 只是本機的工作資料夾。用 `adlresearch.sync` 只打包白名單內的小檔（manifest、analysis、scores、standings、summary、metrics 輸出、SFT 的 metadata / adapter_check / train_log / vllm_check / sft_run.log），附 SHA256SUMS；單檔超過 50 MB 會被排除並列出，**adapter 權重不會被打包**。
 
-- `~/adl/runs/R010/`、`~/adl/runs/R011/`：整個資料夾，至少要有 `manifest.json`、`analysis/`、`scores.jsonl`、`standings.json`。
-- `~/adl/runs/M1a_metrics/`
-- `~/adl/runs/R012_sft_seller_smoke/manifest.json`
-- `~/adl_work/sft/R012_seller_smoke/`：`metadata.json`、`adapter_check.json`、`train_log.jsonl`、`vllm_check.json`、`sft_run.log`。`adapter/` 不需要。
-- 以及 `nvidia-smi` 的輸出和 `pip list | grep -E "vllm|torch|transformers|peft|flash|causal"`。
+```bash
+# 實驗室機器（WSL）
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R010 runs/R011 runs/M1a_metrics runs/R012_sft_seller_smoke     ~/adl_work/sft/R012_seller_smoke --out ~/adl_return.tar.gz        # 要 transcript 再加 --include-transcripts
+# 用隨身碟、雲端硬碟或 scp 帶回本機，然後在本機 repo：
+python -m adlresearch.sync unpack adl_return.tar.gz --runs-dir runs
+```
+- `unpack` 會先驗證路徑（拒絕 `..`、絕對路徑、連結）與 checksum；被竄改就整包拒絕。本機已有 `written_at` 較晚的 manifest 時也會拒絕覆寫。
+- 另外存一份 `nvidia-smi` 的輸出和 `pip list | grep -E "vllm|torch|transformers|peft|flash|causal"`（不在 sync 白名單內，手動附上）。
 
 ## 本機測試（CPU，不裝 vllm / torch）
 
