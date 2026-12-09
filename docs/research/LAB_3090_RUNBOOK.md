@@ -16,6 +16,23 @@ Colab 搶不到 GPU 時改用實驗室的 RTX 3090（24GB）。使用者在 2026
 
 評估和訓練不能同時跑（vLLM 會佔滿 GPU），請一個接一個執行。
 
+## 標準流程（Phase A 之後）
+
+每個評估 run 都照這個順序；SFT run 把 materialize / analyzer / metrics 換成 `sft_run`（見第 2 節）。
+
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.preflight --mode eval                                   # 1. 預檢：有 FAIL 就先修
+python -m adlresearch.materialize experiments/<RUN>.yaml $FLAGS --dry-run-only   # 2. dry-run：預算 / hash / holdout / 座位
+python -m adlresearch.materialize experiments/<RUN>.yaml $FLAGS --real           # 3. run（中斷後把 --real 換成 --resume）
+python -m adlresearch.analyzer runs/<RUN> --out runs/<RUN>/analysis              # 4. analyzer
+python -m adlresearch.metrics runs/<RUN> --out runs/<METRICS_DIR>                # 5. metrics（主判定＝raw 美元差 >= $20 且 CI 不含 0）
+python -m adlresearch.report --metrics runs/<METRICS_DIR>                        # 6. report：狀態 / GPU-h / 失敗分布 / 判定 / gate / 帳本
+python -m adlresearch.sync pack runs/<RUN> runs/<METRICS_DIR> --out ~/adl_return.tar.gz   # 7. 打包帶回本機
+```
+- `FLAGS` 同第 1 節。`report` 可加 `--tracker-out PATH` 產生由 artifacts 生成的 tracker 事實視圖（不會覆寫手寫檔案）。
+- 本機收到後：`python -m adlresearch.sync unpack adl_return.tar.gz --runs-dir runs`，再跑一次 `report`。
+
 ## 0. 一次性準備
 
 ### Windows 端（PowerShell）

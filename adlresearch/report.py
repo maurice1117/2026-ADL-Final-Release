@@ -223,7 +223,8 @@ def render_md(rep: dict[str, Any]) -> str:
                   "|---|---|---|" + "---|" * len(FAILURE_CLASSES)]
             for d in r["failure_distribution"]:
                 L.append(f"| {d.get('variant')} | {d.get('role')} | {d.get('agent_markets')} | " +
-                         " | ".join(f"{d.get(c + '_n', 0)} ({_n(d.get(c + '_share', 0.0), 2)})"
+                         " | ".join(NO_DATA if d.get(c + "_n") is None else
+                                    f"{d[c + '_n']} ({_n(d.get(c + '_share'), 2)})"
                                     for c in FAILURE_CLASSES) + " |")
         else:
             L.append(NO_DATA)
