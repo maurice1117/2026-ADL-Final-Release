@@ -1,0 +1,33 @@
+# Round 2 R043b (EXPERIMENT_PLAN Round 2 §3, §5, §6): B0 vs B1, buyer seats only, thinking off.
+# Run:  python -m adlresearch.materialize experiments/R043b_buyer_main_E3.yaml --repeats 8 [--real]
+# Prerequisite: personas/strategy_v1_buyer.md is written by the USER and frozen in
+# experiments/frozen_registry.json (kind persona); see docs/research/LAB_3090_RUNBOOK.md §4.
+run_id: R043b
+milestone: M4-main
+hypothesis: >
+  Confirmatory: on E3 (8 markets), same hypothesis and rule as R043a. Half of M4-main.
+baseline: B0 (identity LoRA + official example persona), same market, same TA opponents
+variables:
+  - persona (official example vs Strategy persona v1 buyer)
+metrics:
+  - "primary: B1-B0 raw surplus difference per market (USD), 95% block bootstrap CI"
+  - "mechanism: M_dup, M_miss, M_negbuy (B1-B0 paired)"
+  - no_call rate
+  - wall time per market
+success_criteria: >
+  As R043a; pooled with R043a for the 16-block C1 verdict.
+compute_budget_gpu_h: 8   # lab RTX 3090, per-milestone cap in experiments/lab_caps.yaml (not the 25 GPU-h Colab cap)
+role: buyer
+phase: 2
+item_list: scenarios/generated/items_E3.json
+rotate: false      # one buyer market per economy = one block (plan §3.2)
+seed: 0
+variants:
+  - name: B0
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: agents/example_student/buyer/persona_1.md
+    replicas: 3
+  - name: B1
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: personas/strategy_v1_buyer.md
+    replicas: 3

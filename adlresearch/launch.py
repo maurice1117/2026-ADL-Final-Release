@@ -37,6 +37,22 @@ def _resolve(ref: ArtifactRef, label: str, base: Path, registry: FrozenRegistry 
     return info
 
 
+STRATEGY_PERSONA_DIR = "personas/"   # strategy personas live here; they must be frozen before a run
+
+
+def _require_frozen_persona(ref: ArtifactRef, label: str, registry: FrozenRegistry | None) -> None:
+    """A persona under ``personas/`` is a frozen experimental variable (plan §3.1): refuse a run
+    whose persona is not registered (kind persona). A modified one is refused by ``_resolve``."""
+    rel = ref.path.replace("\\", "/")
+    if not rel.startswith(STRATEGY_PERSONA_DIR):
+        return
+    found = registry.find(ref.path) if registry else None
+    if not found or found[1].get("kind") != "persona":
+        raise FrozenArtifactMismatch(
+            f"{label}: {ref.path} is not frozen in the registry (kind persona); register it first: "
+            f"python -m adlresearch.registry register <name> {ref.path} --kind persona")
+
+
 def check_launch(
     cfg: ExperimentConfig,
     *,
@@ -65,6 +81,7 @@ def check_launch(
     # 2. frozen / pinned hashes
     plan.artifacts["item_list"] = _resolve(cfg.item_list, "item_list", base, registry)
     for v in cfg.variants:
+        _require_frozen_persona(v.persona_ref, f"{v.name}.persona_ref", registry)
         plan.artifacts[f"{v.name}.lora"] = _resolve(v.lora_ref, f"{v.name}.lora_ref", base, registry)
         plan.artifacts[f"{v.name}.persona"] = _resolve(v.persona_ref, f"{v.name}.persona_ref", base, registry)
 

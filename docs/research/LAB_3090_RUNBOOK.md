@@ -122,6 +122,53 @@ python -m adlresearch.sync unpack adl_return.tar.gz --runs-dir runs
 - `unpack` 會先驗證路徑（拒絕 `..`、絕對路徑、連結）與 checksum；被竄改就整包拒絕。本機已有 `written_at` 較晚的 manifest 時也會拒絕覆寫。
 - 另外存一份 `nvidia-smi` 的輸出和 `pip list | grep -E "vllm|torch|transformers|peft|flash|causal"`（不在 sync 白名單內，手動附上）。
 
+## 4. Round 2：R042（pilot）→ gate → R043（main），B0 vs B1，buyer
+
+設計與 gate 見 `refine-logs/EXPERIMENT_PLAN.md` 文末「Round 2 修訂」§3、§5、§6。configs：`experiments/R042_buyer_pilot.yaml`（E1，2 個市場，上限 2.5 h，里程碑 M4-pilot）；`R043a_buyer_main_E2.yaml`、`R043b_buyer_main_E3.yaml`（各 8 個市場、宣告 8 h，里程碑 M4-main，合計 = 上限 16 h）。`materialize` 一份 config 只能放一個 item list，所以 E2、E3 各一份。座位：B0 × 3 + B1 × 3 + TA 錨點 3 + 補位 1 = 每個 economy 一個 10 buyer 市場（= 1 個 block），`rotate: false`。
+
+### 4.1 persona 登記（使用者寫好 `personas/strategy_v1_buyer.md`、確認 ≤ 8,000 字元之後，只做一次）
+```bash
+python -m adlresearch.registry register strategy_v1_buyer personas/strategy_v1_buyer.md --kind persona
+git add personas/strategy_v1_buyer.md experiments/frozen_registry.json && git commit -m "Freeze strategy_v1_buyer"
+```
+- 登記後凍結：`personas/` 底下的 persona 沒登記，或登記後被改動，`check_launch` 都拒絕（`--dry-run-only` 就會看到 `FAILED`）。要改就用新名字（v2）重新登記，不能覆寫舊的。
+- `lab_caps.yaml` 的 `M4-pilot: 2.5`、`M4-main: 16.0` 由使用者維護；改上限前先回報。
+
+### 4.2 R042（pilot，≈ 2.5 h 內）
+```bash
+cd ~/adl && source .venv/bin/activate
+FLAGS="--expect-students 6 --repeats 2 --opponents ta --runs-dir runs"
+python -m adlresearch.preflight --mode eval                                       # 有 FAIL 就先修
+python -m adlresearch.materialize experiments/R042_buyer_pilot.yaml $FLAGS --dry-run-only   # 應見 seats OK: 2 markets/2 economy
+python -m adlresearch.materialize experiments/R042_buyer_pilot.yaml $FLAGS --real           # 中斷後改 --resume
+python -m adlresearch.analyzer runs/R042 --out runs/R042/analysis
+python -m adlresearch.metrics runs/R042 --out runs/M4pilot_metrics
+python -m adlresearch.report --metrics runs/M4pilot_metrics                       # 看 3090 帳：M4-pilot 已用 / 2.5
+python -m adlresearch.sync pack runs/R042 runs/M4pilot_metrics --out ~/adl_return_r042.tar.gz
+```
+- 預算：3090 上 `--real` 走 M4-pilot 的上限（已用 + 宣告 ≤ 2.5），超過就拒絕；report 的帳本分成「Colab 25 GPU-h」與「3090 各里程碑」兩段。
+
+### 4.3 Gate（人工判讀，不自動放行）
+- 帶回本機 `sync unpack` 後再跑 `report`，對照計畫 §6：B1 no_call ≤ 20%；B1 的 M_dup 或 M_miss 在 2 個市場中至少有一個低於 B0；每市場時間。
+- No-Go：persona 至多修訂一次（v2，需重新登記、重跑 pilot，再 ≤ 2.5 h，要使用者核准）。Go：用 pilot 的 σ_B1 重算 block 數，> 20 個就停下回報。**使用者決定是否進 R043。**
+
+### 4.4 R043（main，確認性；pilot 通過且使用者核准後）
+```bash
+FLAGS="--expect-students 6 --repeats 8 --opponents ta --runs-dir runs"
+for R in R043a_buyer_main_E2 R043b_buyer_main_E3; do
+  python -m adlresearch.materialize experiments/$R.yaml $FLAGS --dry-run-only         # 應見 seats OK: 8 markets/8 economy
+done
+python -m adlresearch.materialize experiments/R043a_buyer_main_E2.yaml $FLAGS --real
+python -m adlresearch.materialize experiments/R043b_buyer_main_E3.yaml $FLAGS --real
+python -m adlresearch.analyzer runs/R043a --out runs/R043a/analysis
+python -m adlresearch.analyzer runs/R043b --out runs/R043b/analysis
+python -m adlresearch.metrics runs/R043a runs/R043b --out runs/M4main_metrics        # 16 個 block 合併判定
+python -m adlresearch.report --metrics runs/M4main_metrics
+python -m adlresearch.sync pack runs/R043a runs/R043b runs/M4main_metrics --out ~/adl_return_r043.tar.gz
+```
+- 兩個 run 共用 M4-main 的 16 h 上限（第二個開跑前，帳本會扣掉第一個實際用掉的時數）。完成後只分析、不迭代；不得改 persona 或判定標準。
+- **不要碰 H1–H3**（holdout，`allow_holdout` 維持 false）。
+
 ## 本機測試（CPU，不裝 vllm / torch）
 
 在沒有 GPU 的機器（例如 Windows 本機）跑 `tests/` 與 `training/tests/`，一行指令（Git Bash，在 repo 根目錄）：

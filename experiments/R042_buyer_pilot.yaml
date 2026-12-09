@@ -1,0 +1,33 @@
+# Round 2 R042 (EXPERIMENT_PLAN Round 2 §3, §5, §6): B0 vs B1, buyer seats only, thinking off.
+# Run:  python -m adlresearch.materialize experiments/R042_buyer_pilot.yaml --repeats 2 [--real]
+# Prerequisite: personas/strategy_v1_buyer.md is written by the USER and frozen in
+# experiments/frozen_registry.json (kind persona); see docs/research/LAB_3090_RUNBOOK.md §4.
+run_id: R042
+milestone: M4-pilot
+hypothesis: >
+  On E1, a buyer persona with explicit rules (v1) lowers B1 duplicate purchases and missed better items relative to B0 in the same market; pilot is non-confirmatory.
+baseline: B0 (identity LoRA + official example persona), same market, same TA opponents
+variables:
+  - persona (official example vs Strategy persona v1 buyer)
+metrics:
+  - "primary: B1-B0 raw surplus difference per market (USD), 95% block bootstrap CI"
+  - "mechanism: M_dup, M_miss, M_negbuy (B1-B0 paired)"
+  - no_call rate
+  - wall time per market
+success_criteria: >
+  Gate (plan §6): B1 no_call <= 20%, and B1 M_dup or M_miss is below B0 in at least one of 2 markets (No-Go if neither is lower in both); wall time per market recorded to re-size M4-main. At most one persona revision (v1->v2).
+compute_budget_gpu_h: 2.5   # lab RTX 3090, per-milestone cap in experiments/lab_caps.yaml (not the 25 GPU-h Colab cap)
+role: buyer
+phase: 2
+item_list: scenarios/public/items_example.json
+rotate: false      # one buyer market per economy = one block (plan §3.2)
+seed: 0
+variants:
+  - name: B0
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: agents/example_student/buyer/persona_1.md
+    replicas: 3
+  - name: B1
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: personas/strategy_v1_buyer.md
+    replicas: 3

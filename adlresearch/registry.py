@@ -89,3 +89,30 @@ class FrozenRegistry:
             return p.resolve().relative_to(self.base_dir.resolve()).as_posix()
         except ValueError:
             return p.resolve().as_posix()
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import sys
+
+    ap = argparse.ArgumentParser(prog="python -m adlresearch.registry",
+                                 description="Freeze an artifact (persona / item list) in the registry.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("register", help="record path + sha256; later edits make check_launch refuse")
+    r.add_argument("name")
+    r.add_argument("path")
+    r.add_argument("--kind", default="persona", choices=["persona", "item_list"])
+    r.add_argument("--registry", default="experiments/frozen_registry.json")
+    r.add_argument("--base-dir", default=".")
+    a = ap.parse_args(argv)
+    try:
+        e = FrozenRegistry(a.registry, base_dir=a.base_dir).register(a.name, a.path, kind=a.kind)
+    except ResearchError as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
+    print(f"frozen {a.name}: {e['path']} {e['sha256']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

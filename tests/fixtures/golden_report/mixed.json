@@ -2,6 +2,7 @@
  "generated_at": "2026-12-09T12:00:00+00:00",
  "ledger": {
   "gate": "pass",
+  "lab": {},
   "limit_gpu_h": 25.0,
   "remaining_gpu_h": 22.35,
   "spent_gpu_h": 2.65

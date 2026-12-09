@@ -26,7 +26,7 @@ from typing import Any
 
 import yaml
 
-from .budget import DEFAULT_GPU_H_LIMIT, BudgetLedger
+from .budget import DEFAULT_GPU_H_LIMIT, BudgetLedger, ledger_summary
 from .errors import ResearchError
 from .run_status import run_status
 
@@ -61,7 +61,8 @@ def _rel(p: Path, base: Path) -> str:
 
 
 def discover_run_ids(runs_dir: Path, experiments_dir: Path) -> list[str]:
-    ids = {m.get("run_id") for m in BudgetLedger(runs_dir).manifests()}
+    ids = {m.get("run_id") for hw in ("colab", "lab")
+           for m in BudgetLedger(runs_dir, hardware=hw).manifests()}   # lab (3090) runs too
     if experiments_dir.is_dir():
         for p in sorted(experiments_dir.glob("*.y*ml")):
             try:
@@ -129,7 +130,7 @@ def build_report(runs_dir: str | Path, *, experiments_dir: str | Path = "experim
                  now: datetime, limit_gpu_h: float = DEFAULT_GPU_H_LIMIT) -> dict[str, Any]:
     runs, exps = Path(runs_dir), Path(experiments_dir)
     mdir = Path(metrics_dir) if metrics_dir else None
-    ledger = BudgetLedger(runs, limit_gpu_h)
+    summary = ledger_summary(runs, exps / "lab_caps.yaml", limit_gpu_h)
     out_runs = []
     for rid in sorted(run_ids) if run_ids else discover_run_ids(runs, exps):
         s = run_status(rid, experiments_dir=exps, runs_dir=runs, now=now)
@@ -169,13 +170,17 @@ def build_report(runs_dir: str | Path, *, experiments_dir: str | Path = "experim
                     {k: _r(v) for k, v in row.items()} for row in fd]
                 entry["artifacts"]["analysis"] = _rel(run_dir / "analysis", runs)
         out_runs.append(entry)
-    spent = ledger.spent()
+    spent = summary["colab"]["spent"]
+    lab = {k: {"spent_gpu_h": _r(v["spent"]), "cap_gpu_h": v["cap"],
+               "remaining_gpu_h": None if v["remaining"] is None else _r(v["remaining"]),
+               "gate": "fail" if v["remaining"] is None or v["remaining"] < -1e-9 else "pass"}
+           for k, v in summary["lab"].items()}
     return {
         "schema_version": REPORT_SCHEMA, "generated_at": now.isoformat(timespec="seconds"),
         "metrics_given": mdir is not None,
         "ledger": {"spent_gpu_h": _r(spent), "limit_gpu_h": limit_gpu_h,
                    "remaining_gpu_h": _r(limit_gpu_h - spent),
-                   "gate": "pass" if limit_gpu_h - spent >= -1e-9 else "fail"},
+                   "gate": "pass" if limit_gpu_h - spent >= -1e-9 else "fail", "lab": lab},
         "thresholds": {"market_minutes": MARKET_MINUTES_LIMIT, "b0_no_call_rate": B0_NO_CALL_LIMIT},
         "runs": out_runs}
 
@@ -266,7 +271,16 @@ def render_md(rep: dict[str, Any]) -> str:
     led = rep["ledger"]
     L += ["", "## 帳本", "",
           f"- 已用 {led['spent_gpu_h']:.2f} GPU-h / 上限 {led['limit_gpu_h']:g}；剩餘 "
-          f"**{led['remaining_gpu_h']:.2f}** GPU-h；預算 gate：{led['gate'].upper()}", ""]
+          f"**{led['remaining_gpu_h']:.2f}** GPU-h；預算 gate：{led['gate'].upper()}（Colab 帳；不含 3090）", "",
+          "**實驗室 3090 帳（各里程碑上限，不計入 25 GPU-h）**", ""]
+    if led["lab"]:
+        L += ["| 里程碑 | 已用 GPU-h | 上限 | 剩餘 | gate |", "|---|---|---|---|---|"]
+        for k, v in led["lab"].items():
+            cap = "未設定" if v["cap_gpu_h"] is None else f"{v['cap_gpu_h']:g}"
+            L.append(f"| {k} | {v['spent_gpu_h']:.2f} | {cap} | {_n(v['remaining_gpu_h'])} | {v['gate'].upper()} |")
+    else:
+        L.append(NO_DATA)
+    L.append("")
     return "\n".join(L)
 
 
@@ -291,7 +305,11 @@ def render_tracker(rep: dict[str, Any]) -> str:
         L.append(f"| {r['run_id']} | {state} | {_n(r['gpu_h'])} | {'; '.join(key) or NO_DATA} | "
                  f"{'<br>'.join(arts) or NO_DATA} |")
     led = rep["ledger"]
-    L += ["", f"帳本：已用 {led['spent_gpu_h']:.2f} / {led['limit_gpu_h']:g} GPU-h，剩餘 {led['remaining_gpu_h']:.2f}。", ""]
+    L += ["", f"帳本（Colab）：已用 {led['spent_gpu_h']:.2f} / {led['limit_gpu_h']:g} GPU-h，剩餘 {led['remaining_gpu_h']:.2f}。"]
+    for k, v in led["lab"].items():
+        cap = "未設定" if v["cap_gpu_h"] is None else f"{v['cap_gpu_h']:g}"
+        L.append(f"帳本（3090 {k}）：已用 {v['spent_gpu_h']:.2f} / 上限 {cap} GPU-h。")
+    L.append("")
     return "\n".join(L)
 
 

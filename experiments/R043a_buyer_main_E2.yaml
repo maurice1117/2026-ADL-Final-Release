@@ -1,0 +1,33 @@
+# Round 2 R043a (EXPERIMENT_PLAN Round 2 §3, §5, §6): B0 vs B1, buyer seats only, thinking off.
+# Run:  python -m adlresearch.materialize experiments/R043a_buyer_main_E2.yaml --repeats 8 [--real]
+# Prerequisite: personas/strategy_v1_buyer.md is written by the USER and frozen in
+# experiments/frozen_registry.json (kind persona); see docs/research/LAB_3090_RUNBOOK.md §4.
+run_id: R043a
+milestone: M4-main
+hypothesis: >
+  Confirmatory: on E2 (8 markets), B1 - B0 same-block raw surplus difference >= $20/market with a 95% block bootstrap CI excluding 0. Half of M4-main; R043b covers E3. Run only after the R042 gate passes.
+baseline: B0 (identity LoRA + official example persona), same market, same TA opponents
+variables:
+  - persona (official example vs Strategy persona v1 buyer)
+metrics:
+  - "primary: B1-B0 raw surplus difference per market (USD), 95% block bootstrap CI"
+  - "mechanism: M_dup, M_miss, M_negbuy (B1-B0 paired)"
+  - no_call rate
+  - wall time per market
+success_criteria: >
+  C1 verdict per plan §4.1 over the pooled E2+E3 blocks (this config alone gives 8 blocks); mechanism C2 per §4.2. No persona or criteria change after seeing results.
+compute_budget_gpu_h: 8   # lab RTX 3090, per-milestone cap in experiments/lab_caps.yaml (not the 25 GPU-h Colab cap)
+role: buyer
+phase: 2
+item_list: scenarios/generated/items_E2.json
+rotate: false      # one buyer market per economy = one block (plan §3.2)
+seed: 0
+variants:
+  - name: B0
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: agents/example_student/buyer/persona_1.md
+    replicas: 3
+  - name: B1
+    lora_ref: agents/example_student/buyer/checkpoint
+    persona_ref: personas/strategy_v1_buyer.md
+    replicas: 3
