@@ -1,3 +1,12 @@
 {"from": "paper:laskar2026_sft_toolcalling_agents", "to": "paper:chen2023_fireact_toward_language", "type": "extends", "evidence": "Both study LoRA/SFT on agent trajectories; 2609.17848 adds controlled SFT vs GRPO comparison", "added": "2026-12-07T04:10:30Z"}
 {"from": "paper:bansal2025_magentic_marketplace_opensource", "to": "paper:liu2026_from_chats_markets", "type": "addresses_gap", "evidence": "Both are multi-agent market benchmarks; Magentic reports manipulation and first-proposal bias, AgenticPay reports multi-sided degradation", "added": "2026-12-07T04:10:30Z"}
 {"from": "paper:chen2024_agentflan_designing_data", "to": "paper:chen2023_fireact_toward_language", "type": "extends", "evidence": "Agent-FLAN refines agent SFT data design (format vs reasoning split, negatives) beyond FireAct's mixed trajectories", "added": "2026-12-07T04:10:30Z"}
+{"from": "idea:strategy-persona-v1", "to": "paper:xia2024_measuring_bargaining_abilities", "type": "inspired_by", "evidence": "idea strategy-persona-v1 inspired by paper", "added": "2026-12-09T03:31:21Z"}
+{"from": "idea:strategy-persona-v1", "to": "paper:bansal2025_magentic_marketplace_opensource", "type": "inspired_by", "evidence": "idea strategy-persona-v1 inspired by paper", "added": "2026-12-09T03:31:21Z"}
+{"from": "idea:strategy-persona-v1", "to": "gap:G1", "type": "addresses_gap", "evidence": "idea strategy-persona-v1 addresses gap", "added": "2026-12-09T03:31:21Z"}
+{"from": "idea:official-sft-r16", "to": "paper:laskar2026_sft_toolcalling_agents", "type": "inspired_by", "evidence": "idea official-sft-r16 inspired by paper", "added": "2026-12-09T03:31:21Z"}
+{"from": "idea:official-sft-r16", "to": "paper:chen2024_agentflan_designing_data", "type": "inspired_by", "evidence": "idea official-sft-r16 inspired by paper", "added": "2026-12-09T03:31:21Z"}
+{"from": "idea:official-sft-r16", "to": "paper:chen2023_fireact_toward_language", "type": "inspired_by", "evidence": "idea official-sft-r16 inspired by paper", "added": "2026-12-09T03:31:21Z"}
+{"from": "idea:official-sft-r16", "to": "gap:G3", "type": "addresses_gap", "evidence": "idea official-sft-r16 addresses gap", "added": "2026-12-09T03:31:21Z"}
+{"from": "idea:official-sft-r16", "to": "exp:r012", "type": "tested_by", "evidence": "exp r012 tests idea", "added": "2026-12-09T03:31:22Z"}
+{"from": "exp:r011", "to": "idea:strategy-persona-v1", "type": "supports", "evidence": "Motivating evidence only (not a test): B0 buyer F4 3/3 with the needed state in every observation", "added": "2026-12-09T03:31:22Z"}
