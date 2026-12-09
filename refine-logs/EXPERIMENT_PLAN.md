@@ -2,7 +2,7 @@
 
 **Problem**：在固定引擎與 Qwen3.5-4B 下，Seller（P1）與 Buyer（P2）要穩定勝過 TA 錨點（PROBLEM_ANALYSIS D1）。
 **本輪目標**：建立**可重複、具診斷價值**的 baseline，回答「瓶頸在哪」，**不追求最高分**。
-**Date**：2026-12-07　**狀態**：計畫，尚未實作、尚未執行任何運算。
+**Date**：2026-12-07　**狀態**：Round 1 計畫。**M3、M4 已由文末「Round 2 修訂」取代（2026-12-09，使用者核准）。**
 **依據**：`docs/research/PROBLEM_ANALYSIS.md`、`RESEARCH_MAP.md`、`TECHNIQUE_CATALOG.md`、`research-wiki/`（8 篇論文；claims/experiments 目前為空）。
 
 標記：**[程式]** 已查證程式碼；**[估]** 未實測的粗估，M1 會校正；**[待確認]** 需使用者決定。
@@ -302,3 +302,180 @@ F1 格式／no-call、F2 行動浪費、F3 估值錯誤（低於成本賣出／�
 - [x] 必跑與視情況的實驗已分開
 - [x] 未宣稱任何結果；所有數字都是 [估] 或 [程式]
 - [ ] 使用者確認 §10 的四個事項
+
+---
+
+# Round 2 修訂：M2（Strategy persona v1）與 M4（B0 vs B1，buyer）
+
+**狀態**：生效（2026-12-09 使用者核准 §10 全部五項）。本節取代上文 M3、M4 的原規劃；上文其餘內容保留作為 Round 1 紀錄。
+**依據**：R011 原始 artifacts 的 B1 失敗分析（本節 §1）；§3.6 的判定規則（2026-12-09 修訂版）不變。
+標記：**[資料]** 由 `runs/R011` 原始檔計算；**[估]** 推估。
+
+---
+
+## 0. 本輪已定的決策（2026-12-09，使用者確認）
+
+| # | 決策 | 對原計畫的改動 |
+|---|---|---|
+| D1 | persona v1 同時處理 H1a 與 H1b；以機制指標做歸因，不另開單一規則的 ablation 組 | 原 M2「依失敗分類寫 persona」具體化 |
+| D2 | thinking 本輪固定關閉 | 與原計畫相同 |
+| D3 | 實驗室 3090 時數不計入 25 GPU-h 上限；另立帳本，每個里程碑開跑前由使用者核准時數上限 | 原計畫 §6.4 的上限只管 Colab |
+| D4 | 本輪不做 M3；M4 只比較 B0 與 B1 | **改寫原 M3、M4**：原 M4 為 B0–B3 × 兩角色。RQ2（SFT 效益）、RQ3（交互作用）**延後**，不是放棄 |
+| D5 | AGENTS.md #12 例外由 M1 延伸至 Round 2 的 M2、M4 | （已確認） |
+
+---
+
+## 1. 依據：B1 失敗分析摘要（R011，1 市場，B0 n=3、TA n=7）[資料]
+
+- B0 buyer 30/30 回合全部 `buy_listed`，`private_state` 使用率 0%（TA 97–100%）。
+- **H1a 機制（狀態理解）**：已無剩餘效用的商品會從 `utility_of_next_unit` 消失（不顯示 0）；B0 仍用第一回合記下的靜態效用並把賣家庫存當成自己的需求而重買（原文：「I already bought one, but there are 3 left」）。重複購買浪費：B0 平均約 $105／人，TA 約 $53。
+- **H1b 機制（品項選擇）**：B0 在 10–20/29 個購買回合中，看板上有 surplus 至少高 $10 的可買品項卻沒選（TA 2–6）。B0 取得的高價值單位（效用 ≥ 37）1–5 個，TA 6–10 個。缺貨次數兩組相近。
+- 粗略拆解：把重複購買浪費加回後，B0 平均約 $70，TA 約 $167 → 重複購買約佔落差 1/3，選擇效率約 2/3。
+- 同市場內 SD：**B0 $113.5、TA $29.5**。B0 的變異主要來自重複購買的極端值（r3：−$147）。
+- 限制：1 個市場、n=3；「錯過更好選擇」以回合開始時的看板快照計算，會略為高估。
+
+---
+
+## 2. Claim Map
+
+| Claim | 為何重要 | 最低可信證據 | Block |
+|---|---|---|---|
+| **C1（主要）**：明確規則的 persona 能提高 B0 buyer 的 surplus | 決定下一輪投資 persona 還是模型能力（thinking／訓練） | M4：B1−B0 同市場美元差 ≥ $20／市場 且 95% CI 不含 0（§3.6 規則，不變） | M4-main |
+| **C2（機制歸因，支持 C1）**：改善分別來自 H1a 與 H1b | D1 合併兩條規則，必須用行為指標說明是哪一條起作用 | 機制指標 B1−B0 方向正確且 CI 不含 0（§4.2） | M4-pilot、M4-main |
+
+**Anti-claims**
+| 要排除的解釋 | 處理 |
+|---|---|
+| 改善只是因為 persona 較長、抽樣運氣 | 同市場成對比較；長度對照組**不做**（成本），在報告中列為限制 |
+| persona 對 E1 過度擬合（依 E1 transcript 撰寫） | confirmatory M4 只在 **E2、E3** 執行；E1 只用於 pilot |
+| 差異來自對手（TA）行為不同 | B0、B1 同市場、同一批 TA |
+| 機制指標改善但分數沒變 | 預先寫好解讀（§6），不事後合理化 |
+
+---
+
+## 3. 實驗設計
+
+### 3.1 組別
+
+| 組 | LoRA | Persona | Thinking |
+|---|---|---|---|
+| B0 | identity（= base） | 官方範例一句話 | off |
+| B1 | identity | Strategy persona v1（buyer） | off |
+
+- 角色：**只有 buyer（Phase 2 設定）**。（已確認） 理由：R010 B0 seller 幾乎沒有失敗（只有 F2 1/3），沒有證據支持 seller persona 的需求；seller 的 B1 延到有失敗證據時再做。
+- 控制變因：base model、解碼參數、thinking off、引擎 commit、TA 對手（thinking on）、市場規格（5 sellers × 10 buyers、5 rounds × 6 turns）、兩份 persona 文字（凍結後不得修改）。
+
+### 3.2 市場配置
+- 每個市場 10 位 buyer：**B0 × 3、B1 × 3、TA × 3（錨點）、TA × 1（補位，不計分）**。
+- `rotate: false`（每個 economy 1 個 buyer 市場 = 1 個 block）。rotation 只換 seller 座位，對 buyer 的成對比較貢獻小，卻讓成本變 5 倍。
+- Block = (economy, market)。每個 block 的差 = mean(B1 的 3 人) − mean(B0 的 3 人)。
+
+### 3.3 資料切分
+| 用途 | 市場 | 規則 |
+|---|---|---|
+| 撰寫 persona v1 | E1（R011 transcript） | 已使用 |
+| M4-pilot | E1 | 非確認性；結果只用於 gate 與至多一次 persona 修訂 |
+| **M4-main（確認性）** | **E2、E3**（各半） | 看到結果後不得修改 persona 或判定標準 |
+| Holdout | H1–H3 | 本輪不使用 |
+
+---
+
+## 4. 指標
+
+### 4.1 主判定（不變，§3.6 修訂版）
+B1−B0 的同 block raw surplus 差（美元／市場）：|Δ| ≥ $20 **且** 95% block bootstrap CI 不含 0 → 有效果（附方向）；否則「無法區分」。錨點分數只作參考。
+
+### 4.2 機制指標（次要，事前登記）
+| 指標 | 定義 | 對應 | 成功（B1−B0） |
+|---|---|---|---|
+| **M_dup** | 每 agent-market 的 `wasted_cash`：購買當下 `utility_of_next_unit` 中沒有該商品（或超過剩餘需求）的單位所付金額（analyzer 既有欄位） | H1a | 差 ≤ −$20 且 CI 不含 0 |
+| **M_miss** | 每 agent-market 中「錯過」回合的比例。錯過 = 回合開始的看板上，有一個有庫存且 `utility_of_next_unit` > 0 的品項，其 (下一單位效用 − 價格) 比該回合實際取得的 surplus（成功購買時為該筆的下一單位效用 − 價格，其他情況為 0）高至少 **$10** | H1b | 差 ≤ −0.15（15 個百分點）且 CI 不含 0 |
+| M_negbuy | 以 (下一單位效用 − 價格) < 0 買入的單位數 | H1b 副作用檢查 | 不得上升 |
+| no_call 率 | 既有 | 格式回歸檢查 | B1 ≤ 20%（gate） |
+
+- M_miss 需要新增到 analyzer（ticket）；同一回合內被他人先買走的品項仍算可買，會略為高估，B0、B1 偏誤相同。
+- 機制指標也用同一 block bootstrap；它們是 C2 的證據，**不參與 C1 的主判定**。
+
+---
+
+## 5. 樣本數與預算 [估]
+
+- 成對差 SD ≈ √(σ_B0²/3 + σ_B1²/3)。σ_B0 = $113.5 [資料]；σ_B1 未知，假設介於 TA 的 $30 與 B0 的 $114 之間。
+- 設計目標：對 **Δ = $50**（§1 拆解的保守下緣）有 80% 檢定力；$20 是判定門檻，不是設計效果量（若真實效果只有 $20，本輪預算偵測不到，報告會照實寫）。
+
+| σ_B1 假設 | block SD | Δ=$50 需要 block 數 | 3090 時數（每市場 ≈ 0.8 h） |
+|---|---|---|---|
+| $30（如 TA） | ≈ $68 | ≈ 15 | ≈ 12 h |
+| $60 | ≈ $74 | ≈ 17 | ≈ 14 h |
+| $114（無改善） | ≈ $93 | ≈ 27 | ≈ 22 h |
+
+- **M4-main 規劃：16 個 block**（E2 × 8、E3 × 8；`--repeats 8` 各一次執行）≈ 13 h + 兩次 vLLM 啟動。pilot 量到 σ_B1 後重算；若需要 > 20 個 block，停下來回報。
+- 3090 時數上限提案：M4-pilot **2.5 h**、M4-main **16 h**（硬上限，含失敗 session）。
+- 0 GPU：M2（persona 撰寫）、工程 ticket、分析。
+
+---
+
+## 6. Run Order、Gate 與解讀
+
+| 里程碑 | Run | 內容 | 3090 時數 | Gate |
+|---|---|---|---|---|
+| E0 工程 | — | ticket：M_miss、機制指標成對比較、3090 帳本、R042/R043 config（見 §8） | 0 | 測試全綠；analyzer 在 R011 上重現 §1 的 M_miss（B0 10–20/29、TA 2–6） |
+| **M2** | R020 | 撰寫 buyer persona v1：每條規則註明對應 H1a／H1b；≤ 8,000 字元；`check_submission` 通過；凍結並登記 hash | 0 | 使用者審閱後凍結 |
+| **M4-pilot** | R042 | E1，2 個市場（`--repeats 2`），配置同 §3.2 | ≤ 2.5 | 見下 |
+| **M4-main** | R043 | E2 × 8 + E3 × 8，配置同 §3.2 | ≤ 16 | 完成後只分析、不迭代 |
+| 收尾 | R070 | ROUND_REPORT、tracker 生成、wiki | 0 | — |
+
+**M4-pilot Go / No-Go**（事前登記）
+- **No-Go → persona 修訂（至多 1 次，v1 → v2）**：B1 no_call > 20%；或 B1 的 M_dup **和** M_miss 在 2 個市場都沒有低於 B0。修訂只能依 E1 pilot 的 transcript，修訂理由與 diff 記入計畫，重新凍結，pilot 重跑一次（再 ≤ 2.5 h，需使用者核准）。
+- **v2 仍 No-Go** → 停止 M4，回報。解讀：base 4B（thinking off）無法依文字規則執行此策略 → 下一輪候選為 thinking 或訓練。
+- **Go** → 用 pilot 的 σ_B1 重算 block 數；≤ 20 個 block 才進 M4-main，否則回報。
+
+**M4-main 結果 → 解讀（事前寫好）**
+| 觀察 | 解讀 | 下一輪候選（使用者決定） |
+|---|---|---|
+| C1 有效果，M_dup 與 M_miss 都改善 | persona 透過兩個機制有效 | 進一步 persona 優化、seller 端、自產軌跡蒸餾 |
+| C1 有效果，只有 M_dup 改善 | H1a 有效，H1b 規則沒被執行 | 決策輔助（更明確的步驟）、thinking |
+| C1 無法區分，但機制指標改善 | 行為改了，surplus 沒變（競爭、缺貨或樣本不足） | 看 transcript；考慮加大樣本 |
+| 機制指標都沒改善 | 模型沒有遵循 persona | thinking、訓練（M3 重啟） |
+| C1 為負向 | persona 有害（例如過度 `wait`） | 檢查 M_negbuy、wait 比例 |
+
+---
+
+## 7. 風險與緩解
+| 風險 | 緩解 |
+|---|---|
+| σ_B1 比預期大，16 個 block 不夠 | pilot 重算；超過 20 個 block 停下回報 |
+| persona 讓 B1 過度保守（大量 wait，surplus 下降） | M_negbuy、wait 比例；pilot gate |
+| 同場干擾：B1 搶走高價值品項，B0 被壓低 → Δ 被高估 | 報告中標明；M5（單一變體 + TA）列為 NICE-TO-HAVE |
+| E1 撰寫的規則在 E2/E3 不適用 | 規則只描述機制（下一單位效用、surplus），不寫 E1 的具體商品或價格 |
+| 每市場時間（44–48 分鐘）使 M4 需 2 天 GPU | 工程 spike（NICE）：確認引擎能否讓多個市場共用一個 vLLM 並行，若可行約省一半時間 |
+
+---
+
+## 8. 需要的工程工作（核准後以 to-tickets 拆票，新 session 由 Sonnet 實作）
+1. analyzer：新增 M_miss、M_negbuy 欄位；在 R011 上重現 §1 數字作為驗收。
+2. metrics／report：機制指標的成對比較與 CI（重用既有 block bootstrap）。
+3. BudgetLedger：依硬體分帳（Colab 計入 25 GPU-h；3090 另計），每個 run 的宣告時數對照使用者核准的里程碑上限。
+4. 實驗 config：R042（pilot）、R043（main）；persona 登記至 `frozen_registry`。
+5. （NICE）引擎並行市場的可行性 spike。
+
+---
+
+## 9. 本輪明確不做
+seller persona、M3（SFT）、thinking on、persona 長度對照組、holdout 評估、persona 投資組合（3 個不同 persona）。
+
+## 10. 使用者確認（2026-12-09，全部同意）
+1. D5：AGENTS.md #12 例外延伸至 M2、M4。
+2. M4 只做 buyer（§3.1）。
+3. 機制指標門檻：M_dup ≤ −$20、M_miss ≤ −15 個百分點（§4.2）。
+4. 3090 時數上限：pilot 2.5 h、main 16 h（§5）。
+5. pilot 失敗後允許至多一次 persona 修訂（§6）。
+
+## Final Checklist
+- [x] 每個實驗對應一個 claim（C1、C2）
+- [x] 主判定沿用事前登記的規則，未事後修改
+- [x] persona 撰寫（E1）與確認性評估（E2/E3）分開；holdout 不使用
+- [x] pilot 先於 main，並有 Go / No-Go
+- [x] 必跑與 NICE 分開
+- [x] 未宣稱任何結果；數字標明 [資料] 或 [估]
+- [x] 使用者確認 §10（2026-12-09）
