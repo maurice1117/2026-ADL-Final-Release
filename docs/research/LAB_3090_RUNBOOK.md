@@ -96,6 +96,17 @@ python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache
 - `~/adl_work/sft/R012_seller_smoke/`：`metadata.json`、`adapter_check.json`、`train_log.jsonl`、`vllm_check.json`、`sft_run.log`。`adapter/` 不需要。
 - 以及 `nvidia-smi` 的輸出和 `pip list | grep -E "vllm|torch|transformers|peft|flash|causal"`。
 
+## 本機測試（CPU，不裝 vllm / torch）
+
+在沒有 GPU 的機器（例如 Windows 本機）跑 `tests/` 與 `training/tests/`，一行指令（Git Bash，在 repo 根目錄）：
+
+```bash
+uv venv .venv-cpu --python 3.11 && uv pip install --python .venv-cpu/Scripts/python.exe pytest pydantic pyyaml openai && uv pip install --python .venv-cpu/Scripts/python.exe -e . --no-deps && .venv-cpu/Scripts/python.exe -m pytest
+```
+- `.venv-cpu` 已被 `.gitignore`（`.venv*/`）忽略。Linux / WSL 把 `Scripts/python.exe` 換成 `bin/python`。
+- 不會下載 vllm、torch 或模型權重。需要 torch 的測試（`training/tests/test_sft.py` 的 chunked CE 對照）以 `pytest.importorskip` 自動 skip，不是失敗。
+- 已建好環境後，只要 `.venv-cpu/Scripts/python.exe -m pytest`（約 80 秒）。
+
 ## 常見問題
 - **vLLM 啟動失敗，訊息提到 free memory／`gpu_memory_utilization`：** 顯存被其他程式佔用，見 §0 第 4 點。
 - **`Could not find nvcc`：** WSL 沒有 CUDA toolkit，見 §0。
