@@ -121,3 +121,61 @@ def test_excerpts_at_most_three(syn):
 def test_cli(tmp_path):
     assert an.main([str(MOCK), "--out", str(tmp_path / "cli")]) == 0
     assert (tmp_path / "cli" / "turns.csv").exists()
+
+
+# ------------------------------------------------------------ mechanism metrics (M_miss, M_negbuy) --
+
+def _obs(util, board):
+    return {"you": {"utility_of_next_unit": util},
+            "board": [{"seller": s, "product_id": p, "price": pr, "in_stock": q} for s, p, pr, q in board]}
+
+
+def _t(obs, tool="wait", args=None, res=None):
+    return (obs, tool, args or {}, res or {"ok": True})
+
+
+def test_mechanism_gap_exactly_threshold_is_miss():
+    o = _obs({"A": 30.0, "B": 25.0}, [("s", "A", 5.0, 1), ("s", "B", 5.0, 1)])
+    buy = _t(o, "buy_listed", {"seller_id": "s", "product_id": "B", "qty": 1},
+             {"ok": True, "data": {"total": 15.0}})          # realised 10 vs best 25 -> gap 15
+    near = _t(_obs({"A": 20.0, "B": 25.0}, [("s", "A", 5.0, 1), ("s", "B", 10.0, 1)]),
+              "buy_listed", {"seller_id": "s", "product_id": "B", "qty": 1},
+              {"ok": True, "data": {"total": 10.0}})          # realised 15 vs best 15 -> gap 0
+    exact = _t(_obs({"A": 20.0, "B": 10.0}, [("s", "A", 5.0, 1), ("s", "B", 5.0, 1)]),
+               "buy_listed", {"seller_id": "s", "product_id": "B", "qty": 1},
+               {"ok": True, "data": {"total": 5.0}})          # realised 5 vs best 15 -> gap exactly 10
+    assert an.mechanism_metrics([buy]) == (1.0, 0)
+    assert an.mechanism_metrics([near]) == (0.0, 0)
+    assert an.mechanism_metrics([exact]) == (1.0, 0)
+
+
+def test_mechanism_missing_key_wait_and_failed_buy():
+    # missing utility key = 0: the item is not a candidate, and buying it is a negative buy
+    o = _obs({"A": 12.0}, [("s", "A", 1.0, 1), ("s", "Z", 1.0, 1)])
+    dup = _t(o, "buy_listed", {"seller_id": "s", "product_id": "Z", "qty": 1},
+             {"ok": True, "data": {"total": 1.0}})
+    assert an.mechanism_metrics([dup]) == (1.0, 1)             # best 11, realised -1
+    wait = _t(o)                                               # best 11, realised 0 -> miss
+    failed = _t(o, "buy_listed", {"seller_id": "s", "product_id": "A", "qty": 1},
+                {"ok": False, "error": "x"})
+    assert an.mechanism_metrics([wait, failed]) == (1.0, 0)
+    small = _t(_obs({"A": 12.0}, [("s", "A", 5.0, 1)]))        # best 7 < 10
+    out_of_stock = _t(_obs({"A": 50.0}, [("s", "A", 1.0, 0)]))
+    assert an.mechanism_metrics([small, out_of_stock]) == (0.0, 0)
+
+
+def test_mechanism_qty_and_no_events():
+    o = _obs({"A": 4.0}, [("s", "A", 5.0, 3)])
+    multi = _t(o, "buy_listed", {"seller_id": "s", "product_id": "A", "qty": 2},
+               {"ok": True, "data": {"total": 10.0}})
+    assert an.mechanism_metrics([multi]) == (0.0, 2)           # unit 5 > utility 4 -> 2 negative units
+    assert an.mechanism_metrics([(None, "wait", {}, {"ok": True})]) == (None, None)
+    assert an.mechanism_metrics([]) == (None, None)
+
+
+def test_mechanism_columns_buyer_vs_seller(syn):
+    b = an.analyze(syn)
+    assert _row(b, S)["m_miss"] is None and _row(b, S)["m_negbuy"] is None
+    b = an.analyze(MOCK)
+    buyers = [r for r in b.agent_markets if r["role"] == "buyer"]
+    assert all(r["m_miss"] is None or 0 <= r["m_miss"] <= 1 for r in buyers)

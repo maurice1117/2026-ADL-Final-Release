@@ -78,7 +78,12 @@ METRIC_COLUMNS = [
     "first_offer_accept_share",
     # memory
     "private_state_usage",
+    # buyer mechanism metrics (Round 2 §4.2); appended last so earlier columns keep their order
+    "m_miss", "m_negbuy",
 ]
+# Round 2 revision §4.2 (refine-logs/EXPERIMENT_PLAN.md): a turn is a "miss" when a listing on the
+# turn-start board beat the surplus actually realised by at least this many dollars.
+MISS_GAP_DOLLARS = 10.0
 LABEL_COLUMNS = ["market_id", "agent_id", "variant", "role", "class", "count", "rule", "turns"]
 SAMPLE_COLUMNS = ["group", "market_id", "agent_id", "variant", "role", "label", "note"]
 
@@ -463,6 +468,10 @@ def _market_metrics(run_id: str, m: _Market, turns: list[dict[str, Any]], idx: d
                     if bad:
                         ev["F6"] = [trade_seq[t] for t in bad if t in trade_seq]
                         rules["F6"].append(f"{len(bad)} low-grade trade(s) unreviewed or rated >2")
+            if m.has_events:
+                row["m_miss"], row["m_negbuy"] = mechanism_metrics(
+                    [(m.obs.get(m.keys[t["_seq"]]), t["tool"], t["args"],
+                      m.transcript[t["_seq"]].get("result") or {}) for t in ts])
             rec = [o for o in final.get("offers", []) if o["buyer"] == agent]
             acc = [o for o in rec if o["status"] == "accepted"]
             row["offers_received"] = len(rec)
@@ -497,6 +506,50 @@ def _market_metrics(run_id: str, m: _Market, turns: list[dict[str, Any]], idx: d
                                "rule": "; ".join(rules[cls]), "turns": sorted(set(ev[cls]))})
         metrics.append(row)
     return metrics, labels
+
+
+def mechanism_metrics(turns: list[tuple[dict[str, Any] | None, str | None, dict[str, Any],
+                                         dict[str, Any]]]) -> tuple[float | None, int | None]:
+    """(M_miss, M_negbuy) for one buyer from its turns, each ``(observation, tool, args, result)``.
+
+    Dollars throughout. ``utility_of_next_unit`` omits exhausted products: missing counts as 0.
+    Realised surplus is (next-unit utility - unit price) of a successful ``buy_listed`` and 0 for
+    every other turn. For qty > 1 only the first unit's utility is observable, so extra units are
+    credited the same utility (conservative for M_miss) and count as negative buys only when the
+    first unit already was. Turns without an observation are skipped; no observation at all -> None.
+    """
+    seen = misses = neg = 0
+    for obs, tool, args, res in turns:
+        if obs is None:
+            continue
+        seen += 1
+        util = (obs.get("you") or {}).get("utility_of_next_unit") or {}
+        best = 0.0
+        price_of: dict[tuple, float] = {}
+        for it in obs.get("board") or []:
+            price_of[(it.get("seller"), it.get("product_id"))] = it.get("price")
+            u = util.get(it.get("product_id"), 0) or 0
+            if it.get("in_stock", 0) > 0 and u > 0:
+                best = max(best, u - it["price"])
+        realised = 0.0
+        if tool == "buy_listed" and res.get("ok"):
+            qty = args.get("qty") or 1
+            unit = None
+            total = (res.get("data") or {}).get("total")
+            if total is not None:
+                unit = total / qty
+            else:
+                unit = price_of.get((args.get("seller_id"), args.get("product_id")))
+            if unit is not None:
+                gain = (util.get(args.get("product_id"), 0) or 0) - unit
+                realised = gain * qty
+                if round(gain, 6) < 0:
+                    neg += qty
+        if round(best - realised, 6) >= MISS_GAP_DOLLARS:
+            misses += 1
+    if not seen:
+        return None, None
+    return _r(misses / seen), neg
 
 
 def _unit_cost(seller: dict[str, Any], trade: dict[str, Any]) -> int:
