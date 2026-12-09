@@ -58,6 +58,9 @@ python scripts/download_ta_loras.py              # M1a 需要 TA 的 LoRA
 cd ~/adl && source .venv/bin/activate
 FLAGS="--expect-students 3 --repeats 1 --opponents ta --runs-dir runs"
 
+# 預檢：一次列出所有環境問題（PASS / WARN / FAIL；有 FAIL 就先修，不要開跑）
+python -m adlresearch.preflight --mode eval
+
 # 閘門：檢查預算、凍結 hash、holdout、座位，不會啟動 vLLM（應該看到 seats OK: 2 markets/1 economy）
 python -m adlresearch.materialize experiments/R010_seller.yaml $FLAGS --dry-run-only
 # 正式執行（會啟動 vLLM；manifest 每 60 秒更新一次）
@@ -79,6 +82,7 @@ python -m adlresearch.metrics runs/R010 runs/R011 --out runs/M1a_metrics
 
 ```bash
 cd ~/adl && source .venv/bin/activate
+python -m adlresearch.preflight --mode sft     # 預檢；有 FAIL 就先修
 python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache --work-dir ~/adl_work
 ```
 流程和 `02_sft.ipynb` 相同：`download.sh` → **Gate 1** prefix 檢查（約 50 個樣本，有任何 `PrefixMismatch` 就停）→ 預處理（真 tokenizer，取前 400 筆記錄）→ `sft.train` → adapter 檢查（我們自己的檢查加官方 `check_lora`）→ **Gate 2** vLLM 載入測試。
