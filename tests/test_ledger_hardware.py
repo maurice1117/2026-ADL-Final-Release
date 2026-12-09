@@ -87,4 +87,5 @@ def test_malformed_caps(tmp_path):
 
 def test_repo_caps_file_is_user_approved_values():
     from adlresearch.budget import load_lab_caps
-    assert load_lab_caps("experiments/lab_caps.yaml") == {"M4-pilot": 2.5, "M4-main": 16.0}
+    # User-approved caps: M4-pilot/M4-main 2026-12-09, M2-diag 2026-12-10 (EXPERIMENT_PLAN Round 2 §5, §12).
+    assert load_lab_caps("experiments/lab_caps.yaml") == {"M2-diag": 1.0, "M4-pilot": 2.5, "M4-main": 16.0}
