@@ -134,6 +134,58 @@ git add personas/strategy_v1_buyer.md experiments/frozen_registry.json && git co
 - 登記後凍結：`personas/` 底下的 persona 沒登記，或登記後被改動，`check_launch` 都拒絕（`--dry-run-only` 就會看到 `FAILED`）。要改就用新名字（v2）重新登記，不能覆寫舊的。
 - `lab_caps.yaml` 的 `M4-pilot: 2.5`、`M4-main: 16.0` 由使用者維護；改上限前先回報。
 
+### 4.1a R044（M2-diag：離線單步診斷，R042 之前；≤ 1.0 h，含 vLLM 啟動與失敗重跑）
+
+用 R011 的 E1 紀錄，比較 5 個 persona（B0、P-AB、P-AB′、P-A、P-B）在同一批回合上的單步決策，依計畫 §11.4 選出 v1。不是市場實驗，不是確認性證據。規格見 `refine-logs/EXPERIMENT_PLAN.md` Round 2 修訂 §11；工具是 `adlresearch/diag.py`。
+
+**前置**
+- 候選 persona 由使用者撰寫並審閱後定稿（只寫機制、不寫 E1 的商品或價格；≤ 8,000 字元）。檔名建議 `personas/diag_p_ab.md`、`diag_p_ab_prime.md`、`diag_p_a.md`、`diag_p_b.md`。
+- `runs/R011/markets/*/events.jsonl` 與 `agents.jsonl` 在這台機器上（R011 在實驗室跑的，通常已經在；沒有就把 R011 的 `markets/` 帶過來）。
+- `experiments/lab_caps.yaml` 已有 `M2-diag: 1.0`（使用者已設定；程式不會改）。
+
+**1. persona 登記（每個候選一次；登記後不能改，要改就用新名字）**
+```bash
+cd ~/adl && source .venv/bin/activate
+for N in diag_p_ab diag_p_ab_prime diag_p_a diag_p_b; do
+  python -m adlresearch.registry register $N personas/$N.md --kind persona
+done
+git add personas/diag_p_*.md experiments/frozen_registry.json && git commit -m "Freeze R044 candidate personas"
+```
+- B0 用官方範例那一句：`agents/example_student/buyer/persona_1.md`（不在 `personas/` 底下，不用登記，但會記 hash）。
+- 未登記、或登記後被改過的 `personas/` 檔案，`diag` 一律拒絕（dry-run 也一樣）。
+
+**2. dry-run（不碰 GPU、不呼叫模型；先做）**
+```bash
+python -m adlresearch.diag --source-run runs/R011 --dry-run   --persona B0=agents/example_student/buyer/persona_1.md   --persona P-AB=personas/diag_p_ab.md --persona "P-AB'=personas/diag_p_ab_prime.md"   --persona P-A=personas/diag_p_a.md --persona P-B=personas/diag_p_b.md
+```
+- 應見：`sampled 100 turns`、`message count matches ... 100/100`、`launch gate OK: 5 persona(s)`、`planned generations = 1500`。
+- R011 只有 11 個「沒有正值候選」的回合（計畫要 20）：工具取全部 11 個，正例補到 89，總數仍是 100；這會寫進 `deviations`。
+- 寫出 `runs/R044/samples.jsonl`（固定 seed 0，每個 persona 用同一批回合）、`dryrun.json`、`example_prompt.json`（看第一個回合、第一個 persona 的完整 prompt）。**dry-run 不寫 manifest，不花時數。**
+
+**3. 啟動 vLLM（與市場相同設定：thinking 由 client 端關閉、`qwen3_coder` parser）**
+```bash
+tmux new -s r044
+vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85   --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder   --language-model-only --reasoning-parser qwen3 --max-num-seqs 64
+```
+- 不載 LoRA：R011 的 B0 是 identity LoRA，等於 base 權重。看到 `Application startup complete` 後，另開一個 tmux 視窗跑下一步；`curl localhost:8000/v1/models` 應列出 `Qwen/Qwen3.5-4B`。
+
+**4. 正式執行（約 15–30 分鐘；1,500 次單步生成）**
+```bash
+python -m adlresearch.diag --source-run runs/R011   --persona B0=agents/example_student/buyer/persona_1.md   --persona P-AB=personas/diag_p_ab.md --persona "P-AB'=personas/diag_p_ab_prime.md"   --persona P-A=personas/diag_p_a.md --persona P-B=personas/diag_p_b.md
+```
+- 開跑前會依 3090 帳本檢查 M2-diag：已用 + 宣告（預設 1.0 h）≤ 上限，否則拒絕。`--vllm-startup-min`（預設 10）把 vLLM 啟動時間算進 `gpu_h`；超過 1.0 h 時工具自己停下，不再發新請求。
+- manifest 每 60 秒更新；逐筆生成寫進 `runs/R044/generations.jsonl`。連續 10 次呼叫失敗（vLLM 掛了）會停下並把 manifest 標成 `failed`。
+- 中斷或失敗：`--resume`（只補沒做完的生成；時數照算，要看帳本還剩多少）。
+- 結果：`runs/R044/summary.md`（各 persona 的 V／D／R／W／N、與 B0 的 R 差與 95% CI、§11.4 gate 與選定的 v1、分離檢查、偏差）與 `summary.json`。
+
+**5. 帶回本機**
+```bash
+python -m adlresearch.sync pack runs/R044 --out ~/adl_return_r044.tar.gz        # manifest.json + summary.json（帳本用）
+tar czf ~/adl_return_r044_files.tar.gz -C runs R044                              # 另外帶 generations.jsonl、samples.jsonl、summary.md
+```
+- 本機：`python -m adlresearch.sync unpack adl_return_r044.tar.gz --runs-dir runs`；第二個 tar 解到 `runs/` 即可（內容相同的檔案會覆寫）。
+- **判讀不自動放行：** gate 全不過 → 依診斷修改候選文字（新名字、重新登記）重跑一次（同一個 1.0 h 上限內；要先確認帳本還剩多少，必要時回報使用者）；仍不過 → 停下回報，不進 R042。選定 v1 之後，R020 把它存成 `personas/strategy_v1_buyer.md` 並登記（§4.1），才可啟動 R042。
+
 ### 4.2 R042（pilot，≈ 2.5 h 內）
 ```bash
 cd ~/adl && source .venv/bin/activate
@@ -181,7 +233,7 @@ uv venv .venv-cpu --python 3.11 && uv pip install --python .venv-cpu/Scripts/pyt
 - 已建好環境後，只要 `.venv-cpu/Scripts/python.exe -m pytest`（約 80 秒）。
 
 ## 3090 里程碑時數上限
-- 上限寫在 `experiments/lab_caps.yaml` 的 `milestones:`（目前 `M4-pilot: 2.5`、`M4-main: 16.0`），**只有使用者可以修改**；程式不會自行設定或提高。
+- 上限寫在 `experiments/lab_caps.yaml` 的 `milestones:`（目前 `M2-diag: 1.0`、`M4-pilot: 2.5`、`M4-main: 16.0`），**只有使用者可以修改**；程式不會自行設定或提高。
 - 判定：manifest 的 `gpu_model` 含 "3090" 即為 3090 帳；其餘（Colab 或未標示）計入 25 GPU-h。
 - `materialize --real/--resume` 與 `sft_run` 開跑前會依偵測到的 GPU 選帳本：3090 → 該 config 的 `milestone` 已用時數 + 宣告 ≤ 上限，否則拒絕。
 - 若 milestone 沒有列在檔案裡，一樣拒絕並要求使用者補上（例如 sft smoke 是 `M1b`、full 是 `M3`）。
