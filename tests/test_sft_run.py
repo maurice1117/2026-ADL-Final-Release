@@ -65,3 +65,41 @@ def test_refusals(tmp_path):
     _run(tmp_path)
     with pytest.raises(ResearchError, match="already completed"):
         _run(tmp_path)
+
+
+def test_default_run_id_mapping_unchanged():
+    assert sft_run.run_id_for("seller", "smoke") == "R012"
+    assert sft_run.run_id_for("buyer", "smoke") == "R012"
+    assert sft_run.run_id_for("seller", "full") == "R030"
+    assert sft_run.run_id_for("buyer", "full") == "R031"
+
+
+def test_custom_run_id_is_written_to_manifest(tmp_path):
+    run_dir = _run(tmp_path, run_id="R040")
+    m = _manifest(run_dir)
+    assert run_dir.name == "R040_sft_seller_smoke" and m["run_id"] == "R040" and m["status"] == "completed"
+    assert BudgetLedger(tmp_path / "runs").spent() == pytest.approx(m["gpu_h"])
+
+
+def test_custom_run_id_conflicts_are_refused(tmp_path):
+    _run(tmp_path, run_id="R040")
+    with pytest.raises(ResearchError, match="already completed"):          # same id, completed
+        _run(tmp_path, run_id="R040")
+    with pytest.raises(ResearchError, match="already used"):               # id used by another directory
+        sft_run.run("buyer", "smoke", repo=tmp_path, cache_dir=tmp_path / "cache", work_dir=tmp_path / "work",
+                    runs_dir=tmp_path / "runs", declared_gpu_h=1.0, steps=(), heartbeat_s=3600, run_id="R040")
+    for bad in ("../x", "a b", "", "R04/0"):
+        if bad:
+            with pytest.raises(ResearchError, match="invalid --run-id"):
+                sft_run.run_id_for("seller", "smoke", bad)
+
+
+def test_cli_run_id_passes_through(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sft_run, "run", lambda *a, **k: seen.update(k) or tmp_path)
+    assert sft_run.main(["--role", "seller", "--mode", "smoke", "--cache-dir", str(tmp_path),
+                         "--work-dir", str(tmp_path), "--run-id", "R041"]) == 0
+    assert seen["run_id"] == "R041"
+    seen.clear()
+    sft_run.main(["--role", "seller", "--mode", "smoke", "--cache-dir", str(tmp_path), "--work-dir", str(tmp_path)])
+    assert seen["run_id"] is None

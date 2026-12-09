@@ -9,7 +9,7 @@
 | 3 | `01_eval_market.ipynb`，`MODE="gpu"`，R010 | GPU（A100 建議） | ≤ 1.0 | M1a seller |
 | 4 | `01_eval_market.ipynb`，`MODE="gpu"`，R011 | GPU | ≤ 0.6 | M1a buyer |
 
-M1b（R012，SFT smoke）要等 ticket 07 和 08 完成，不在這份手冊裡。
+M1b（R012，SFT smoke）用 `02_sft.ipynb`，見下方第 5 節；它只是呼叫 `python -m adlresearch.sft_run`，實驗室 3090 跑的是同一個指令（見 `LAB_3090_RUNBOOK.md` 第 2 節）。
 
 ## 0. 前置
 
@@ -74,6 +74,20 @@ M1b（R012，SFT smoke）要等 ticket 07 和 08 完成，不在這份手冊裡�
    ```powershell
    python -m adlresearch.metrics runs/R010 runs/R011 --out runs/M1a_metrics
    ```
+
+## 5. M1b：R012 SFT smoke（`02_sft.ipynb`，GPU）
+
+> 花 GPU-h：smoke 預設宣告 1.0 GPU-h，超過帳本剩餘額度會直接拒絕。
+
+1. Runtime 選 **GPU**（A100 建議），開啟 `notebooks/02_sft.ipynb`，填好 `REPO_URL` 和 `COMMIT`。
+2. 參數：`ROLE = "seller"`、`MODE = "smoke"`、`RUN_ID = None`（預設 R012）。`MODE = "full"` 要使用者同意，並設 `APPROVED_FULL = True` 與 `DECLARED_GPU_H`；M3 的抽樣版本請設新的 `RUN_ID`。
+3. Run all。訓練 cell 實際執行的就是這一行（和實驗室的指令相同，只差路徑）：
+   ```bash
+   python -m adlresearch.sft_run --role seller --mode smoke --repo /content/repo --cache-dir /content/cache        --work-dir /content/drive/MyDrive/adl2026 --runs-dir /content/drive/MyDrive/adl2026/runs
+   ```
+   GPU-h 只由 `sft_run` 寫進 `runs/R012_sft_seller_smoke/manifest.json`，notebook 不另外記帳。
+4. **斷線怎麼辦**：重新連線後再 Run all（或只重跑訓練 cell）。做完的步驟會跳過，訓練從 Drive 上的 checkpoint 接續，GPU-h 會加總。
+5. 帶回來的東西：見 `LAB_3090_RUNBOOK.md` 第 3 節的 `adlresearch.sync pack`（Drive 上的 `runs/R012_sft_seller_smoke/` 與 `sft/R012_seller_smoke/`）。
 
 ## 常見問題
 

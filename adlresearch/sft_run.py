@@ -11,12 +11,15 @@ Steps (each calls `training/`, which stays independent of this package):
   5. adapter checks                  sft.adapter_check + the official check_lora
   6. vLLM load test                  sft.vllm_check (adapter applied, tool calls parse)
 Re-running the same command after a crash continues: finished steps are skipped or resume.
+``--run-id`` replaces the default run id (R012 smoke / R030 seller / R031 buyer); an id that another
+run directory already uses, or a run that is already completed, is refused.
 """
 from __future__ import annotations
 
 import argparse
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -33,6 +36,7 @@ SMOKE_PREPROCESS_RECORDS = 400
 PROBE_RECORDS = 40
 PROBE_N = 50
 HEARTBEAT_S = 60.0
+RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 STEPS = ("download", "prefix_check", "preprocess", "train", "adapter_check", "vllm_check")
 
 
@@ -40,7 +44,13 @@ class StepFailed(ResearchError):
     pass
 
 
-def run_id_for(role: str, mode: str) -> str:
+def run_id_for(role: str, mode: str, run_id: str | None = None) -> str:
+    """Default mapping: smoke -> R012, full seller/buyer -> R030 / R031. ``run_id`` overrides it
+    (e.g. a new id for the M3 sampled variant)."""
+    if run_id:
+        if not RUN_ID_RE.match(run_id):
+            raise ResearchError(f"invalid --run-id {run_id!r}: use letters, digits, '_' or '-' (it names a directory)")
+        return run_id
     return "R012" if mode == "smoke" else {"seller": "R030", "buyer": "R031"}[role]
 
 
@@ -114,11 +124,16 @@ def official_check_lora(repo: Path, adapter: Path, role: str) -> list[str]:
 def run(role: str, mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: Path,
         declared_gpu_h: float, approved_full: bool = False, skip_download: bool = False,
         gpu_count: int = 1, heartbeat_s: float = HEARTBEAT_S, steps: tuple[str, ...] = STEPS,
-        python: str = sys.executable) -> Path:
+        python: str = sys.executable, run_id: str | None = None) -> Path:
     if mode == "full" and not approved_full:
         raise ResearchError("full SFT spends GPU-h: pass --approved-full only with the user's approval")
-    run_id = run_id_for(role, mode)
+    custom_id = bool(run_id)
+    run_id = run_id_for(role, mode, run_id)
     run_dir = runs_dir / f"{run_id}_sft_{role}_{mode}"
+    if custom_id:   # an explicit id must be new (the default R012 is shared by the seller and buyer smoke runs)
+        for path, m in BudgetLedger(runs_dir).manifest_paths():
+            if m.get("run_id") == run_id and path.parent.resolve() != run_dir.resolve():
+                raise ResearchError(f"run id {run_id} is already used by {path}; pick a new --run-id")
     prev = run_dir / "manifest.json"
     if prev.exists() and json.loads(prev.read_text(encoding="utf-8")).get("status") == "completed":
         raise ResearchError(f"{run_dir} is already completed; use a new run id instead of overwriting")
@@ -215,6 +230,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--approved-full", action="store_true", help="full SFT: only with the user's approval")
     ap.add_argument("--skip-download", action="store_true")
     ap.add_argument("--gpu-count", type=int, default=1)
+    ap.add_argument("--run-id", default=None,
+                    help="run id (default: R012 for smoke, R030 seller / R031 buyer for full); "
+                         "use a new id for e.g. the M3 sampled variant")
     a = ap.parse_args(argv)
     declared = a.declared_gpu_h
     if declared is None:
@@ -225,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         run(a.role, a.mode, repo=Path(a.repo).resolve(), cache_dir=Path(a.cache_dir).expanduser().resolve(),
             work_dir=Path(a.work_dir).expanduser().resolve(), runs_dir=Path(a.runs_dir).resolve(),
             declared_gpu_h=declared, approved_full=a.approved_full, skip_download=a.skip_download,
-            gpu_count=a.gpu_count)
+            gpu_count=a.gpu_count, run_id=a.run_id)
     except ResearchError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1

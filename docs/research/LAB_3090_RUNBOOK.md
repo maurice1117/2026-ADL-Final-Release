@@ -85,8 +85,9 @@ cd ~/adl && source .venv/bin/activate
 python -m adlresearch.preflight --mode sft     # 預檢；有 FAIL 就先修
 python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache --work-dir ~/adl_work
 ```
-流程和 `02_sft.ipynb` 相同：`download.sh` → **Gate 1** prefix 檢查（約 50 個樣本，有任何 `PrefixMismatch` 就停）→ 預處理（真 tokenizer，取前 400 筆記錄）→ `sft.train` → adapter 檢查（我們自己的檢查加官方 `check_lora`）→ **Gate 2** vLLM 載入測試。
+`02_sft.ipynb` 呼叫的就是這同一個指令（Colab 與 3090 只差路徑；GPU-h 只由 `sft_run` 寫入 manifest）。流程：`download.sh` → **Gate 1** prefix 檢查（約 50 個樣本，有任何 `PrefixMismatch` 就停）→ 預處理（真 tokenizer，取前 400 筆記錄）→ `sft.train` → adapter 檢查（我們自己的檢查加官方 `check_lora`）→ **Gate 2** vLLM 載入測試。
 - 宣告預算預設 1.0 GPU-h，超過剩餘額度會直接拒絕。
+- `--run-id R040`：覆寫預設的 Run ID（預設 smoke → R012、full seller → R030、full buyer → R031），M3 的抽樣版本用新 ID。已有其他目錄用同一個 ID、或該 run 已 completed 都會拒絕。
 - **中斷：** 執行同一行指令即可。已完成的步驟會跳過，訓練會從 checkpoint 接續，GPU-h 會累加。
 - 訓練一開始會印出 `[kernels]`（fast path 有沒有啟用）和 `[ce-check]`（chunked CE 和模型自己算的 loss 是否一致），請記下來。
 
@@ -97,7 +98,7 @@ python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache
 ```bash
 # 實驗室機器（WSL）
 cd ~/adl && source .venv/bin/activate
-python -m adlresearch.sync pack runs/R010 runs/R011 runs/M1a_metrics runs/R012_sft_seller_smoke     ~/adl_work/sft/R012_seller_smoke --out ~/adl_return.tar.gz        # 要 transcript 再加 --include-transcripts
+python -m adlresearch.sync pack runs/R010 runs/R011 runs/M1a_metrics runs/R012_sft_seller_smoke \n    ~/adl_work/sft/R012_seller_smoke --out ~/adl_return.tar.gz        # 要 transcript 再加 --include-transcripts
 # 用隨身碟、雲端硬碟或 scp 帶回本機，然後在本機 repo：
 python -m adlresearch.sync unpack adl_return.tar.gz --runs-dir runs
 ```
