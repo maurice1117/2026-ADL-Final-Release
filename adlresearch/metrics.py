@@ -1,9 +1,17 @@
-"""Round 1 metrics and result export (ticket 05).
+"""Round 1 metrics and result export (ticket 05; decision rule revised in Phase A ticket 02).
 
 Turns the analyzer's agent-market table into decision numbers:
 anchor score (official formula, uncapped), relative-to-TA raw difference, best-of-replicas
 (flagged as upward-biased), paired differences with a market-level block bootstrap, the
 pre-registered decision rule, an SD / required-economies estimate, and a fixed-schema export.
+
+DECISION RULE REVISION (2026-12-09, user-confirmed, before any B1-B3 result; EXPERIMENT_PLAN 3.6):
+the PRIMARY verdict is decided by the raw dollar difference within the same block (seller profit /
+buyer surplus, dollars per market), NOT by the anchor score. Effect iff |delta_usd| >= $20 per
+market (both roles) and the 95% block-bootstrap CI (closed interval) excludes 0. The anchor-score
+delta / CI (``delta``, ``ci_low``, ``ci_high``) is still computed as a REFERENCE (it is the official
+scale) but never enters ``verdict``. Reason: the M1a TA anchors are only $2-15 apart for buyers, so
+a 0.10 anchor-score threshold floats between $0.3 and $2.
 
 CLI: python -m adlresearch.metrics RUN_DIR [RUN_DIR ...] --out DIR [--seed N] [--boot N]
 
@@ -22,12 +30,16 @@ Definitions
   mean(B rows); point estimate = mean of block deltas; the 95% CI is a percentile bootstrap over
   blocks (resampled with replacement, fixed seed). Anchors are held fixed in the bootstrap.
   Interaction = (B3-B2)-(B1-B0), only on blocks that hold all four variants.
-* Decision rule (EXPERIMENT_PLAN 3.6): effect iff |delta| >= 0.10 and the CI (closed interval)
-  excludes 0; otherwise "indistinguishable". Direction is reported (negative effects count,
-  because 8.3 plans for B2 < B0).
-* Required economies to detect 0.10: n = ceil((z_{.975}+z_{.8})^2 * sigma_econ^2 / 0.10^2),
-  sigma_econ = SD of economy-level deltas when >= 2 economies exist, otherwise
+* Decision rule (EXPERIMENT_PLAN 3.6, revised 2026-12-09): effect iff |delta_usd| >= $20 and the
+  closed 95% CI of the dollar block deltas excludes 0; otherwise "indistinguishable". Direction is
+  reported (negative effects count, because 8.3 plans for B2 < B0). The dollar delta uses
+  ``raw_score`` so it still works when the anchors coincide (anchor_score None).
+* Required economies to detect $20: n = ceil((z_{.975}+z_{.8})^2 * sigma_econ^2 / 20^2),
+  sigma_econ = SD of economy-level dollar deltas when >= 2 economies exist, otherwise
   sigma_block / sqrt(blocks per economy) (optimistic: ignores shared-anchor noise).
+* Schema 2 only ADDS columns to schema 1 (``*_usd``); ``delta`` / ``ci_*`` / ``sd_*`` keep their
+  anchor-score meaning. ``verdict``, ``direction``, ``reason``, ``required_economies``, ``gate``
+  are now driven by the dollar columns.
 """
 from __future__ import annotations
 
@@ -45,10 +57,11 @@ from typing import Any, Iterable, Optional
 
 from .errors import ResearchError
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 LOW_PERCENTILE, LOW_SCORE = 10.0, 0.15
 HIGH_PERCENTILE, HIGH_SCORE = 80.0, 0.85
-EFFECT_THRESHOLD = 0.10
+EFFECT_THRESHOLD = 0.10                         # anchor-score reference only (schema 1 rule)
+DOLLAR_THRESHOLD = 20.0                         # primary rule: dollars per market (2026-12-09)
 Z_ALPHA, Z_BETA = 1.959964, 0.841621           # two-sided 5%, power 80%
 ECONOMY_GATE = 3                                # > 3 economies needed -> report to the user
 DEFAULT_SEED, DEFAULT_BOOT = 20260101, 2000
@@ -71,7 +84,9 @@ VARIANT_COLUMNS = ["role", "variant", "replicas", "agent_markets", "economies",
                    "rel_ta_diff_mean", "raw_mean", "raw_sd_agent_market", "anchor_sd_agent_market"]
 PAIRED_COLUMNS = ["role", "comparison", "formula", "blocks", "economies", "delta", "ci_low",
                   "ci_high", "boot", "seed", "verdict", "direction", "reason", "sd_block",
-                  "sd_economy", "sd_basis", "required_economies", "gate"]
+                  "sd_economy", "sd_basis", "required_economies", "gate",
+                  "blocks_usd", "delta_usd", "ci_low_usd", "ci_high_usd", "sd_block_usd",
+                  "sd_economy_usd", "threshold_usd"]
 
 SCHEMA_MD = """# Round 1 result export schema (version %s)
 
@@ -87,8 +102,12 @@ Files written by `python -m adlresearch.metrics RUN_DIR... --out DIR`:
 | `result_summary.md` | - | three sections: facts / possible explanations / open questions, plus tracker rows |
 
 Missing values: CSV `missing`, JSON `null`. Floats rounded to 6 digits. `economy` is `run_id:repeat`.
+Schema 2 (2026-12-09) only adds columns. `verdict` / `direction` / `reason` / `required_economies` / `gate`
+are decided by the **dollar** block deltas (`*_usd`: seller profit / buyer surplus, dollars per market;
+effect iff |delta_usd| >= `threshold_usd` and the 95%% CI excludes 0). `delta`, `ci_low`, `ci_high`,
+`sd_block`, `sd_economy` stay the anchor-score reference (official scale; may be `missing` when anchors coincide).
 `verdict` is `effect` or `indistinguishable`; `direction` is `positive`/`negative`/`none`;
-`gate` is `ok`, `report_to_user` (more than %d economies needed) or `unknown`.
+`gate` is `ok`, `report_to_user` (more than %d economies needed to detect $20) or `unknown`.
 `best_of_replicas_biased` is always `true`: the best-of-replicas score is a reference, never the primary metric.
 """ % (SCHEMA_VERSION, ", ".join(ROW_COLUMNS), ", ".join(ANCHOR_COLUMNS),
        ", ".join(VARIANT_COLUMNS), ", ".join(PAIRED_COLUMNS), ECONOMY_GATE)
@@ -183,8 +202,9 @@ def bootstrap_ci(values: list[float], *, boot: int, seed: Any,
 
 
 def decide(delta: Optional[float], ci_low: Optional[float], ci_high: Optional[float],
-           threshold: float = EFFECT_THRESHOLD) -> dict[str, str]:
-    """Pre-registered rule: effect iff |delta| >= threshold and the closed CI excludes 0."""
+           threshold: float = DOLLAR_THRESHOLD) -> dict[str, str]:
+    """Pre-registered rule: effect iff |delta| >= threshold and the closed CI excludes 0.
+    Called with dollar block deltas (threshold $20) for the primary verdict."""
     if delta is None or ci_low is None or ci_high is None:
         return {"verdict": "indistinguishable", "direction": "none",
                 "reason": "not estimable (too few blocks or variant missing)"}
@@ -192,66 +212,84 @@ def decide(delta: Optional[float], ci_low: Optional[float], ci_high: Optional[fl
     excl = ci_low > 0 or ci_high < 0
     if big and excl:
         return {"verdict": "effect", "direction": "positive" if delta > 0 else "negative",
-                "reason": "|delta| >= %.2f and CI excludes 0" % threshold}
+                "reason": "|delta| >= %g and CI excludes 0" % threshold}
     why = []
     if not big:
-        why.append("|delta| < %.2f" % threshold)
+        why.append("|delta| < %g" % threshold)
     if not excl:
         why.append("CI contains 0")
     return {"verdict": "indistinguishable", "direction": "none", "reason": " and ".join(why)}
 
 
-def required_economies(sd_econ: float) -> int:
-    return max(1, math.ceil((Z_ALPHA + Z_BETA) ** 2 * sd_econ ** 2 / EFFECT_THRESHOLD ** 2))
+def required_economies(sd_econ: float, detect: float = DOLLAR_THRESHOLD) -> int:
+    return max(1, math.ceil((Z_ALPHA + Z_BETA) ** 2 * sd_econ ** 2 / detect ** 2))
 
 
-def _block_values(rows: list[dict[str, Any]], role: str) -> dict[tuple, dict[str, float]]:
+def _block_values(rows: list[dict[str, Any]], role: str,
+                  key: str = "anchor_score") -> dict[tuple, dict[str, float]]:
     acc: dict[tuple, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     for r in rows:
-        if r["role"] == role and r["owner"] != "ta" and r["anchor_score"] is not None:
-            acc[_block(r)][r["variant"]].append(r["anchor_score"])
+        if r["role"] == role and r["owner"] != "ta" and r.get(key) is not None:
+            acc[_block(r)][r["variant"]].append(r[key])
     return {b: {v: st.mean(xs) for v, xs in per.items()} for b, per in acc.items()}
+
+
+def _estimate(blocks: dict[tuple, dict[str, float]], name: str, plus: tuple, minus: tuple,
+              *, boot: int, seed_key: str) -> dict[str, Any]:
+    """Delta, bootstrap CI and SDs of one comparison over blocks holding all needed variants."""
+    need = set(plus) | set(minus)
+    usable = sorted(b for b, per in blocks.items() if need <= set(per))
+    if name == "interaction":
+        f = lambda p: p["B3"] - p["B2"] - (p["B1"] - p["B0"])
+    else:
+        f = lambda p, a=plus[0], b=minus[0]: p[a] - p[b]
+    deltas = [f(blocks[b]) for b in usable]
+    est: dict[str, Any] = {"blocks": len(usable), "economies": len({b[0] for b in usable}),
+                           "delta": None, "ci_low": None, "ci_high": None, "sd_block": None,
+                           "sd_economy": None, "sd_basis": None}
+    if deltas:
+        est["delta"] = st.mean(deltas)
+    if len(deltas) >= 2:
+        est["ci_low"], est["ci_high"] = bootstrap_ci(deltas, boot=boot, seed=seed_key)
+        est["sd_block"] = st.stdev(deltas)
+        by_eco: dict[str, list[float]] = defaultdict(list)
+        for b, d in zip(usable, deltas):
+            by_eco[b[0]].append(d)
+        if len(by_eco) >= 2:
+            est["sd_economy"] = st.stdev([st.mean(v) for v in by_eco.values()])
+            est["sd_basis"] = "economy_sd"
+        else:
+            est["sd_economy"] = est["sd_block"] / math.sqrt(len(deltas))
+            est["sd_basis"] = "block_sd/sqrt(blocks_per_economy)"
+    return est
 
 
 def paired_comparisons(rows: list[dict[str, Any]], *, seed: int = DEFAULT_SEED,
                        boot: int = DEFAULT_BOOT) -> list[dict[str, Any]]:
     out = []
     for role in sorted({r["role"] for r in rows if r["owner"] != "ta"}):
-        blocks = _block_values(rows, role)
+        anchor_blocks = _block_values(rows, role, "anchor_score")
+        usd_blocks = _block_values(rows, role, "raw_score")
         for name, (plus, minus) in COMPARISONS.items():
-            need = set(plus) | set(minus)
-            usable = sorted(b for b, per in blocks.items() if need <= set(per))
-            if name == "interaction":
-                f = lambda p: p["B3"] - p["B2"] - (p["B1"] - p["B0"])
-                formula = "(B3-B2)-(B1-B0)"
-            else:
-                f = lambda p, a=plus[0], b=minus[0]: p[a] - p[b]
-                formula = f"{plus[0]}-{minus[0]}"
-            deltas = [f(blocks[b]) for b in usable]
-            row: dict[str, Any] = {"role": role, "comparison": name, "formula": formula,
-                                   "blocks": len(usable),
-                                   "economies": len({b[0] for b in usable}), "boot": boot,
-                                   "seed": seed, "delta": None, "ci_low": None, "ci_high": None,
-                                   "sd_block": None, "sd_economy": None, "sd_basis": None,
-                                   "required_economies": None, "gate": "unknown"}
-            if deltas:
-                row["delta"] = st.mean(deltas)
-            if len(deltas) >= 2:
-                row["ci_low"], row["ci_high"] = bootstrap_ci(
-                    deltas, boot=boot, seed=f"{seed}:{role}:{name}")
-                row["sd_block"] = st.stdev(deltas)
-                by_eco: dict[str, list[float]] = defaultdict(list)
-                for b, d in zip(usable, deltas):
-                    by_eco[b[0]].append(d)
-                if len(by_eco) >= 2:
-                    row["sd_economy"] = st.stdev([st.mean(v) for v in by_eco.values()])
-                    row["sd_basis"] = "economy_sd"
-                else:
-                    row["sd_economy"] = row["sd_block"] / math.sqrt(len(deltas))
-                    row["sd_basis"] = "block_sd/sqrt(blocks_per_economy)"
-                row["required_economies"] = required_economies(row["sd_economy"])
+            formula = "(B3-B2)-(B1-B0)" if name == "interaction" else f"{plus[0]}-{minus[0]}"
+            ref = _estimate(anchor_blocks, name, plus, minus, boot=boot,
+                            seed_key=f"{seed}:{role}:{name}")
+            usd = _estimate(usd_blocks, name, plus, minus, boot=boot,
+                            seed_key=f"{seed}:{role}:{name}:usd")
+            row: dict[str, Any] = {
+                "role": role, "comparison": name, "formula": formula, "blocks": ref["blocks"],
+                "economies": ref["economies"], "boot": boot, "seed": seed,
+                "delta": ref["delta"], "ci_low": ref["ci_low"], "ci_high": ref["ci_high"],
+                "sd_block": ref["sd_block"], "sd_economy": ref["sd_economy"],
+                "sd_basis": usd["sd_basis"], "required_economies": None, "gate": "unknown",
+                "blocks_usd": usd["blocks"], "delta_usd": usd["delta"],
+                "ci_low_usd": usd["ci_low"], "ci_high_usd": usd["ci_high"],
+                "sd_block_usd": usd["sd_block"], "sd_economy_usd": usd["sd_economy"],
+                "threshold_usd": DOLLAR_THRESHOLD}
+            if usd["sd_economy"] is not None:
+                row["required_economies"] = required_economies(usd["sd_economy"])
                 row["gate"] = "ok" if row["required_economies"] <= ECONOMY_GATE else "report_to_user"
-            row.update(decide(row["delta"], row["ci_low"], row["ci_high"]))
+            row.update(decide(usd["delta"], usd["ci_low"], usd["ci_high"]))
             out.append(row)
     return out
 
@@ -362,7 +400,9 @@ def compute_metrics(rows: list[dict[str, Any]], *, seed: int = DEFAULT_SEED,
     return MetricsBundle(
         rows=scored, anchors=[anchors[k] for k in sorted(anchors)],
         variants=variant_summary(scored), paired=paired_comparisons(scored, seed=seed, boot=boot),
-        settings={"seed": seed, "boot": boot, "effect_threshold": EFFECT_THRESHOLD,
+        settings={"seed": seed, "boot": boot, "effect_threshold_usd": DOLLAR_THRESHOLD,
+                  "anchor_reference_threshold": EFFECT_THRESHOLD,
+                  "decision_metric": "raw dollar block delta (revised 2026-12-09)",
                   "anchors": f"P{LOW_PERCENTILE:g}->{LOW_SCORE}, P{HIGH_PERCENTILE:g}->{HIGH_SCORE}, uncapped",
                   "economy_gate": ECONOMY_GATE})
 
@@ -391,7 +431,9 @@ def _f(x: Any, d: int = 3) -> str:
 def summary_markdown(b: MetricsBundle) -> str:
     L = ["# Round 1 結果摘要", "",
          f"設定：seed={b.settings.get('seed')}、bootstrap={b.settings.get('boot')}、"
-         f"判定規則 |Δ| ≥ {EFFECT_THRESHOLD} 且 95% CI 不含 0。錨點：{b.settings.get('anchors')}。", "",
+         f"**主判定＝同 block 內的 raw 美元差**（seller profit／buyer surplus，每市場美元；2026-12-09 修訂）："
+         f"|Δ| ≥ ${DOLLAR_THRESHOLD:g} 且 95% CI 不含 0。錨點分數差（官方尺度，門檻 {EFFECT_THRESHOLD}）"
+         f"只作參考，不參與判定。錨點：{b.settings.get('anchors')}。", "",
          "## 已驗證的事實", ""]
     L += ["### 錨點", "", "| role | economy | TA 數 | P10 raw | P80 raw |", "|---|---|---|---|---|"]
     for a in b.anchors:
@@ -405,13 +447,16 @@ def summary_markdown(b: MetricsBundle) -> str:
                  f"{_f(v['anchor_score_mean'])} | {_f(v['rel_ta_diff_mean'], 2)} | "
                  f"{_f(v['anchor_score_best_of_replicas'])} | {_f(v['raw_sd_agent_market'], 2)} |")
     L += ["", "### 成對比較", "",
-          "| role | 比較 | blocks | Δ | 95% CI | 判定 | 所需 economy 數 | gate |",
-          "|---|---|---|---|---|---|---|---|"]
+          "| role | 比較 | blocks | Δ（美元／市場） | 95% CI（美元） | 判定（美元） | "
+          f"錨點分數 Δ（參考） | 錨點 95% CI（參考） | 所需 economy 數（偵測 ${DOLLAR_THRESHOLD:g}） | gate |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
     for p in b.paired:
-        ci = "-" if p["ci_low"] is None else f"[{_f(p['ci_low'])}, {_f(p['ci_high'])}]"
+        ci = "-" if p["ci_low_usd"] is None else f"[{_f(p['ci_low_usd'], 2)}, {_f(p['ci_high_usd'], 2)}]"
+        aci = "-" if p["ci_low"] is None else f"[{_f(p['ci_low'])}, {_f(p['ci_high'])}]"
         verdict = "有效果(%s)" % p["direction"] if p["verdict"] == "effect" else "無法區分"
-        L.append(f"| {p['role']} | {p['formula']} | {p['blocks']} | {_f(p['delta'])} | {ci} | "
-                 f"{verdict} | {p['required_economies'] if p['required_economies'] else '-'} | {p['gate']} |")
+        L.append(f"| {p['role']} | {p['formula']} | {p['blocks_usd']} | {_f(p['delta_usd'], 2)} | {ci} | "
+                 f"{verdict} | {_f(p['delta'])} | {aci} | "
+                 f"{p['required_economies'] if p['required_economies'] else '-'} | {p['gate']} |")
     L += ["", "## 可能的解釋（未驗證的假說）", ""]
     ex = []
     pm = {(p["role"], p["comparison"]): p for p in b.paired}
@@ -426,7 +471,7 @@ def summary_markdown(b: MetricsBundle) -> str:
         if inter and inter["verdict"] == "effect" and inter["direction"] == "negative":
             ex.append(f"- {role}：交互作用為負 → 可能 SFT 沖淡 persona（8.3）。")
     if not ex:
-        ex.append("- 目前沒有任何比較同時達到 |Δ| ≥ 0.10 且 CI 不含 0，故沒有可提出的因果性解釋；"
+        ex.append(f"- 目前沒有任何比較同時達到 |Δ| ≥ ${DOLLAR_THRESHOLD:g} 且 CI 不含 0，故沒有可提出的因果性解釋；"
                   "「無法區分」不等於「沒有效果」。")
     L += ex
     L += ["- 錨點只由 3 位 TA 決定，錨點分數的尺度本身有雜訊；相對 TA 差可作交叉檢查。",
@@ -439,6 +484,8 @@ def summary_markdown(b: MetricsBundle) -> str:
                       "依 AGENTS.md #6 須先回報使用者，不自動加跑。")
         if p["verdict"] == "indistinguishable" and p["blocks"] < 2:
             oq.append(f"- {p['role']} {p['formula']}：可用 block 少於 2，無法估 CI。")
+        if p["delta"] is None and p["delta_usd"] is not None:
+            oq.append(f"- {p['role']} {p['formula']}：錨點無法計算（錨點重合），只有美元判定；錨點分數差為參考欄位且缺值。")
     if len({a["economy"] for a in b.anchors}) < 2:
         oq.append("- 只有 1 個 economy：economy 間變異（sd_economy）以 block SD 近似，偏樂觀。")
     oq += ["- 差異的原因（格式、策略、定價）需要 analyzer 的失敗分類與 transcript 才能回答。",
@@ -446,10 +493,10 @@ def summary_markdown(b: MetricsBundle) -> str:
            "- 勝出組在「單一 variant + TA」市場是否仍成立（M5 確認）。", ""]
     L += oq
     L += ["## 可貼入 tracker 的列", "",
-          "| role | 比較 | Δ | 95% CI | 判定 |", "|---|---|---|---|---|"]
+          "| role | 比較 | Δ（美元） | 95% CI（美元） | 判定 |", "|---|---|---|---|---|"]
     for p in b.paired:
-        ci = "-" if p["ci_low"] is None else f"[{_f(p['ci_low'])}, {_f(p['ci_high'])}]"
-        L.append(f"| {p['role']} | {p['formula']} | {_f(p['delta'])} | {ci} | {p['verdict']} |")
+        ci = "-" if p["ci_low_usd"] is None else f"[{_f(p['ci_low_usd'], 2)}, {_f(p['ci_high_usd'], 2)}]"
+        L.append(f"| {p['role']} | {p['formula']} | {_f(p['delta_usd'], 2)} | {ci} | {p['verdict']} |")
     return "\n".join(L) + "\n"
 
 

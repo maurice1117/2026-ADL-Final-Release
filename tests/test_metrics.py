@@ -94,41 +94,74 @@ def test_mock_run_export_and_cli(tmp_path):
         assert (out / f).read_bytes() == (out2 / f).read_bytes()
 
 
-def _synthetic(n_econ=4, markets=2, effect=None):
-    """Seller table, variants B0-B3, 3 TAs per economy; per-block noise is deterministic."""
+def _synthetic(n_econ=4, markets=2, effect=None, anchors=(0, 50, 100)):
+    """Seller table, variants B0-B3, 3 TAs per economy; `effect` is a raw dollar shift per variant;
+    per-block noise (+-2 dollars) is deterministic."""
     effect = effect or {"B0": 0.0, "B1": 0.0, "B2": 0.0, "B3": 0.0}
     rows = []
     for e in range(n_econ):
         for m in range(markets):
             mk = f"e{e}_m{m}"
-            rows += tas([0, 50, 100], market=mk, repeat=e)   # anchors: 0 and 50 -> score 0.15/0.85
+            rows += tas(list(anchors), market=mk, repeat=e)   # anchors 0 and 50 -> 0.15 / 0.85
             for v, eff in effect.items():
-                noise = ((e * 7 + m * 3 + len(v) * ord(v[1]) * 3) % 5 - 2) * 0.01
-                raw = 0 + (0.15 + eff + noise - 0.15) * 50 / 0.7  # anchor score = 0.15 + eff + noise
-                rows.append(row(f"{v}_r1_seller_p1", f"{v}_r1", "seller", raw, v, mk, e, 1))
+                noise = ((e * 7 + m * 3 + len(v) * ord(v[1]) * 3) % 11 - 5) * 0.8
+                rows.append(row(f"{v}_r1_seller_p1", f"{v}_r1", "seller", 25 + eff + noise, v, mk, e, 1))
     return rows
 
 
 def test_bootstrap_reproducible_and_different_seed():
-    rows = _synthetic(effect={"B0": 0, "B1": 0.3, "B2": 0, "B3": 0.3})
+    rows = _synthetic(effect={"B0": 0, "B1": 30, "B2": 0, "B3": 30})
     a = mt.compute_metrics(rows, seed=1, boot=300).paired
     b = mt.compute_metrics(rows, seed=1, boot=300).paired
     c = mt.compute_metrics(rows, seed=2, boot=300).paired
     assert a == b
-    assert [p["ci_low"] for p in a] != [p["ci_low"] for p in c]
+    assert [p["ci_low_usd"] for p in a] != [p["ci_low_usd"] for p in c]
 
 
-def test_paired_effects_and_interaction():
-    rows = _synthetic(effect={"B0": 0.0, "B1": 0.3, "B2": 0.0, "B3": 0.1})
+def test_paired_effects_and_interaction_in_dollars():
+    rows = _synthetic(effect={"B0": 0.0, "B1": 30.0, "B2": 0.0, "B3": 5.0})
     p = {x["comparison"]: x for x in mt.compute_metrics(rows, boot=300).paired}
-    assert p["B1-B0"]["delta"] == pytest.approx(0.3, abs=0.05)
+    assert p["B1-B0"]["delta_usd"] == pytest.approx(30, abs=3)
     assert p["B1-B0"]["verdict"] == "effect" and p["B1-B0"]["direction"] == "positive"
+    # anchor-score delta is still reported as a reference: 30 dollars * 0.7 / 50 = 0.42
+    assert p["B1-B0"]["delta"] == pytest.approx(0.42, abs=0.05)
     assert p["B2-B0"]["verdict"] == "indistinguishable"
-    assert p["B3-B2"]["delta"] == pytest.approx(0.1, abs=0.05)
-    assert p["interaction"]["delta"] == pytest.approx(0.1 - 0.3, abs=0.05)
+    assert p["B3-B2"]["delta_usd"] == pytest.approx(5, abs=3)
+    assert p["B3-B2"]["verdict"] == "indistinguishable"            # |5| < $20
+    assert p["interaction"]["delta_usd"] == pytest.approx(5 - 30, abs=3)
     assert p["interaction"]["verdict"] == "effect" and p["interaction"]["direction"] == "negative"
-    assert p["B1-B0"]["blocks"] == 8 and p["B1-B0"]["economies"] == 4
+    assert p["B1-B0"]["blocks"] == 8 and p["B1-B0"]["blocks_usd"] == 8 and p["B1-B0"]["economies"] == 4
     assert p["B1-B0"]["sd_basis"] == "economy_sd" and p["B1-B0"]["required_economies"] >= 1
+    assert p["B1-B0"]["threshold_usd"] == 20.0
+
+
+def test_negative_effect_in_dollars():
+    rows = _synthetic(effect={"B0": 0.0, "B1": 0.0, "B2": -40.0, "B3": 0.0})
+    p = {x["comparison"]: x for x in mt.compute_metrics(rows, boot=300).paired}
+    assert p["B2-B0"]["verdict"] == "effect" and p["B2-B0"]["direction"] == "negative"
+    assert p["B2-B0"]["ci_high_usd"] < 0
+
+
+def test_verdict_follows_dollars_not_anchor_score():
+    # TA anchors 0 and 5 are only $5 apart: a +$10 shift is +1.4 anchor-score (>> 0.10) but only
+    # $10 (< $20), so the verdict is indistinguishable; the anchor delta is kept as reference.
+    rows = _synthetic(effect={"B0": 0.0, "B1": 10.0, "B2": 0.0, "B3": 0.0}, anchors=(0, 5, 100))
+    p = {x["comparison"]: x for x in mt.compute_metrics(rows, boot=200).paired}["B1-B0"]
+    assert p["delta"] > 0.10 and p["ci_low"] > 0
+    assert p["delta_usd"] == pytest.approx(10, abs=3) and p["verdict"] == "indistinguishable"
+    assert "< 20" in p["reason"]
+
+
+def test_anchor_none_still_gives_dollar_verdict():
+    rows = _synthetic(effect={"B0": 0.0, "B1": 30.0, "B2": 0.0, "B3": 0.0}, anchors=(40, 40, 40))
+    b = mt.compute_metrics(rows, boot=200)
+    assert all(r["anchor_score"] is None for r in b.rows)
+    p = {x["comparison"]: x for x in b.paired}["B1-B0"]
+    assert p["delta"] is None and p["ci_low"] is None and p["blocks"] == 0
+    assert p["blocks_usd"] == 8 and p["verdict"] == "effect" and p["direction"] == "positive"
+    assert p["required_economies"] >= 1
+    md = b.markdown()
+    assert "美元" in md and "2026-12-09" in md and "錨點無法計算" in md
 
 
 def test_missing_variant_not_estimable():
@@ -140,19 +173,32 @@ def test_missing_variant_not_estimable():
 
 def test_decision_rule_boundaries():
     d = mt.decide
-    assert d(0.10, 0.02, 0.2)["verdict"] == "effect"            # delta exactly 0.10
-    assert d(0.0999, 0.02, 0.2)["verdict"] == "indistinguishable"
-    assert d(0.15, 0.0, 0.3)["verdict"] == "indistinguishable"   # CI touches 0
-    assert d(0.15, -0.0001, 0.3)["verdict"] == "indistinguishable"
-    assert d(0.15, 0.0001, 0.3)["verdict"] == "effect"
-    assert d(-0.12, -0.2, -0.01) == {"verdict": "effect", "direction": "negative",
-                                     "reason": "|delta| >= 0.10 and CI excludes 0"}
-    assert d(0.5, None, None)["verdict"] == "indistinguishable"
+    assert d(20.0, 2.0, 40.0)["verdict"] == "effect"             # delta exactly $20
+    assert d(19.99, 2.0, 40.0)["verdict"] == "indistinguishable"
+    assert d(30.0, 0.0, 50.0)["verdict"] == "indistinguishable"   # CI just touches 0
+    assert d(30.0, -0.0001, 50.0)["verdict"] == "indistinguishable"
+    assert d(30.0, 0.0001, 50.0)["verdict"] == "effect"
+    assert d(-20.0, -30.0, -1.0) == {"verdict": "effect", "direction": "negative",
+                                     "reason": "|delta| >= 20 and CI excludes 0"}
+    assert d(-25.0, -30.0, 0.0)["verdict"] == "indistinguishable"  # negative, CI touches 0
+    assert d(50.0, None, None)["verdict"] == "indistinguishable"
+    assert mt.DOLLAR_THRESHOLD == 20.0 and mt.SCHEMA_VERSION == "2"
 
 
 def test_required_economies_formula():
-    assert mt.required_economies(0.1) == math.ceil((1.959964 + 0.841621) ** 2)  # 8
+    assert mt.required_economies(2.0) == math.ceil((1.959964 + 0.841621) ** 2 * 4 / 400)  # 1
+    assert mt.required_economies(20.0) == math.ceil((1.959964 + 0.841621) ** 2)           # 8
     assert mt.required_economies(0.0) == 1
+    rows = _synthetic(effect={"B0": 0, "B1": 0, "B2": 0, "B3": 0}, n_econ=3)
+    assert all(p["gate"] in ("ok", "report_to_user", "unknown") for p in mt.compute_metrics(rows, boot=20).paired)
+
+
+def test_schema_only_adds_columns():
+    old = ["role", "comparison", "formula", "blocks", "economies", "delta", "ci_low", "ci_high",
+           "boot", "seed", "verdict", "direction", "reason", "sd_block", "sd_economy", "sd_basis",
+           "required_economies", "gate"]
+    assert mt.PAIRED_COLUMNS[:len(old)] == old
+    assert {"delta_usd", "ci_low_usd", "ci_high_usd", "blocks_usd", "threshold_usd"} <= set(mt.PAIRED_COLUMNS)
 
 
 def test_best_of_replicas_flagged_and_primary_is_mean():
