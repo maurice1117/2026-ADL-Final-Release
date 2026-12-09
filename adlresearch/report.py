@@ -30,7 +30,7 @@ from .budget import DEFAULT_GPU_H_LIMIT, BudgetLedger
 from .errors import ResearchError
 from .run_status import run_status
 
-REPORT_SCHEMA = "adlresearch.report/1"
+REPORT_SCHEMA = "adlresearch.report/2"
 MARKET_MINUTES_LIMIT = 40.0          # EXPERIMENT_PLAN 5 / M1 gate
 B0_NO_CALL_LIMIT = 0.20              # EXPERIMENT_PLAN 5 / M1 gate
 NO_DATA = "無資料"
@@ -112,6 +112,18 @@ def _verdicts(metrics_dir: Path | None, role: str | None) -> list[dict[str, Any]
             if role is None or r.get("role") == role]
 
 
+def _mechanism(metrics_dir: Path | None, role: str | None) -> list[dict[str, Any]] | None:
+    """B1-B0 behaviour-metric comparisons (Round 2 §4.2); secondary evidence, not part of any verdict."""
+    if metrics_dir is None:
+        return None
+    rows = _load_json(metrics_dir / "mechanism_comparisons.json")
+    if not isinstance(rows, list):
+        return None
+    keys = ("metric", "role", "comparison", "blocks", "delta", "ci_low", "ci_high", "threshold",
+            "status", "reason")
+    return [{k: r.get(k) for k in keys} for r in rows if role is None or r.get("role") == role]
+
+
 def build_report(runs_dir: str | Path, *, experiments_dir: str | Path = "experiments",
                  run_ids: list[str] | None = None, metrics_dir: str | Path | None = None,
                  now: datetime, limit_gpu_h: float = DEFAULT_GPU_H_LIMIT) -> dict[str, Any]:
@@ -129,7 +141,7 @@ def build_report(runs_dir: str | Path, *, experiments_dir: str | Path = "experim
                                                      "gpu_h", "exit_code", "resume")}
                          for x in s.sessions],
             "markets": None, "minutes_per_market": None, "time_source": None,
-            "failure_distribution": None, "verdicts": None, "sft": None, "gates": {},
+            "failure_distribution": None, "verdicts": None, "mechanism": None, "sft": None, "gates": {},
             "artifacts": {}}
         if s.manifest_dir:
             run_dir = Path(s.manifest_dir)
@@ -150,6 +162,7 @@ def build_report(runs_dir: str | Path, *, experiments_dir: str | Path = "experim
                     "market_time_min": _gate(t["minutes_per_market"], MARKET_MINUTES_LIMIT),
                     "b0_no_call_rate": _gate(_b0_no_call(run_dir), B0_NO_CALL_LIMIT)}
                 entry["verdicts"] = _verdicts(mdir, mf.get("role"))
+                entry["mechanism"] = _mechanism(mdir, mf.get("role"))
             fd = _load_json(run_dir / "analysis" / "failure_distribution.json")
             if isinstance(fd, list):
                 entry["failure_distribution"] = [
@@ -238,6 +251,16 @@ def render_md(rep: dict[str, Any]) -> str:
                 L.append(f"| {v['formula']} | {_n(v['blocks_usd'], 0)} | {_n(v['delta_usd'])} | {ci} | "
                          f"{_verdict_text(v)} | {_n(v['delta'], 3)} | {_n(v['required_economies'], 0)} | "
                          f"{v['gate']} |")
+        else:
+            L.append(NO_DATA)
+        L += ["", "**機制指標（B1−B0 成對；次要證據，不參與主判定）**", ""]
+        if r["mechanism"]:
+            L += ["| 指標 | role | blocks | Δ | 95% CI | 門檻 | 結果 |", "|---|---|---|---|---|---|---|"]
+            for m in r["mechanism"]:
+                ci = (NO_DATA if m["ci_low"] is None else f"[{m['ci_low']:.3f}, {m['ci_high']:.3f}]")
+                thr = "僅報告" if m["threshold"] is None else f"≤ {m['threshold']:g}"
+                L.append(f"| {m['metric']} | {m['role']} | {_n(m['blocks'], 0)} | {_n(m['delta'], 3)} | {ci} | "
+                         f"{thr} | {m['status']} |")
         else:
             L.append(NO_DATA)
     led = rep["ledger"]

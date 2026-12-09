@@ -30,6 +30,7 @@
    "last_heartbeat": "2026-12-07T07:47:59+00:00",
    "manifest_dir": "R000",
    "markets": 1,
+   "mechanism": null,
    "milestone": "M0",
    "minutes_per_market": 0.0033,
    "mock": true,
@@ -44,7 +45,7 @@
    "wall_time_s": 1.1362
   }
  ],
- "schema_version": "adlresearch.report/1",
+ "schema_version": "adlresearch.report/2",
  "thresholds": {
   "b0_no_call_rate": 0.2,
   "market_minutes": 40.0

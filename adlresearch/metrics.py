@@ -57,7 +57,7 @@ from typing import Any, Iterable, Optional
 
 from .errors import ResearchError
 
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 LOW_PERCENTILE, LOW_SCORE = 10.0, 0.15
 HIGH_PERCENTILE, HIGH_SCORE = 80.0, 0.85
 EFFECT_THRESHOLD = 0.10                         # anchor-score reference only (schema 1 rule)
@@ -65,6 +65,19 @@ DOLLAR_THRESHOLD = 20.0                         # primary rule: dollars per mark
 Z_ALPHA, Z_BETA = 1.959964, 0.841621           # two-sided 5%, power 80%
 ECONOMY_GATE = 3                                # > 3 economies needed -> report to the user
 DEFAULT_SEED, DEFAULT_BOOT = 20260101, 2000
+
+# Round 2 revision §4.2 / §6 (refine-logs/EXPERIMENT_PLAN.md): B1-B0 mechanism comparisons, run on the same
+# block bootstrap and seed scheme as the primary verdict but NEVER feeding it. (name, row column, role,
+# success threshold on delta or None = report only). Success iff delta <= threshold and the closed 95% CI
+# lies entirely below 0. The thresholds are pre-registered.
+MECHANISM_COMPARISON = "B1-B0"
+MECHANISMS = [
+    ("M_dup", "wasted_cash", "buyer", -20.0),     # dollars wasted on units worth nothing
+    ("M_miss", "m_miss", "buyer", -0.15),         # share of turns that missed a >= $10 better listing
+    ("M_negbuy", "m_negbuy", "buyer", None),      # side-effect check, no threshold
+    ("no_call_rate", "no_call_rate", "buyer", None),
+    ("no_call_rate", "no_call_rate", "seller", None),
+]
 
 # name -> (plus variants, minus variants); delta = mean(plus) - mean(minus), interaction pairs
 COMPARISONS = {
@@ -87,6 +100,8 @@ PAIRED_COLUMNS = ["role", "comparison", "formula", "blocks", "economies", "delta
                   "sd_economy", "sd_basis", "required_economies", "gate",
                   "blocks_usd", "delta_usd", "ci_low_usd", "ci_high_usd", "sd_block_usd",
                   "sd_economy_usd", "threshold_usd"]
+MECHANISM_COLUMNS = ["metric", "column", "role", "comparison", "blocks", "economies", "delta", "ci_low",
+                     "ci_high", "boot", "seed", "threshold", "status", "reason"]
 
 SCHEMA_MD = """# Round 1 result export schema (version %s)
 
@@ -98,7 +113,8 @@ Files written by `python -m adlresearch.metrics RUN_DIR... --out DIR`:
 | `anchors.csv` / `.json` | role x economy | %s |
 | `variant_summary.csv` / `.json` | role x variant | %s |
 | `paired_comparisons.csv` / `.json` | role x comparison | %s |
-| `results.json` | whole export | `schema_version`, `settings`, `anchors`, `variants`, `paired`, `rows` |
+| `mechanism_comparisons.csv` / `.json` | metric x role (B1-B0) | %s |
+| `results.json` | whole export | `schema_version`, `settings`, `anchors`, `variants`, `paired`, `mechanism_comparisons`, `rows` |
 | `result_summary.md` | - | three sections: facts / possible explanations / open questions, plus tracker rows |
 
 Missing values: CSV `missing`, JSON `null`. Floats rounded to 6 digits. `economy` is `run_id:repeat`.
@@ -108,9 +124,15 @@ effect iff |delta_usd| >= `threshold_usd` and the 95%% CI excludes 0). `delta`, 
 `sd_block`, `sd_economy` stay the anchor-score reference (official scale; may be `missing` when anchors coincide).
 `verdict` is `effect` or `indistinguishable`; `direction` is `positive`/`negative`/`none`;
 `gate` is `ok`, `report_to_user` (more than %d economies needed to detect $20) or `unknown`.
+Schema 3 (Round 2) adds `mechanism_comparisons`: same-block B1-B0 deltas of mechanism metrics (M_dup =
+`wasted_cash`, M_miss, M_negbuy, no_call_rate) with the same block bootstrap and seed scheme. **They do not
+take part in the primary verdict** (`paired.verdict` is unchanged). `status` is `success` (M_dup: delta <= -$20,
+M_miss: delta <= -0.15, and the 95%% CI entirely below 0), `not_success`, `not_estimable` (fewer than 2
+blocks) or `report_only` (no threshold).
 `best_of_replicas_biased` is always `true`: the best-of-replicas score is a reference, never the primary metric.
 """ % (SCHEMA_VERSION, ", ".join(ROW_COLUMNS), ", ".join(ANCHOR_COLUMNS),
-       ", ".join(VARIANT_COLUMNS), ", ".join(PAIRED_COLUMNS), ECONOMY_GATE)
+       ", ".join(VARIANT_COLUMNS), ", ".join(PAIRED_COLUMNS),
+       ", ".join(MECHANISM_COLUMNS), ECONOMY_GATE)
 
 
 class MetricsError(ResearchError):
@@ -294,6 +316,43 @@ def paired_comparisons(rows: list[dict[str, Any]], *, seed: int = DEFAULT_SEED,
     return out
 
 
+def decide_mechanism(delta: Optional[float], ci_low: Optional[float], ci_high: Optional[float],
+                     threshold: Optional[float]) -> dict[str, str]:
+    """Mechanism rule: success iff delta <= threshold (a negative number) and the closed CI is below 0."""
+    if delta is None or ci_low is None or ci_high is None:
+        return {"status": "not_estimable", "reason": "too few blocks (< 2) or variant missing"}
+    if threshold is None:
+        return {"status": "report_only", "reason": "no threshold (side-effect check)"}
+    big = round(delta, 12) <= threshold + 1e-12
+    excl = ci_high < 0
+    if big and excl:
+        return {"status": "success", "reason": "delta <= %g and CI excludes 0" % threshold}
+    why = []
+    if not big:
+        why.append("delta > %g" % threshold)
+    if not excl:
+        why.append("CI touches or exceeds 0")
+    return {"status": "not_success", "reason": " and ".join(why)}
+
+
+def mechanism_comparisons(rows: list[dict[str, Any]], *, seed: int = DEFAULT_SEED,
+                          boot: int = DEFAULT_BOOT) -> list[dict[str, Any]]:
+    """B1-B0 same-block comparisons of the behaviour metrics; secondary evidence only."""
+    plus, minus = COMPARISONS[MECHANISM_COMPARISON]
+    out = []
+    for metric, column, role, threshold in MECHANISMS:
+        blocks = _block_values(rows, role, column)
+        est = _estimate(blocks, MECHANISM_COMPARISON, plus, minus, boot=boot,
+                        seed_key=f"{seed}:{role}:{MECHANISM_COMPARISON}:{metric}")
+        row = {"metric": metric, "column": column, "role": role, "comparison": MECHANISM_COMPARISON,
+               "blocks": est["blocks"], "economies": est["economies"], "delta": est["delta"],
+               "ci_low": est["ci_low"], "ci_high": est["ci_high"], "boot": boot, "seed": seed,
+               "threshold": threshold}
+        row.update(decide_mechanism(est["delta"], est["ci_low"], est["ci_high"], threshold))
+        out.append(row)
+    return out
+
+
 # ----------------------------------------------------------------------- variant summary --
 def variant_summary(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
@@ -329,10 +388,12 @@ class MetricsBundle:
     variants: list[dict[str, Any]]
     paired: list[dict[str, Any]]
     settings: dict[str, Any] = field(default_factory=dict)
+    mechanism: list[dict[str, Any]] = field(default_factory=list)
 
     def results(self) -> dict[str, Any]:
         return {"schema_version": SCHEMA_VERSION, "settings": self.settings,
                 "anchors": self.anchors, "variants": self.variants, "paired": self.paired,
+                "mechanism_comparisons": self.mechanism,
                 "rows": [{c: r.get(c) for c in ROW_COLUMNS} for r in self.rows]}
 
     def markdown(self) -> str:
@@ -348,6 +409,8 @@ class MetricsBundle:
         _json(out / "variant_summary.json", self.variants)
         _csv(out / "paired_comparisons.csv", PAIRED_COLUMNS, self.paired)
         _json(out / "paired_comparisons.json", self.paired)
+        _csv(out / "mechanism_comparisons.csv", MECHANISM_COLUMNS, self.mechanism)
+        _json(out / "mechanism_comparisons.json", self.mechanism)
         _json(out / "results.json", self.results())
         (out / "SCHEMA.md").write_text(SCHEMA_MD, encoding="utf-8", newline="\n")
         (out / "result_summary.md").write_text(self.markdown(), encoding="utf-8", newline="\n")
@@ -400,6 +463,7 @@ def compute_metrics(rows: list[dict[str, Any]], *, seed: int = DEFAULT_SEED,
     return MetricsBundle(
         rows=scored, anchors=[anchors[k] for k in sorted(anchors)],
         variants=variant_summary(scored), paired=paired_comparisons(scored, seed=seed, boot=boot),
+        mechanism=mechanism_comparisons(scored, seed=seed, boot=boot),
         settings={"seed": seed, "boot": boot, "effect_threshold_usd": DOLLAR_THRESHOLD,
                   "anchor_reference_threshold": EFFECT_THRESHOLD,
                   "decision_metric": "raw dollar block delta (revised 2026-12-09)",

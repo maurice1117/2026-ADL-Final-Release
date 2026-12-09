@@ -182,7 +182,7 @@ def test_decision_rule_boundaries():
                                      "reason": "|delta| >= 20 and CI excludes 0"}
     assert d(-25.0, -30.0, 0.0)["verdict"] == "indistinguishable"  # negative, CI touches 0
     assert d(50.0, None, None)["verdict"] == "indistinguishable"
-    assert mt.DOLLAR_THRESHOLD == 20.0 and mt.SCHEMA_VERSION == "2"
+    assert mt.DOLLAR_THRESHOLD == 20.0 and mt.SCHEMA_VERSION == "3"
 
 
 def test_required_economies_formula():
@@ -214,3 +214,72 @@ def test_best_of_replicas_flagged_and_primary_is_mean():
 def test_bad_rows_rejected():
     with pytest.raises(mt.MetricsError):
         mt.compute_metrics([{"run_id": "R"}])
+
+
+# ------------------------------------------------------------- mechanism comparisons (Round 2) --
+def _buyer_rows(dup_delta, miss_delta, n_blocks=4):
+    """Buyer table with B0/B1 plus per-block wasted_cash / m_miss / m_negbuy / no_call_rate."""
+    rows = []
+    for m in range(n_blocks):
+        mk = f"e0_m{m}"
+        rows += tas([10, 20, 40], market=mk, role="buyer")
+        for v, d, ms in (("B0", 0.0, 0.0), ("B1", dup_delta, miss_delta)):
+            r = row(f"{v}_r1_buyer_p1", f"{v}_r1", "buyer", 5.0, v, mk, 0, 1)
+            wobble = m * 3.0                         # blocks differ so the CI has width
+            r.update(wasted_cash=60.0 + (d + wobble if v == "B1" else 0.0),
+                     m_miss=0.6 + (ms + wobble / 100 if v == "B1" else 0.0), m_negbuy=5 + m,
+                     no_call_rate=0.1)
+            rows.append(r)
+    return rows
+
+
+def _mech(rows, **kw):
+    return {(x["metric"], x["role"]): x for x in mt.compute_metrics(rows, boot=200, **kw).mechanism}
+
+
+def test_mechanism_decide_boundaries():
+    d = mt.decide_mechanism
+    assert d(-20.0, -30.0, -1.0, -20.0)["status"] == "success"           # exactly -$20
+    assert d(-19.99, -30.0, -1.0, -20.0)["status"] == "not_success"
+    assert d(-0.15, -0.3, -0.01, -0.15)["status"] == "success"           # exactly -0.15
+    assert d(-0.1499, -0.3, -0.01, -0.15)["status"] == "not_success"
+    assert d(-25.0, -30.0, 0.0, -20.0)["status"] == "not_success"        # CI touches 0
+    assert d(-25.0, -30.0, 0.0001, -20.0)["status"] == "not_success"
+    assert d(30.0, 20.0, 40.0, -20.0)["status"] == "not_success"         # wrong direction
+    assert d(-25.0, None, None, -20.0)["status"] == "not_estimable"      # < 2 blocks
+    assert d(-5.0, -9.0, -1.0, None)["status"] == "report_only"
+
+
+def test_mechanism_comparisons_end_to_end_and_not_in_verdict():
+    rows = _buyer_rows(dup_delta=-30.0, miss_delta=-0.2)
+    b = mt.compute_metrics(rows, boot=200)
+    m = _mech(rows)
+    assert m[("M_dup", "buyer")]["status"] == "success" and m[("M_dup", "buyer")]["blocks"] == 4
+    assert m[("M_miss", "buyer")]["status"] == "success"
+    assert m[("M_negbuy", "buyer")]["status"] == "report_only" and m[("M_negbuy", "buyer")]["delta"] == 0
+    assert m[("no_call_rate", "buyer")]["status"] == "report_only"
+    # primary verdict is untouched: raw scores are identical between variants -> indistinguishable
+    assert all(p["verdict"] == "indistinguishable" for p in b.paired)
+    assert b.results()["mechanism_comparisons"] == b.mechanism
+    weak = _mech(_buyer_rows(dup_delta=-10.0, miss_delta=-0.05))
+    assert weak[("M_dup", "buyer")]["status"] == "not_success" and weak[("M_miss", "buyer")]["status"] == "not_success"
+
+
+def test_mechanism_few_blocks_and_missing_and_seed():
+    one = _mech(_buyer_rows(-30.0, -0.2, n_blocks=1))
+    assert one[("M_dup", "buyer")]["status"] == "not_estimable" and one[("M_dup", "buyer")]["blocks"] == 1
+    none = _mech(_synthetic())                           # seller rows carry no mechanism columns
+    assert none[("M_miss", "buyer")]["status"] == "not_estimable" and none[("M_miss", "buyer")]["blocks"] == 0
+    rows = _buyer_rows(-30.0, -0.2)
+    a, c = _mech(rows, seed=1), _mech(rows, seed=2)
+    assert a == _mech(rows, seed=1)
+    ci = lambda x: (x[("M_dup", "buyer")]["ci_low"], x[("M_dup", "buyer")]["ci_high"])
+    assert ci(a) != ci(c)
+
+
+def test_mechanism_files_written(tmp_path):
+    out = mt.compute_metrics(_buyer_rows(-30.0, -0.2), boot=50).write(tmp_path / "o")
+    assert json.loads((out / "mechanism_comparisons.json").read_text(encoding="utf-8"))
+    head = (out / "mechanism_comparisons.csv").read_text(encoding="utf-8").splitlines()[0]
+    assert head == ",".join(mt.MECHANISM_COLUMNS)
+    assert "mechanism_comparisons" in json.loads((out / "results.json").read_text(encoding="utf-8"))

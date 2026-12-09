@@ -134,10 +134,13 @@ def test_analyzer_metrics_report_chain(mock_runs, tmp_path, capsys):
                         "--metrics", str(mdir), "--now", NOW_ARG)
     assert rc == 0
     assert "失敗分布" in md and "美元" in md and "B1-B0" in md and "PASS" in md
+    assert "不參與主判定" in md and "no_call_rate" in md
     rc, js, _ = run_cli(capsys, "--runs-dir", str(mock_runs), "--experiments-dir", str(tmp_path / "x"),
                         "--metrics", str(mdir), "--now", NOW_ARG, "--format", "json")
     r = json.loads(js)["runs"][0]
     assert r["failure_distribution"] and r["verdicts"] and "delta_usd" in r["verdicts"][0]
+    assert r["mechanism"] and {m["metric"] for m in r["mechanism"]} == {"no_call_rate"}
+    assert all(m["role"] == r["role"] for m in r["mechanism"])
     assert r["gates"]["b0_no_call_rate"]["status"] in ("pass", "fail", "no_data")
     assert r["gates"]["market_time_min"]["status"] == "pass"
 

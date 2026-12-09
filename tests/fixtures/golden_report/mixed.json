@@ -17,6 +17,7 @@
    "last_heartbeat": null,
    "manifest_dir": null,
    "markets": null,
+   "mechanism": null,
    "milestone": null,
    "minutes_per_market": null,
    "mock": false,
@@ -52,6 +53,7 @@
    "last_heartbeat": "2026-12-09T11:59:30+00:00",
    "manifest_dir": "R021",
    "markets": null,
+   "mechanism": null,
    "milestone": "M1a",
    "minutes_per_market": null,
    "mock": false,
@@ -97,6 +99,7 @@
    "last_heartbeat": "2026-12-09T12:00:00+00:00",
    "manifest_dir": "R022",
    "markets": null,
+   "mechanism": null,
    "milestone": "M1a",
    "minutes_per_market": null,
    "mock": false,
@@ -151,6 +154,7 @@
    "last_heartbeat": "2026-12-09T12:00:00+00:00",
    "manifest_dir": "R023",
    "markets": null,
+   "mechanism": null,
    "milestone": "M1a",
    "minutes_per_market": null,
    "mock": false,
@@ -185,6 +189,7 @@
    "last_heartbeat": "2026-12-09T12:00:00+00:00",
    "manifest_dir": "R024_sft_seller_smoke",
    "markets": null,
+   "mechanism": null,
    "milestone": "M1a",
    "minutes_per_market": null,
    "mock": false,
@@ -208,7 +213,7 @@
    "wall_time_s": 1080.0
   }
  ],
- "schema_version": "adlresearch.report/1",
+ "schema_version": "adlresearch.report/2",
  "thresholds": {
   "b0_no_call_rate": 0.2,
   "market_minutes": 40.0
