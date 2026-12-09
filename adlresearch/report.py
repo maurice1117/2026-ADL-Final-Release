@@ -30,7 +30,8 @@ from .budget import DEFAULT_GPU_H_LIMIT, BudgetLedger, ledger_summary
 from .errors import ResearchError
 from .run_status import run_status
 
-REPORT_SCHEMA = "adlresearch.report/2"
+REPORT_SCHEMA = "adlresearch.report/3"
+DESCRIPTIVE_MECHANISMS = ("M_fail", "M_qv")   # Round 2 D6/D7: reported as delta + CI only
 MARKET_MINUTES_LIMIT = 40.0          # EXPERIMENT_PLAN 5 / M1 gate
 B0_NO_CALL_LIMIT = 0.20              # EXPERIMENT_PLAN 5 / M1 gate
 NO_DATA = "無資料"
@@ -263,7 +264,8 @@ def render_md(rep: dict[str, Any]) -> str:
             L += ["| 指標 | role | blocks | Δ | 95% CI | 門檻 | 結果 |", "|---|---|---|---|---|---|---|"]
             for m in r["mechanism"]:
                 ci = (NO_DATA if m["ci_low"] is None else f"[{m['ci_low']:.3f}, {m['ci_high']:.3f}]")
-                thr = "僅報告" if m["threshold"] is None else f"≤ {m['threshold']:g}"
+                thr = ("描述性，無門檻" if m["metric"] in DESCRIPTIVE_MECHANISMS
+                       else "僅報告" if m["threshold"] is None else f"≤ {m['threshold']:g}")
                 L.append(f"| {m['metric']} | {m['role']} | {_n(m['blocks'], 0)} | {_n(m['delta'], 3)} | {ci} | "
                          f"{thr} | {m['status']} |")
         else:

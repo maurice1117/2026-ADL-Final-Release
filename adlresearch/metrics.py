@@ -57,7 +57,7 @@ from typing import Any, Iterable, Optional
 
 from .errors import ResearchError
 
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 LOW_PERCENTILE, LOW_SCORE = 10.0, 0.15
 HIGH_PERCENTILE, HIGH_SCORE = 80.0, 0.85
 EFFECT_THRESHOLD = 0.10                         # anchor-score reference only (schema 1 rule)
@@ -73,8 +73,10 @@ DEFAULT_SEED, DEFAULT_BOOT = 20260101, 2000
 MECHANISM_COMPARISON = "B1-B0"
 MECHANISMS = [
     ("M_dup", "wasted_cash", "buyer", -20.0),     # dollars wasted on units worth nothing
-    ("M_miss", "m_miss", "buyer", -0.15),         # share of turns that missed a >= $10 better listing
+    ("M_miss", "m_miss", "buyer", -0.15),         # selection-error rate among successful valued buys (D7)
     ("M_negbuy", "m_negbuy", "buyer", None),      # side-effect check, no threshold
+    ("M_fail", "m_fail", "buyer", None),          # failed-buy rate; descriptive, no threshold (D7)
+    ("M_qv", "m_qv", "buyer", None),              # share of quality-varying units bought; descriptive (D6)
     ("no_call_rate", "no_call_rate", "buyer", None),
     ("no_call_rate", "no_call_rate", "seller", None),
 ]
@@ -129,6 +131,10 @@ Schema 3 (Round 2) adds `mechanism_comparisons`: same-block B1-B0 deltas of mech
 take part in the primary verdict** (`paired.verdict` is unchanged). `status` is `success` (M_dup: delta <= -$20,
 M_miss: delta <= -0.15, and the 95%% CI entirely below 0), `not_success`, `not_estimable` (fewer than 2
 blocks) or `report_only` (no threshold).
+Schema 4 (2026-12-10, D6/D7) redefines M_miss as a selection-error rate (denominator: successful purchases of a
+product with next-unit utility > 0; numerator: an affordable in-stock listing beat the realised surplus by >= $10;
+threshold unchanged) and adds the descriptive, threshold-free rows M_fail (failed `buy_listed`/`accept_offer`
+share of purchase calls) and M_qv (share of bought units that are `quality_varies`).
 `best_of_replicas_biased` is always `true`: the best-of-replicas score is a reference, never the primary metric.
 """ % (SCHEMA_VERSION, ", ".join(ROW_COLUMNS), ", ".join(ANCHOR_COLUMNS),
        ", ".join(VARIANT_COLUMNS), ", ".join(PAIRED_COLUMNS),

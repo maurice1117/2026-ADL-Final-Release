@@ -180,3 +180,18 @@ def test_run_filter(mixed, capsys):
     rc, js, _ = run_cli(capsys, "--runs-dir", str(runs), "--experiments-dir", str(exps), "--run", "R022",
                         "--run", "R020", "--now", NOW_ARG, "--format", "json")
     assert [r["run_id"] for r in json.loads(js)["runs"]] == ["R020", "R022"]
+
+
+def test_descriptive_mechanisms_are_labelled_no_threshold(mock_runs, tmp_path):
+    rep = report.build_report(mock_runs, experiments_dir=tmp_path, run_ids=["R000"], now=NOW)
+    base = {"role": "buyer", "comparison": "B1-B0", "blocks": 4, "delta": -0.1, "ci_low": -0.2,
+            "ci_high": -0.01, "reason": ""}
+    rep["runs"][0]["mechanism"] = [
+        dict(base, metric="M_fail", threshold=None, status="report_only"),
+        dict(base, metric="M_qv", threshold=None, status="report_only"),
+        dict(base, metric="M_negbuy", threshold=None, status="report_only"),
+        dict(base, metric="M_miss", threshold=-0.15, status="not_success")]
+    rows = {l.split("|")[1].strip(): l for l in report.render_md(rep).splitlines() if l.startswith("| M_")}
+    assert "描述性，無門檻" in rows["M_fail"] and "描述性，無門檻" in rows["M_qv"]
+    assert "描述性" not in rows["M_negbuy"] and "僅報告" in rows["M_negbuy"]
+    assert "≤ -0.15" in rows["M_miss"]

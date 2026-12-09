@@ -47,6 +47,7 @@ F2_WASTE_RATE = 0.25            # (wait + non-format rejected actions) / turns
 F2_SELLER_MIN_PRICED = 0.5      # seller priced fewer than half of its stocked products
 FORMAT_ERRORS = {"bad_args", "unknown_tool", "not_permitted", "channel_disabled"}
 STATE_ERRORS = {"exceeds_need", "already_reviewed", "offer_closed", "insufficient_cash"}
+PURCHASE_TOOLS = {"buy_listed", "accept_offer"}
 MESSAGE_TOOLS = {"send_message", "post_to_room"}
 
 TURN_COLUMNS = [
@@ -80,9 +81,11 @@ METRIC_COLUMNS = [
     "private_state_usage",
     # buyer mechanism metrics (Round 2 §4.2); appended last so earlier columns keep their order
     "m_miss", "m_negbuy",
+    # descriptive buyer metrics (Round 2 §4.2, D7/D6): no threshold
+    "m_fail", "m_qv",
 ]
-# Round 2 revision §4.2 (refine-logs/EXPERIMENT_PLAN.md): a turn is a "miss" when a listing on the
-# turn-start board beat the surplus actually realised by at least this many dollars.
+# Round 2 revision §4.2 (refine-logs/EXPERIMENT_PLAN.md): a successful, valued purchase is a
+# selection error when an affordable board listing beat its realised surplus by at least this much.
 MISS_GAP_DOLLARS = 10.0
 LABEL_COLUMNS = ["market_id", "agent_id", "variant", "role", "class", "count", "rule", "turns"]
 SAMPLE_COLUMNS = ["group", "market_id", "agent_id", "variant", "role", "label", "note"]
@@ -468,6 +471,11 @@ def _market_metrics(run_id: str, m: _Market, turns: list[dict[str, Any]], idx: d
                     if bad:
                         ev["F6"] = [trade_seq[t] for t in bad if t in trade_seq]
                         rules["F6"].append(f"{len(bad)} low-grade trade(s) unreviewed or rated >2")
+            calls = [t for t in ts if t["tool"] in PURCHASE_TOOLS]
+            row["m_fail"] = _r(_div(sum(not t["ok"] for t in calls), len(calls)))
+            qv_of = {p["product_id"]: bool(p.get("quality_varies")) for p in final["schema"]["products"]}
+            bought = sum(t["qty"] for t in mine)
+            row["m_qv"] = _r(_div(sum(t["qty"] for t in mine if qv_of.get(t["product"])), bought))
             if m.has_events:
                 row["m_miss"], row["m_negbuy"] = mechanism_metrics(
                     [(m.obs.get(m.keys[t["_seq"]]), t["tool"], t["args"],
@@ -512,44 +520,60 @@ def mechanism_metrics(turns: list[tuple[dict[str, Any] | None, str | None, dict[
                                          dict[str, Any]]]) -> tuple[float | None, int | None]:
     """(M_miss, M_negbuy) for one buyer from its turns, each ``(observation, tool, args, result)``.
 
-    Dollars throughout. ``utility_of_next_unit`` omits exhausted products: missing counts as 0.
-    Realised surplus is (next-unit utility - unit price) of a successful ``buy_listed`` and 0 for
-    every other turn. For qty > 1 only the first unit's utility is observable, so extra units are
-    credited the same utility (conservative for M_miss) and count as negative buys only when the
-    first unit already was. Turns without an observation are skipped; no observation at all -> None.
+    Dollars throughout; ``utility_of_next_unit`` is used as-is (no quality discount) and omits
+    exhausted products (missing = 0).
+
+    M_miss (Round 2 §4.2, D7) is a selection-error rate. Denominator: turns with a successful
+    ``buy_listed`` / ``accept_offer`` whose product has next-unit utility > 0 at purchase time.
+    Numerator: those turns where the turn-start board held another listing with stock, price <=
+    current cash and utility > 0 whose (utility - price) beat the bought unit's
+    (utility - unit price) by at least ``MISS_GAP_DOLLARS``. Duplicate purchases (utility 0),
+    failed purchases and waits are not counted. Denominator 0 -> None.
+
+    M_negbuy is unchanged: units of a successful ``buy_listed`` bought at (next-unit utility -
+    unit price) < 0 (extra units of qty > 1 are credited the first unit's utility). No
+    observation at all -> None.
     """
-    seen = misses = neg = 0
+    seen = denom = misses = neg = 0
     for obs, tool, args, res in turns:
         if obs is None:
             continue
         seen += 1
-        util = (obs.get("you") or {}).get("utility_of_next_unit") or {}
-        best = 0.0
-        price_of: dict[tuple, float] = {}
-        for it in obs.get("board") or []:
-            price_of[(it.get("seller"), it.get("product_id"))] = it.get("price")
-            u = util.get(it.get("product_id"), 0) or 0
-            if it.get("in_stock", 0) > 0 and u > 0:
-                best = max(best, u - it["price"])
-        realised = 0.0
-        if tool == "buy_listed" and res.get("ok"):
-            qty = args.get("qty") or 1
-            unit = None
-            total = (res.get("data") or {}).get("total")
-            if total is not None:
-                unit = total / qty
-            else:
-                unit = price_of.get((args.get("seller_id"), args.get("product_id")))
-            if unit is not None:
-                gain = (util.get(args.get("product_id"), 0) or 0) - unit
-                realised = gain * qty
-                if round(gain, 6) < 0:
-                    neg += qty
-        if round(best - realised, 6) >= MISS_GAP_DOLLARS:
+        if tool not in PURCHASE_TOOLS or not res.get("ok"):
+            continue
+        you = obs.get("you") or {}
+        util = you.get("utility_of_next_unit") or {}
+        board = obs.get("board") or []
+        total = (res.get("data") or {}).get("total")
+        if tool == "buy_listed":
+            product, qty = args.get("product_id"), args.get("qty") or 1
+            listed = [it.get("price") for it in board if it.get("seller") == args.get("seller_id")
+                      and it.get("product_id") == product]
+            fallback = listed[0] if listed else None
+        else:
+            offer = next((o for o in obs.get("offers_to_you") or []
+                          if o.get("offer_id") == args.get("offer_id")), None)
+            if offer is None:
+                continue
+            product, qty, fallback = offer.get("product_id"), offer.get("qty") or 1, offer.get("price")
+        unit = total / qty if total is not None else fallback
+        if unit is None:
+            continue
+        gain = (util.get(product, 0) or 0) - unit
+        if tool == "buy_listed" and round(gain, 6) < 0:
+            neg += qty
+        if (util.get(product, 0) or 0) <= 0:
+            continue
+        denom += 1
+        cash = you.get("cash")
+        best = max((util[it["product_id"]] - it["price"] for it in board
+                    if it.get("in_stock", 0) > 0 and (util.get(it.get("product_id"), 0) or 0) > 0
+                    and (cash is None or it["price"] <= cash)), default=0.0)
+        if round(best - gain, 6) >= MISS_GAP_DOLLARS:
             misses += 1
     if not seen:
         return None, None
-    return _r(misses / seen), neg
+    return (_r(misses / denom) if denom else None), neg
 
 
 def _unit_cost(seller: dict[str, Any], trade: dict[str, Any]) -> int:

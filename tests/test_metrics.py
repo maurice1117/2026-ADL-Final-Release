@@ -182,7 +182,7 @@ def test_decision_rule_boundaries():
                                      "reason": "|delta| >= 20 and CI excludes 0"}
     assert d(-25.0, -30.0, 0.0)["verdict"] == "indistinguishable"  # negative, CI touches 0
     assert d(50.0, None, None)["verdict"] == "indistinguishable"
-    assert mt.DOLLAR_THRESHOLD == 20.0 and mt.SCHEMA_VERSION == "3"
+    assert mt.DOLLAR_THRESHOLD == 20.0 and mt.SCHEMA_VERSION == "4"
 
 
 def test_required_economies_formula():
@@ -226,7 +226,8 @@ def _buyer_rows(dup_delta, miss_delta, n_blocks=4):
         for v, d, ms in (("B0", 0.0, 0.0), ("B1", dup_delta, miss_delta)):
             r = row(f"{v}_r1_buyer_p1", f"{v}_r1", "buyer", 5.0, v, mk, 0, 1)
             wobble = m * 3.0                         # blocks differ so the CI has width
-            r.update(wasted_cash=60.0 + (d + wobble if v == "B1" else 0.0),
+            r.update(m_fail=0.3, m_qv=0.2 + (0.05 + wobble / 100 if v == "B1" else 0.0),
+                     wasted_cash=60.0 + (d + wobble if v == "B1" else 0.0),
                      m_miss=0.6 + (ms + wobble / 100 if v == "B1" else 0.0), m_negbuy=5 + m,
                      no_call_rate=0.1)
             rows.append(r)
@@ -258,6 +259,11 @@ def test_mechanism_comparisons_end_to_end_and_not_in_verdict():
     assert m[("M_miss", "buyer")]["status"] == "success"
     assert m[("M_negbuy", "buyer")]["status"] == "report_only" and m[("M_negbuy", "buyer")]["delta"] == 0
     assert m[("no_call_rate", "buyer")]["status"] == "report_only"
+    # Round 2 D6/D7: descriptive metrics report delta + CI only, never a verdict
+    assert m[("M_fail", "buyer")]["status"] == "report_only" and m[("M_fail", "buyer")]["delta"] == 0
+    assert m[("M_fail", "buyer")]["threshold"] is None
+    assert m[("M_qv", "buyer")]["status"] == "report_only" and m[("M_qv", "buyer")]["delta"] > 0
+    assert m[("M_qv", "buyer")]["ci_low"] is not None
     # primary verdict is untouched: raw scores are identical between variants -> indistinguishable
     assert all(p["verdict"] == "indistinguishable" for p in b.paired)
     assert b.results()["mechanism_comparisons"] == b.mechanism

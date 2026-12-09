@@ -214,7 +214,7 @@
    "wall_time_s": 1080.0
   }
  ],
- "schema_version": "adlresearch.report/2",
+ "schema_version": "adlresearch.report/3",
  "thresholds": {
   "b0_no_call_rate": 0.2,
   "market_minutes": 40.0
