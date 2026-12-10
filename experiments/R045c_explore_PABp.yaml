@@ -1,0 +1,40 @@
+# R045 = R042-E (Exploratory Market Validation), EXPERIMENT_PLAN Round 2 §13. EXPLORATORY: not R042,
+# not confirmatory; does not change the §11.4 verdict on R044. One of three matched runs (R045a/b/c) that
+# differ ONLY in the persona file: same seed, item list (E1), seat names, replicas, LoRA, TA opponents.
+# Matched set + analysis: experiments/R045_set.yaml, python -m adlresearch.explore.
+# Run (lab 3090, after the user sets `M4-explore` in experiments/lab_caps.yaml):
+#   python -m adlresearch.materialize experiments/R045c_explore_PABp.yaml --repeats 3 --expect-students 3 --real
+run_id: R045c
+milestone: M4-explore
+hypothesis: >
+  Exploratory (proposed after R044 / R044b): when the buyer makes its own decisions and builds its
+  own history in a full E1 market, the frozen persona P-AB′ changes the focal buyers' final surplus
+  and per-decision quality relative to B0 played in the matched market configurations.
+baseline: R045a (B0 = identity LoRA + official example persona) in the same 3 matched market configurations (economies e0-e2, seed 0)
+variables:
+  - persona of the 3 focal buyer seats (B0 / P-AB / P-AB′), frozen text; nothing else differs between R045a, R045b, R045c
+metrics:
+  - "primary (descriptive): focal final buyer surplus per market; difference vs B0 per matched configuration"
+  - "secondary: R, R_excl_dup, D, W, N (§11.3 definitions applied to the actions taken), qty>1, action mix, error taxonomy (§11.6.5), M_dup, M_miss, M_negbuy, M_fail, M_qv, per-round decision quality, cash / surplus paths, history length, private_state use, tokens, GPU-h"
+success_criteria: >
+  Engineering: 3/3 markets complete, identical seat plans across R045a/b/c, persona hash verified in every
+  system prompt, focal no_call <= 20%, infra failures < 1% of calls. Research (exploratory): the
+  pre-registered estimates of §13.6 are produced with their noise floor; no confirmatory claim (§13.8).
+compute_budget_gpu_h: 2.8   # 3 markets x 0.74-0.87 h (R011 0.77 GPU-h/market incl. start; R010 52 min/market) + vLLM start; lab cap M4-explore is set by the user
+role: buyer
+phase: 2
+item_list:
+  path: scenarios/public/items_example.json   # E1 only: E2/E3 stay reserved for R043, H1-H3 are holdout
+  sha256: "sha256:9b3cdca437c97b2f673659d6cbfcb3dd7a4214b06de91daedb428aa7d958eb3c"
+rotate: false
+seed: 0
+variants:
+  - name: P-AB′
+    seat_name: B0      # same seat ids in R045a/b/c and in R011 (agent ids B0_r1_buyer_p1 ...): see §13.4
+    lora_ref:
+      path: agents/example_student/buyer/checkpoint
+      sha256: "sha256:2434a636d5271a625765f47d8c2b70851e68e57e7a7492f8da6af4900d4619c9"
+    persona_ref:
+      path: personas/diag_p_ab_prime.md
+      sha256: "sha256:b655c2716142249b8e607d509f6c2c07b9e5c435fd4ca09c9522c93c75e76f55"
+    replicas: 3

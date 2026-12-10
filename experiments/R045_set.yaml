@@ -1,0 +1,17 @@
+# R045 = R042-E: Exploratory Market Validation (EXPERIMENT_PLAN Round 2 §13). Matched set definition read by
+# `python -m adlresearch.explore`. EXPLORATORY: the original R042 (M4-pilot) stays blocked by §11.4.
+set_id: R045
+alias: R042-E
+milestone: M4-explore
+baseline: B0
+repeats: 3              # matched market configurations = economies e0, e1, e2 of seed 0 (one buyer market each)
+runs:                   # run_id -> config; the configs may differ ONLY in run_id, variant name, persona_ref
+  R045a: experiments/R045a_explore_B0.yaml
+  R045b: experiments/R045b_explore_PAB.yaml
+  R045c: experiments/R045c_explore_PABp.yaml
+allowed_item_lists:     # E1 only (E2/E3 reserved for the confirmatory R043; H1-H3 holdout)
+  - scenarios/public/items_example.json
+reference:              # same engine commit range, seats, seed and persona as R045a e0: a B0 noise floor
+  run_id: R011
+  persona: B0
+  economy: e0

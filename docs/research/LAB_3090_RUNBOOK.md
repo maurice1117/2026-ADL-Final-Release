@@ -310,3 +310,39 @@ uv venv .venv-cpu --python 3.11 && uv pip install --python .venv-cpu/Scripts/pyt
 - **`CUDA driver version is insufficient`：** Windows 驅動版本低於 580。
 - **WSL 被 OOM 殺掉：** 調高 `.wslconfig` 的 `memory`。
 - **`BudgetExceeded`：** 帳本是加總本機 `runs/**/manifest.json` 的時數。不要自行提高上限（Colab 25 GPU-h 或 `lab_caps.yaml`），先回報。
+
+## 5. R045（= R042-E）：探索性市場驗證（計畫 Round 2 §13；2026-12-11 使用者核准，上限 8.5 GPU-h）
+
+三個 run 只差 persona：R045a（B0）、R045b（P-AB）、R045c（P-AB′），每個 run 是 E1、seed 0 的 3 個 economy（e0–e2，各 1 個 buyer 市場）。focal agent 的 ID 在三個 run 中都是 `B0_r{1..3}_buyer_p1`（`seat_name`），e0 與 R011 逐席相同。不是 R042，不改 §11.4。
+
+**前置（使用者）**
+- `experiments/lab_caps.yaml` 已有 `M4-explore: 8.5`（2026-12-11 使用者設定；含失敗 session）。
+- `runs/R011` 在實驗室機器上（雜訊下限要用；沒有也能跑，`analyze` 加 `--no-reference`）。
+
+```bash
+cd ~/adl && source .venv/bin/activate
+git checkout <COMMIT>                                                   # 三個 run 必須是同一個 commit
+python -m adlresearch.preflight --mode eval
+python -m adlresearch.explore validate experiments/R045_set.yaml        # CPU：config 規則 + 三個 run 的席位 dry-run（應看到 seat plans identical）
+
+# 1. B0 先跑（約 2.3–2.8 h）
+python -m adlresearch.materialize experiments/R045a_explore_B0.yaml --repeats 3 --expect-students 3 --real
+python -m adlresearch.explore analyze experiments/R045_set.yaml --allow-partial --out runs/R045_analysis_stage1
+#    看 summary.md：persona／歷史檢查都通過、infra 失敗 < 1%、focal no_call ≤ 20%、每市場 ≤ 60 分鐘、e0 席位與 R011 相同
+#    任一項不過 → 停下回報，不跑 R045b/c（計畫 §13.7）
+
+# 2. 兩個 persona（各約 2.3–2.8 h；順序不影響結果）
+python -m adlresearch.materialize experiments/R045b_explore_PAB.yaml --repeats 3 --expect-students 3 --real
+python -m adlresearch.materialize experiments/R045c_explore_PABp.yaml --repeats 3 --expect-students 3 --real
+
+# 3. 分析（CPU，可重跑；輸出 hash 不變）
+python -m adlresearch.explore analyze experiments/R045_set.yaml --out runs/R045_analysis
+python -m adlresearch.sync pack runs/R045a runs/R045b runs/R045c --include-transcripts --out ~/adl_return_r045.tar.gz
+# 本機：unpack 後在本機重跑 analyze（sync 白名單不含 summary.md / *.csv；events.jsonl 每市場約 2 MB）
+#   python -m adlresearch.sync unpack adl_return_r045.tar.gz --runs-dir runs
+#   python -m adlresearch.explore analyze experiments/R045_set.yaml --out runs/R045_analysis
+```
+- **`--repeats 3` 與 `--expect-students 3` 一定要加**：config hash 不含 repeats；少了它只會跑 e0，與另外兩個 run 不匹配（`analyze` 會因席位計畫不同而拒絕）。
+- **中斷**：把 `--real` 換成 `--resume`。半途的市場會整個重跑；時數照算。
+- **輸出**：`runs/R045_analysis/` 有 `summary.md`、`summary.json`、`markets.csv`（每個 run × configuration）、`agent_markets.csv`、`rounds.csv`（逐回合）、`turns.csv`（每個 focal 決策：observation → action → result 的欄位與 §11.3 分數）。完整 trajectory 在 `runs/R045?/markets/*/events.jsonl`（sync 需加 `--include-transcripts` 才會打包；R011 的 events.jsonl 約 2 MB／市場）。
+

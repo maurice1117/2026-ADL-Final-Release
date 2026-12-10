@@ -48,6 +48,10 @@ class Variant(BaseModel):
     lora_ref: ArtifactRef
     persona_ref: ArtifactRef
     replicas: int = Field(ge=1)
+    # Seat (owner) name in the market; default = ``name``. Matched-market sets (R045) give every
+    # condition the same seat names, so agent ids -- which the engine sorts, shuffles and shows to
+    # other agents -- do not differ between conditions; ``name`` stays the persona label.
+    seat_name: Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9]*$")] | None = None
 
 
 def _listish(v):
@@ -85,6 +89,10 @@ class ExperimentConfig(BaseModel):
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:
             raise ValueError(f"duplicate variant names: {dupes}")
+        seats = [v.seat_name or v.name for v in self.variants]
+        dupes = sorted({n for n in seats if seats.count(n) > 1})
+        if dupes:
+            raise ValueError(f"duplicate seat names: {dupes}")
         return self
 
 
@@ -116,5 +124,10 @@ def load_config(path: str | Path) -> ExperimentConfig:
 
 
 def config_hash(cfg: ExperimentConfig) -> str:
-    """Hash of the validated content: insensitive to YAML formatting and comments."""
-    return hash_obj(cfg.model_dump(mode="json"))
+    """Hash of the validated content: insensitive to YAML formatting and comments. An unset
+    ``seat_name`` is left out, so configs written before that field keep their hash."""
+    data = cfg.model_dump(mode="json")
+    for v in data["variants"]:
+        if v.get("seat_name") is None:
+            v.pop("seat_name", None)
+    return hash_obj(data)

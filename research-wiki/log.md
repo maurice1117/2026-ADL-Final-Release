@@ -16,3 +16,7 @@ _Append-only timeline._
 - `2026-12-09T03:31:22Z` add_experiment: added exp:r011 [verdict=partial confidence=low]
 - `2026-12-09T03:31:22Z` add_experiment: added exp:r012 [verdict=yes confidence=high]
 - `2026-12-09T03:31:34Z` round1 update: gaps G1-G3, ideas strategy-persona-v1/official-sft-r16, experiments r010-r012 (sources: refine-logs/BASELINE_REPORT.md, FAILURE_ANALYSIS.md, EXPERIMENT_TRACKER.md); no claims created (claims are born only via proof-checker)
+- `2026-12-10T17:39:11Z` add_experiment: added exp:r044 [verdict=no confidence=medium]
+- `2026-12-10T17:39:11Z` add_experiment: added exp:r044b [verdict=partial confidence=low]
+- `2026-12-10T17:39:12Z` plan: R045 (= R042-E) exploratory matched-market validation added as EXPERIMENT_PLAN Round 2 §13 (pending user approval); B0/P-AB/P-AB' each in 3 matched E1 configurations (seed 0, e0-e2), own history; not R042, §11.4 unchanged; tooling adlresearch/explore.py; no GPU run yet. Wiki backfill: exp:r044 (verdict no), exp:r044b (partial, exploratory).
+- `2026-12-10T17:44:52Z` approved: R045 (= R042-E, plan Round 2 §13) approved by the user; lab cap M4-explore 8.5 GPU-h; §13.6 pattern definitions frozen before any R045 result; no GPU run yet.

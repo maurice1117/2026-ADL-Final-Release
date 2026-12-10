@@ -6,3 +6,4 @@ milestones:
   M2-diag-b: 2.0  # R044b context-interference diagnostic (EXPERIMENT_PLAN Round 2 §11.6); set by the user on 2026-12-10
   M4-pilot: 2.5
   M4-main: 16.0
+  M4-explore: 8.5  # R045 = R042-E exploratory matched-market validation (EXPERIMENT_PLAN Round 2 §13); set by the user on 2026-12-11

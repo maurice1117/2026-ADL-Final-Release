@@ -307,7 +307,7 @@ F1 格式／no-call、F2 行動浪費、F3 估值錯誤（低於成本賣出／�
 
 # Round 2 修訂：M2（Strategy persona v1）與 M4（B0 vs B1，buyer）
 
-**狀態**：生效（2026-12-09 使用者核准 §10 全部五項；2026-12-10 使用者核准 §11 的 B4 決策 D6–D8，並已併入 §0、§1、§3.1、§4.2、§5、§6、§8；2026-12-10 R044 未過 gate，新增 §11.6 R044b，使用者核准）。本節取代上文 M3、M4 的原規劃；上文其餘內容保留作為 Round 1 紀錄。
+**狀態**：生效（2026-12-09 使用者核准 §10 全部五項；2026-12-10 使用者核准 §11 的 B4 決策 D6–D8，並已併入 §0、§1、§3.1、§4.2、§5、§6、§8；2026-12-10 R044 未過 gate，新增 §11.6 R044b，使用者核准；2026-12-11 新增 §13 R045（= R042-E，探索性市場驗證），使用者核准，`M4-explore` 上限 8.5 GPU-h）。本節取代上文 M3、M4 的原規劃；上文其餘內容保留作為 Round 1 紀錄。
 **依據**：R011 原始 artifacts 的 B1 失敗分析（本節 §1）；§3.6 的判定規則（2026-12-09 修訂版）不變。
 標記：**[資料]** 由 `runs/R011` 原始檔計算；**[估]** 推估。
 
@@ -326,6 +326,7 @@ F1 格式／no-call、F2 行動浪費、F3 估值錯誤（低於成本賣出／�
 | D7 | （2026-12-10）M_miss 改為只計「選品錯誤」：重複購買交給 M_dup，購買失敗另列環境指標 | §4.2 定義事前修訂（任何 B1 結果產生前） |
 | D8 | （2026-12-10）R042 前加一個離線診斷 R044（M2-diag）：單步重播 E1 觀察，比較候選 persona；三版消融只在這裡做，市場實驗仍只有 B0 vs B1（D1 不變） | 新增里程碑 M2-diag（§6、§11） |
 | D9 | （2026-12-10，**看過 R044 結果後**）R044 未選出 v1（§11.4 凍結，R042 不啟動）。新增探索性診斷 R044b（M2-diag-b）：以 C0-drift、C1、C2、C3 辨識 context interference 的失敗機制；不設 gate，不追溯修改 §11.4 | 新增 §11.6；新里程碑 M2-diag-b（上限 2.0 h） |
+| D10 | （2026-12-11，**看過 R044、R044b 結果後**，使用者核准）不改寫 persona，先做探索性市場實驗 R045（= R042-E）：B0、P-AB、P-AB′ 各自在 E1 的 3 個 matched market configuration 中產生自己的歷史；不選 v1、不啟動 R042、不改 §11.4 | 新增 §13；新里程碑 M4-explore（上限 8.5 GPU-h）；D8 改為「確認性市場實驗（R042／R043）仍只有 B0 vs B1；探索性 R045 例外」（§13.2） |
 
 ---
 
@@ -776,6 +777,182 @@ seller persona、M3（SFT）、thinking on、persona 長度對照組、holdout �
 6. R044 未過 gate：§11.4 判定凍結，不修改 persona，不啟動 R042。
 7. R044b（§11.6）：條件 C0-drift、C1、C2、C3；C1 保留歷史工具呼叫的 `private_state`，只清空推理文字；M2-diag-b 上限 2.0 GPU-h；不啟用新的 prefix caching；`private_state` 管理列為後續候選方向，本輪不加條件。
 
+## 13. R045（= R042-E）：探索性市場驗證（2026-12-11 新增，**看過 R044、R044b 結果後提出**；2026-12-11 使用者核准）
+
+**定位**
+- 探索性。不是 R042（M4-pilot），不是確認性實驗，不選 v1。
+- 不修改 §11.4 的規則與 R044 的 Fail 判定，不追溯修改 R044 的假說；R044b 不被解讀為 R044 已通過。
+- 原始 R042 的啟動條件（§11.4 選出 v1 並凍結）**不解除**；R042、R043 的狀態維持不變。R045 是另一個實驗編號，以本節作為它自己的啟動依據。
+- 編號：沿用 repo 慣例（`R\d{3}[a-z]?`，同一實驗的子 run 用字母）。R045 = R042-E；三個 run：R045a（B0）、R045b（P-AB）、R045c（P-AB′）；新里程碑 `M4-explore`。不用 `R042e`，以免被誤讀為 R042 的子 run。
+
+### 13.1 依據（稽核結果，原始檔核對）[資料]
+- **R044**（`runs/R044/summary.md`，§11.6.1）：P-AB R 差 −0.74 [−2.30, 0.75]、P-AB′ −0.39 [−1.62, 0.84]，CI 都含 0，§11.4 未選出 v1。
+- **R044b**（`runs/R044b/summary.md`；C0-drift 通過：一致率 0.86，V／D／R 差的 CI 都含 0）：
+  - 移除歷史（C2）後 R 的點估計：P-AB 10.06 → 6.67（−33.7%）、P-AB′ 10.41 → 6.72（−35.4%）、B0 10.80 → 11.06。這是兩個點估計的比值；P-AB、P-AB′ 自身的 C2 − C0 不是事前登記的對照，summary 沒有它的 CI。
+  - A4（交互作用，C2）：R −3.65 [−5.96, −1.47]（P-AB）、−3.94 [−6.49, −1.50]（P-AB′）；D −0.008 [−0.091, 0.078]、+0.013 [−0.074, 0.098]；W −0.389 [−0.493, −0.290]、−0.428 [−0.526, −0.327]。
+  - B0 在 C2 的 W 從 0.033 升到 0.517（A3：+0.483 [0.363, 0.590]），D 從 0.263 降到 0.111。也就是說，C2 下 persona 與 B0 的 R 差，主要來自 B0 沒有歷史時大量錯誤等待，而 persona 沒有；不是來自 D（重複購買）的差異。
+  - A1（清空歷史推理，32 回合）：R_excl_dup P-AB +6.09 [2.57, 10.19]、P-AB′ +4.96 [1.00, 9.35]，但 D P-AB −0.184 [−0.352, −0.026] → 歷史推理文字可能同時有正面與負面作用。
+- **尚未驗證的解釋**：persona 的作用可能主要是 Task Prioritization（該買時買），而不是防止重複購買。只有 W、R 的交互作用支持這個方向，D 的交互作用接近 0；而且這些都來自單步重播、別人的歷史。
+- **未找到的文件**：使用者提到的「Post-Experiment Decision Review」不在 repo 中（`refine-logs/`、`docs/`、`research-wiki/` 都沒有）。本節的數字只取自 `runs/R044*/summary.md` 與本計畫 §11.6.1。
+- **規則限制**：官方規格不允許修改歷史管理（§11.6 定位，Page 61），所以 C1–C3 都不能部署。真實市場中 agent 一定帶著自己的歷史（`history_turns: 6`），persona 在這個情境下的效益是未知數。
+
+### 13.2 與既有計畫的關係（衝突需使用者確認）
+| 既有內容 | R045 的處理 | 是否衝突 |
+|---|---|---|
+| §11.4：R042 需先選出 v1 | R045 不選 v1，R042 仍不啟動 | 不衝突 |
+| §11.6.6：R044b 不能單獨啟動 R042；改變 R042 前提要另外修訂 | R045 是另一個實驗，不改 R042 前提 | 不衝突 |
+| **D8**：「三版消融只在 R044 做，市場實驗仍只有 B0 vs B1」 | R045 在市場中同時跑 P-AB 與 P-AB′ 兩個候選 | **衝突**：需使用者核准把 D8 的限制改為「確認性市場實驗（R042／R043）仍只有 B0 vs B1；探索性 R045 例外」 |
+| §3.2：R042 的 B0 與 B1 同場 | R045 每個 persona 自己一個市場（同場干擾不存在，但多了跨 run 的分岔） | 設計不同，屬新實驗，不衝突 |
+| §3.3 資料切分：E1 給 persona 撰寫與 pilot；E2、E3 給 R043 確認；H1–H3 holdout | R045 只用 E1（三個 matched configuration 都是 E1 的不同 economy） | 不衝突；代價是 R045 不是 held-out 評估 |
+| D5 / AGENTS.md #12：上 Colab 的實驗寫成 notebook；3090 例外延伸到 M2、M4 | R045 在 3090 用 CLI 執行 | **需確認**：D5 例外是否延伸到 M4-explore |
+| `lab_caps.yaml` 只能由使用者修改 | 沒有 `M4-explore` 的上限，`--real` 會被拒絕 | 需使用者設定上限（§13.7） |
+
+### 13.3 為什麼需要市場實驗，以及它能／不能回答什麼
+**為什麼**：R044、R044b 都是單步重播別人（B0／TA）的歷史；agent 自己的決策不會改變後續狀態，也沒有搶購、價格變動與 TA 的反應。persona 在自己的歷史下是否有效，只有市場實驗能回答（§11.6.1「尚未回答」）。
+
+**可以回答（探索性）**
+1. 在 E1 的三個 matched configuration 中，P-AB、P-AB′ 的 focal buyer 最終 surplus 相對 B0 的方向與大小（點估計），以及它是否大於同 configuration 重跑的雜訊（§13.6 雜訊下限）。
+2. 自產歷史下，§11.3 的決策品質（R、D、W、N、V）是否與單步重播的結果方向一致。
+3. persona 是否出現後期退化（逐回合 R、D、W）、State Grounding 失敗（D、錯誤商品、不在 board 的購買）、Task Prioritization 失敗（W、有效選擇中的損失）——描述性。
+4. 每個 persona 在自己市場中的 agent-market surplus SD（σ），用來決定是否值得擴大樣本、需要多少 configuration。
+5. 工程面：三個 run 的席位、亂數流與 persona 是否真的只差 persona；每市場時間與 GPU-h。
+
+**無法回答**
+- persona 是否「確認」有效：3 個 configuration、E1 已被看過（persona 撰寫、R044、R044b），不能做確認性結論。
+- 效果的因果機制：歷史長度、`private_state`、商品出現在哪些來源，都只能描述，不能宣稱是退化或改善的原因。
+- 在 E2、E3、holdout 或其他學生的 buyer 同場時的效果；grading 市場的組成（多個學生、每個學生的 3 個 persona 分散在不同市場）不在本實驗中。
+- 小於約 $50 的 surplus 效果（§13.7 檢定力估算）。
+- persona 改寫、State Grounding × Task Prioritization、Memory／LoRA 的效果（本輪不做）。
+
+### 13.4 實驗設計
+**組別**（persona 都已凍結，不修改內容）
+
+| run | persona（label） | 檔案 | sha256 |
+|---|---|---|---|
+| R045a | B0 | `agents/example_student/buyer/persona_1.md` | `2fe1d997…4652` |
+| R045b | P-AB | `personas/diag_p_ab.md`（`frozen_registry`：`diag_p_ab`） | `a49c8da9…7f95` |
+| R045c | P-AB′ | `personas/diag_p_ab_prime.md`（`diag_p_ab_prime`） | `b655c271…6f55` |
+
+**市場組成**：每個市場 5 sellers（TA）× 10 buyers = focal × 3（同一 persona）+ TA 錨點 × 3 + TA 補位 × 4；phase 2、thinking off（focal）、`rotate: false`、item list E1。與 R011 的組成完全相同，所以 R011 可以當 B0 的同 configuration 重跑（雜訊下限）。
+- 為什麼 3 個 focal，而不是 R042 的 B0 × 3 + B1 × 3：R045 不同 persona 不同場；與 R011 同組成才能取得雜訊下限，也最接近 grading（我們的 agent 與 TA 錨點同場）。6 個同 persona 的 focal 會讓它們彼此搶購，偏離 grading 情境。
+
+**Matched market configurations**：每個 run 跑同一個 seed（0）下的 3 個 economy（`--repeats 3`），各 1 個 buyer 市場：e0_m0、e1_m0、e2_m0。三個 run 的 config 只差 run_id、persona label 與 persona 檔（`explore validate` 檢查）。
+- **席位 ID 相同**：新的 `seat_name: B0` 讓三個 run 的 focal agent ID 都是 `B0_r{1..3}_buyer_p1`。引擎會依 agent ID 排序、洗牌、並把 ID 顯示給其他 agent；若用 `P-AB_r1` 之類的名字，行動順序與 TA 看到的內容就會因 persona 名稱而不同。label（B0／P-AB／P-AB′）記在 manifest 的 `variant` 與 persona hash。
+- e0 的席位與 R011 逐席相同（`explore validate` 已驗證）。
+
+**可控制與不可控制的變因**
+
+| 變因 | 狀態 | 依據 |
+|---|---|---|
+| 商品、成本、效用表、預算、品質設定 | 完全相同 | 同一 item list（E1，hash pinned）、同一 `configs/economy.yaml` |
+| 席位、seller 庫存分配（`lucky` 單位）、TA 補位 | 完全相同（per configuration） | `casting:{seed}`、`padding:{seed}`、`market:{seed}:{e_k_m0}` 亂數流；同 agent ID；dry-run 席位計畫相同 |
+| 每 tick 的行動順序 | 亂數流相同；只要每 tick 的 sub-step 數相同，順序就相同 | `engine.py` `rng.shuffle(order)`；`free_messages: 0`（預設）時每 tick 一個 sub-step |
+| board 顯示順序、seller／buyer 名單順序 | 亂數流相同 | `order:{market_id}`、`{seed_id}:{key}` |
+| vLLM 取樣 seed | 每次呼叫都是同一個 seed（0） | `policies.py` 傳 `seed=self.cfg.seed` |
+| 模型、LoRA、解碼參數、thinking、token 預算、歷史視窗、市場規則 | 完全相同 | `configs/models.yaml`、`economy.yaml` 不改；LoRA hash pinned |
+| focal 的決策 | **實驗變因**（persona） | |
+| focal 決策之後的市場狀態（庫存、價格、訊息、TA 的反應、搶購結果） | **不可控制**：focal 第一次做出不同決策後，市場就分岔 | matched seed 只保證起點與亂數流相同，不保證後續狀態相同 |
+| vLLM 的批次組成 | 不可控制：同 prompt 同 seed 也不保證逐位元相同 | 平行請求的批次組成隨時間變化（ticket 05 Q2） |
+
+**統計單位**：matched configuration（3 個）。同一市場的 3 個 focal buyer、同一 agent 的 30 個決策都不是獨立樣本，不拿來做 CI 或檢定。
+
+**為什麼是 3 × 3 = 9 個市場**：surplus 成對差的 SD 估計約 $93／configuration（σ_B0 = $113.5／agent-market [資料]，3 個 focal 平均後約 $65，兩個 run 完全分岔時差的 SD 約 √2 × 65）。要偵測 $50 需要約 27 個 configuration（與 §5 一致）。所以 9 個市場**不是**為了偵測 surplus 效果，而是：(1) 估計每個 persona 在自己市場中的 σ；(2) 每個 run 約 270 個 focal 決策，決策品質指標比 surplus 敏感；(3) 抓出大的效果或明顯的傷害（例如大量等待、格式退化）；(4) 驗證工具。更省的配置（只跑 P-AB、不跑 P-AB′，省約 2.4 h）列為使用者的選項（§13.11）。
+
+### 13.5 指標（沿用既有定義，不改名、不改定義）
+**主要（描述性）**
+- Final Buyer Surplus：analyzer 的 `raw_score`（引擎計分）。每個市場取 3 個 focal 的平均。
+- 相對 B0：每個 configuration 的 (persona − B0) 差、三個差的平均與正負個數。
+- 各 configuration 的個別結果（全部列出）。
+
+**次要（診斷）**
+- §11.3 的 R、R_excl_dup、D、W、N、V：用 `diag.score_generation` + `acc_for` 計算 agent **實際採取**的行動（不是重新生成）。差別：分母是市場中的全部模型決策；強制 wait（回合 token 用完）與基礎設施失敗不算決策，另外計數。
+- qty > 1、§11.6.5 的錯誤分類、購買／wait／訊息／其他的比例、不合理購買（D 錯誤或期望淨賺 < 0 的購買）、錯失購買機會（W 的分子）。
+- §4.2 的 M_dup（`wasted_cash`）、M_miss、M_negbuy、M_fail、M_qv（analyzer，定義不變）。
+- 逐回合（round 1–5）的 R、D、W、購買與 wait 比例、累計 surplus、現金。
+- 歷史長度（`history_turns_shown`）、推理文字長度、`private_state` 使用率與長度、input／output token、GPU-h、每市場時間。
+- TA buyer 的平均 surplus（外溢檢查：focal persona 改變時，TA 是否受影響）。
+
+**定義在動態市場中的限制**：R、D、W、N 是單步定義，oracle 只看當前 observation，不考慮等待的未來價值、同輪被搶購，也不考慮現金花掉後的機會成本。在市場中它們是近視的決策品質指標，可以和 R044 比較方向，不能取代最終 surplus。`quality_varies` 的期望價值仍用 R011 的低品級比例 0.69（§11.3）。
+
+**Trajectory logging**：`save_trajectories: true`（materialize 固定開啟）。`events.jsonl` 每列有 observation、tool、args、result、新的 private_state、LLM 紀錄（推理文字、token、`history_turns_shown`）；`agents.jsonl` 有 system prompt；`inference.jsonl` 有每次呼叫；`transcript.jsonl`、`final.json`、`scores.json`。可以依 agent 的事件順序重建 Observation → Action → Result → Next Observation；`diag.load_contexts` 能精確重建每次送出的 prompt（R044b 的 C0-drift：input_tokens 100/100 相同）。
+
+### 13.6 分析規則（事前登記；探索性，不設 gate）
+- 工具：`python -m adlresearch.explore analyze experiments/R045_set.yaml --out runs/R045_analysis`。只讀各 run 自己的檔案；oracle 只用當前 observation；不使用 E2、E3、holdout。
+- **雜訊下限**：R045a 的 e0 與 R011（同 persona、同席位、同 seed、引擎自 R011 的 commit `b2ed020` 起未改動）的差。persona 的差若小於這個差，視為無法與重跑雜訊區分。只有 1 對，雜訊下限本身也很不準。
+- **不做 CI**：3 個 configuration 的 bootstrap 沒有意義。報告點估計、逐 configuration 的差、跨 configuration SD、正負個數。
+- **模式的操作定義**（為了對應 §13.9 的分支，事前寫好；它們是標籤，不是檢定）：
+
+| 模式 | 定義（persona X 相對 B0） |
+|---|---|
+| 穩定效益 | surplus 差在 3/3 個 configuration 都 > 0，平均 ≥ $20，且平均 > 雜訊下限的絕對值；X 的 no_call ≤ 20% |
+| 後期退化 | 在 ≥ 2/3 個 configuration 中，X 的 (round 4–5 的 R − round 1–2 的 R) 比 B0 的同一差值高 ≥ $3（$3 ≈ R044b 交互作用的大小） |
+| 高度不穩定 | surplus 差的正負不一致，且至少一個 configuration 的 |差| ≥ $50 |
+| 缺乏效益 | surplus 差的平均在 ±$20 內或正負不一致（且不符合「高度不穩定」），且 R 在 < 2/3 個 configuration 中低於 B0 |
+| 證據不足 | 以上皆不符合，或工程成功條件未達成 |
+
+- 多個模式可同時成立（例如「穩定效益」＋「後期退化」）；報告全部列出，不挑選。
+- 所有描述性分組（歷史 ≤ 2／≥ 3 回合、`private_state` 是否為空、錯誤商品是否曾被自己買過／出現在成交通知／出現在 private_state）照列，不推論因果。
+
+### 13.7 成本、停止條件、擴大樣本的依據 [估]
+**成本**（R011：0.77 GPU-h／市場，含 vLLM 啟動 [資料]；R010 每市場約 52 分鐘 [資料]；P-AB／P-AB′ 的 prompt 長約 2%）
+
+| run | 市場 | 估計 GPU-h |
+|---|---|---|
+| R045a（B0） | 3 | 2.3–2.8 |
+| R045b（P-AB） | 3 | 2.3–2.8 |
+| R045c（P-AB′） | 3 | 2.3–2.8 |
+| **合計** | 9 | **約 6.9–8.4** |
+
+- 每個 run 宣告 2.8 GPU-h；建議 `M4-explore` 上限 **8.5 GPU-h**（硬上限，含失敗 session）；由使用者寫入 `experiments/lab_caps.yaml`。
+- 不用 `parallel_markets`（未經 pilot 驗證，可能造成 KV 搶佔與逾時，讓不同 run 的基礎設施失敗率不同）；循序執行，與 R011 相同。
+- CPU 工作（validate、analyze）不計 GPU。
+
+**執行順序與停止條件**
+1. 先跑 R045a（B0）。完成後 `analyze --allow-partial`：檢查工程條件與 R011 雜訊下限。
+   - 停止：任一市場基礎設施失敗 ≥ 1% 的呼叫、引擎因連續 10 次失敗中止、每市場時間 > 60 分鐘、focal no_call > 20%、或 e0 席位與 R011 不同 → 停下回報，不跑 R045b/c。
+2. 再跑 R045b、R045c（順序不影響結果）。
+3. 達到上限、使用者中斷 → 停止；中斷後用 `--resume`（`materialize` 既有功能），時數照算。
+
+**擴大樣本的依據**（完成 9 個市場之後；任何擴大都要使用者另外核准）
+- 候選條件（需同時成立）：工程成功；某個 persona 符合「穩定效益」或「高度不穩定」，或 R／D／W 在 3/3 個 configuration 方向一致但 surplus 不明確。
+- 規模：用 `extension_sizing`（跨 configuration SD → 80% 檢定力、雙尾 5% 所需的 configuration 數）。所需數量 > 20 個 configuration（約 3090 × 15 h 以上）時，先回報，不直接擴大。
+- 擴大時只用 E1 的新 seed（新的 matched configuration）；如果要變成確認性實驗，必須另外事前登記，改用 E2、E3（即 R043 的設計），而且不能再修改 persona。
+
+### 13.8 成功的定義
+**工程成功**（全部成立）
+1. 9/9 個市場完成（`status: completed`），三個 run 的 commit 相同。
+2. 三個 run 的席位計畫逐席相同；R045a e0 與 R011 逐席相同。
+3. 每個 focal agent 的 system prompt 中的 persona 段落與登記的檔案逐字相同（`verify_personas`）。
+4. 歷史一致性：每個 focal 決策的 `history_turns_shown` ≤ min(6, 自己先前的回合數)（`history_check`）。
+5. focal no_call ≤ 20%；基礎設施失敗 < 1% 的呼叫。
+6. `analyze` 在同一份資料上重跑，輸出 hash 相同。
+7. GPU-h 在上限內。
+
+**研究成功**（探索性）：不是「persona 贏了」，而是產出 §13.6 的全部估計值與雜訊下限，讓使用者能在 §13.9 的分支中做決定，並清楚標出哪些問題仍無法回答。即使結果是「缺乏效益」或「證據不足」，只要估計完整，研究上仍算成功。
+
+**Exploratory vs Confirmatory**：R045 的任何結果都是 exploratory findings；它們只能用來決定下一步要做什麼，不能寫成 persona 有效（或無效）的結論。confirmatory finding 只能來自事前登記、在 E2／E3 上執行、看過結果後不修改的實驗（R043 或其後繼）。
+
+### 13.9 結果 → 後續方向（研究決策分支，不是自動啟動的指令）
+| 模式（§13.6） | 優先分析 | 候選方向（都需使用者另外核准） |
+|---|---|---|
+| 穩定效益 | 確認 R／D／W 的方向是否支持 Task Prioritization 的解釋 | 保留現有設計；State Grounding × Task Prioritization 的 Factorial Experiment；或依 R043 的設計做確認性實驗 |
+| 後期退化 | 自身歷史、推理文字、`private_state` 與逐回合指標（描述性，不直接認定為原因） | 可部署的對策只有 persona、`private_state` 的寫法、LoRA；不能改歷史管理 |
+| 高度不穩定 | 市場情境（各 configuration 的差異）、σ、失敗模式 | 依資訊價值決定是否擴大 configuration 數 |
+| 缺乏效益 | persona 的邊際價值 | 其他 prompt 策略、thinking、LoRA |
+| 證據不足 | 工程問題或樣本不足 | 依資訊價值與成本決定是否擴大；不強行下結論 |
+
+### 13.10 本輪不做
+改寫 persona；S × T Factorial；修改歷史上下文管理；LoRA 訓練；修改任何既有門檻（§4、§11.4、§11.6）；把 R045 解讀為確認性實驗；未經核准擴大 GPU 規模；為了指標修改市場規則；`parallel_markets`；使用 E2、E3、holdout。
+
+### 13.11 需要使用者決定
+1. 是否核准 R045（本節）作為 R042-E 的啟動依據，以及 §13.2 的 D8 例外（市場中同時跑 P-AB 與 P-AB′）。
+2. `M4-explore` 的 3090 上限（建議 8.5 GPU-h），由使用者寫入 `experiments/lab_caps.yaml`。
+3. D5 例外（3090 用 CLI，不寫 Colab notebook）是否延伸到 M4-explore。
+4. 規模：3 personas × 3 configurations（建議）；或只跑 B0 + P-AB（6 個市場，約 4.6–5.6 h）；或 R045a 只跑 e1、e2、e0 用 R011（省約 0.8 h，但失去雜訊下限）。
+5. §13.6 的模式定義（$20、$50、$3、≥ 2/3）是否接受；一旦有 R045 結果就不能修改。
+
+**使用者確認（2026-12-11）**：核准 §13，並設定 `M4-explore` 上限 8.5 GPU-h（已寫入 `experiments/lab_caps.yaml`）。依核准的 §13 原文，第 1–5 項採用本節的建議：D8 對 R045 開例外；上限 8.5；D5 例外（3090 用 CLI）延伸到 M4-explore；規模 3 personas × 3 configurations；§13.6 的模式定義凍結，看到 R045 結果後不得修改。
+
 ## Final Checklist
 - [x] 每個實驗對應一個 claim（C1、C2）
 - [x] 主判定沿用事前登記的規則，未事後修改
@@ -788,3 +965,6 @@ seller persona、M3（SFT）、thinking on、persona 長度對照組、holdout �
 - [x] M2-diag 的 3090 上限 ~~1.0 h~~ 1.8 h 已確認（§12 第 4 項）
 - [x] R044b 明確登記為看過 R044 結果後的探索性實驗，不改變 §11.4 判定（§11.6）
 - [x] R044b 的 §11.6 使用者已審閱核准（2026-12-10）
+- [x] R045（§13）明確登記為看過 R044／R044b 後的探索性實驗；不改 §11.4、不解除 R042 的啟動條件
+- [x] R045 的分析規則、模式定義、停止條件與擴大樣本依據在任何 R045 結果之前寫好（§13.6、§13.7）
+- [x] 使用者核准 §13.11 的五項（2026-12-11）

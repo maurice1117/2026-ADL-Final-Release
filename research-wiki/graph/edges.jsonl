@@ -10,3 +10,5 @@
 {"from": "idea:official-sft-r16", "to": "gap:G3", "type": "addresses_gap", "evidence": "idea official-sft-r16 addresses gap", "added": "2026-12-09T03:31:21Z"}
 {"from": "idea:official-sft-r16", "to": "exp:r012", "type": "tested_by", "evidence": "exp r012 tests idea", "added": "2026-12-09T03:31:22Z"}
 {"from": "exp:r011", "to": "idea:strategy-persona-v1", "type": "supports", "evidence": "Motivating evidence only (not a test): B0 buyer F4 3/3 with the needed state in every observation", "added": "2026-12-09T03:31:22Z"}
+{"from": "idea:strategy-persona-v1", "to": "exp:r044", "type": "tested_by", "evidence": "exp r044 tests idea", "added": "2026-12-10T17:39:11Z"}
+{"from": "idea:strategy-persona-v1", "to": "exp:r044b", "type": "tested_by", "evidence": "exp r044b tests idea", "added": "2026-12-10T17:39:11Z"}

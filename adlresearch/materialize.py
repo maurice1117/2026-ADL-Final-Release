@@ -144,7 +144,7 @@ def materialize(
         if not persona_src.is_file():
             raise MaterializeError(f"{v.name}: persona_ref must be a file: {persona_src}")
         for k in range(1, v.replicas + 1):
-            owner = f"{v.name}_r{k}"
+            owner = f"{v.seat_name or v.name}_r{k}"     # seat_name: same seat ids across matched runs
             folder = agents_dir / owner / role
             folder.mkdir(parents=True)
             (folder / "agent.yaml").write_text("reasoning: false\n", encoding="utf-8")
