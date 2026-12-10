@@ -28,6 +28,7 @@ vLLM endpoint that the user started on the lab 3090):
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import random
 import sys
@@ -64,6 +65,8 @@ BOOTSTRAP = 2000
 PERSONA_OPEN = "<<<PERSONA_SECTION>>>"
 PERSONA_CLOSE = "<<<END_PERSONA_SECTION>>>"
 PURCHASE_TOOLS = ("buy_listed", "accept_offer")
+OBS_STUB = "[past observation omitted]"      # R044b C3: replaces the content of past observations
+HISTORY_CONDITIONS = ("full", "no_reasoning", "none", "obs_stub")
 B0, P_AB, P_ABP, P_A, P_B = "B0", "P-AB", "P-AB′", "P-A", "P-B"
 CANDIDATES = (P_AB, P_ABP)
 DEFAULT_PERSONA_NAMES = (B0, P_AB, P_ABP, P_A, P_B)
@@ -288,11 +291,42 @@ def load_contexts(run_dir: str | Path) -> list[TurnCtx]:
     return out
 
 
-def build_messages(ctx: TurnCtx, persona: Optional[str] = None) -> list[dict[str, Any]]:
+def transform_history(history: list[list[dict[str, Any]]], condition: str = "full") -> list[list[dict[str, Any]]]:
+    """R044b (§11.6.3): the history the model is shown, per condition. Returns a new list (input untouched).
+
+    full          unchanged (C0, C0-drift)
+    no_reasoning  assistant ``content`` cleared (C1): ``None`` when the message has tool_calls, ``""`` otherwise
+                  (the engine's own format when the model wrote no text); tool_calls (incl. the
+                  ``private_state`` argument), tool and user messages are untouched
+    none          no history (C2)
+    obs_stub      the content of past user messages (observations) replaced by ``OBS_STUB`` (C3)
+
+    The current observation is never part of ``history``; it is added by ``LLMPolicy.decide`` / ``build_messages``.
+    """
+    if condition not in HISTORY_CONDITIONS:
+        raise ValueError(f"unknown history condition {condition!r}; expected one of {HISTORY_CONDITIONS}")
+    if condition == "none":
+        return []
+    out = copy.deepcopy(history)
+    if condition == "no_reasoning":
+        for turn in out:
+            for m in turn:
+                if m.get("role") == "assistant":
+                    m["content"] = None if m.get("tool_calls") else ""
+    elif condition == "obs_stub":
+        for turn in out:
+            for m in turn:
+                if m.get("role") == "user":
+                    m["content"] = OBS_STUB
+    return out
+
+
+def build_messages(ctx: TurnCtx, persona: Optional[str] = None, condition: str = "full") -> list[dict[str, Any]]:
     """The message list LLMPolicy would send for this turn (system, last-window history, observation)."""
     system = ctx.system_prompt if persona is None else replace_persona(ctx.system_prompt, persona)
     user = {"role": "user", "content": _observation_message(ctx.obs, ctx.private_state, ctx.last_result)}
-    return [{"role": "system", "content": system}, *[m for t in ctx.history for m in t], user]
+    hist = transform_history(ctx.history, condition)
+    return [{"role": "system", "content": system}, *[m for t in hist for m in t], user]
 
 
 # ============================================================================================ sampling ===
@@ -543,12 +577,13 @@ def make_model_spec(model: str, base_url: str) -> Any:
 
 
 def generate_one(ctx: TurnCtx, persona: str, client: Any, model_spec: Any, tools: list[dict[str, Any]],
-                 seed: int) -> dict[str, Any]:
-    """One single-step generation through the engine's own LLMPolicy."""
+                 seed: int, condition: str = "full") -> dict[str, Any]:
+    """One single-step generation through the engine's own LLMPolicy. ``condition`` is a history condition
+    (``transform_history``); the current observation is built by ``LLMPolicy.decide`` and is never transformed."""
     from adlmarket.policies import LLMPolicy
     pol = LLMPolicy(SimpleNamespace(id=ctx.agent), model_spec, client, replace_persona(ctx.system_prompt, persona),
                     tools, ctx.window, STATE_CHARS, seed=seed, save_prompts=False, history_board="full")
-    pol.history = [list(t) for t in ctx.history]
+    pol.history = transform_history(ctx.history, condition)
     pol.private_state = ctx.private_state
     pol._last_result = ctx.last_result
     pol._turn = ctx.turn_index - 1
@@ -604,13 +639,13 @@ def build_config(personas: dict[str, str], *, run_id: str, lora: str, item_list:
 
 
 def gate_launch(cfg: Any, *, repo_root: Path, runs_dir: Path, registry_path: Path, caps_path: Path,
-                gpu_model: Optional[str], exclude: tuple[str, ...] = ()) -> Any:
+                gpu_model: Optional[str], exclude: tuple[str, ...] = (), milestone: str = MILESTONE) -> Any:
     """check_launch: persona hashes against the frozen registry (personas/ must be registered), then the
     lab cap of M2-diag through ticket 03's ``ledger_for``."""
     from .budget import ledger_for
     from .launch import check_launch
     from .registry import FrozenRegistry
-    ledger = ledger_for(gpu_model, MILESTONE, runs_dir, caps_path=caps_path, exclude_run_ids=exclude)
+    ledger = ledger_for(gpu_model, milestone, runs_dir, caps_path=caps_path, exclude_run_ids=exclude)
     return check_launch(cfg, ledger=ledger, registry=FrozenRegistry(registry_path, base_dir=repo_root),
                         base_dir=repo_root)
 
@@ -695,6 +730,10 @@ class _DiagManifest:
                         "exit_code": None, "wall_time_s": 0.0, "gpu_h": 0.0, "gpu_model": gpu_model,
                         "gpu_count": 1, "vllm_startup_s": startup_s}
         self.startup_s = startup_s
+        self.attempts = 0       # model calls started by this session
+
+    def note_attempt(self) -> None:
+        self.attempts += 1
 
     def elapsed_h(self) -> float:
         return sum(float(s.get("gpu_h") or 0) for s in self.prior) + (time.time() - self.t0 + self.startup_s) / 3600.0
@@ -702,7 +741,12 @@ class _DiagManifest:
     def write(self, status: Optional[str] = None, exit_code: Optional[int] = None) -> dict:
         from .manifest import build_manifest, write_manifest
         wall = time.time() - self.t0
-        self.session.update(wall_time_s=wall, gpu_h=(wall + self.startup_s) / 3600.0, ended_at=_now())
+        # R044 accounting bug: a session that made no call at all (e.g. --resume with the cap already
+        # reached, or nothing left to do) was still charged the vLLM start-up time. The start-up is only
+        # real GPU time once the session has used the server.
+        startup = self.startup_s if self.attempts > 0 else 0.0
+        self.session.update(wall_time_s=wall, gpu_h=(wall + startup) / 3600.0, ended_at=_now(),
+                            vllm_startup_s=startup)
         if status:
             self.session["status"] = status
         if exit_code is not None:
@@ -910,6 +954,7 @@ def run_diag(*, source_run: Path, personas: dict[str, str], out_dir: Path, repo_
             return
         p, tid, k = task
         ctx = ctx_by_tid[tid]
+        mf.note_attempt()
         gseed = random.Random(f"{seed}:{p}:{tid}:{k}").randrange(1, 2 ** 31)
         r = {"persona": p, "tid": tid, "k": k, "seed": gseed, **generate_one(ctx, persona_text[p], client, spec, tools, gseed)}
         with lock:

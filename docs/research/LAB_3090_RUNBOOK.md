@@ -186,6 +186,70 @@ tar czf ~/adl_return_r044_files.tar.gz -C runs R044                             
 - 本機：`python -m adlresearch.sync unpack adl_return_r044.tar.gz --runs-dir runs`；第二個 tar 解到 `runs/` 即可（內容相同的檔案會覆寫）。
 - **判讀不自動放行：** gate 全不過 → 依診斷修改候選文字（新名字、重新登記）重跑一次（同一個 1.0 h 上限內；要先確認帳本還剩多少，必要時回報使用者）；仍不過 → 停下回報，不進 R042。選定 v1 之後，R020 把它存成 `personas/strategy_v1_buyer.md` 並登記（§4.1），才可啟動 R042。
 
+### 4.1b R044b（M2-diag-b：context interference 探索性診斷；≤ 2.0 h，含 vLLM 啟動與失敗重跑）
+
+**探索性、看過 R044 後提出、不改變 §11.4；不設 gate，不啟動 R042。** 用 R011 的同一批 100 個回合，改變「送給模型的歷史」來找出 R044 失敗的機制（規格：`refine-logs/EXPERIMENT_PLAN.md` Round 2 修訂 §11.6；工具：`adlresearch/diag_ctx.py`）。正式作業不允許修改歷史管理，所以這些條件只是機制探針，不是可部署的架構。
+
+| 條件 | 對話內容 | 回合 | 生成數 |
+|---|---|---|---|
+| C0 | 完整歷史（沿用 R044 的 900 筆，不重跑） | 100 | 0 |
+| C0-drift | 完整歷史，只跑 B0、k = 0（環境檢查，先跑） | 100 | 100 |
+| C1 | 歷史 assistant 推理文字清空（保留工具呼叫含 `private_state`） | 32 | 288 |
+| C2 | 不帶歷史 | 100 | 900 |
+| C3 | 過去 observation 換成 `[past observation omitted]` | 100 | 900 |
+
+**前置**
+- 本機已有 `runs/R011`（來源）與 `runs/R044`（C0 的 `manifest.json`、`generations.jsonl`、`samples.jsonl`）；實驗室機器也要有這兩個目錄。
+- `experiments/lab_caps.yaml` 已有 `M2-diag-b: 2.0`（使用者 2026-12-10 設定，程式不改）。
+- persona 檔案與 R044 相同（B0 = `agents/example_student/buyer/persona_1.md`、`personas/diag_p_ab.md`、`personas/diag_p_ab_prime.md`）；不給 `--persona` 時，工具直接用 R044 manifest 記錄的路徑，hash 必須與 R044 相同，否則拒絕。
+- 其他 persona（P-A、P-B）不在本輪；`--persona` 只接受 B0、P-AB、P-AB′。
+
+**1. dry-run（不碰 GPU、不呼叫模型；先做）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.diag_ctx --dry-run
+```
+- 應見：`C0 imported ... 900 rows`、`samples hash sha256:d104a908…`（必須等於 R044）、`C1 turns 32 (sources {'B0': 32})`、`planned generations C0-drift 100, C1 288, C2 900, C3 900 (total 2188)`，以及各條件的平均 prompt 字元數（C2 約為 C0 的 51%、C3 約 62%）。
+- 寫出 `runs/R044b/samples.jsonl`、`c1_turns.json`、`dryrun.json`。**dry-run 不寫 manifest，不花時數。** 任何一項 hash 或參數不符，工具會拒絕並說明哪一項。
+
+**2. 啟動 vLLM（與 R044 完全相同的指令；不要加 prefix caching 相關參數）**
+```bash
+tmux new -s r044b
+vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85   --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder   --language-model-only --reasoning-parser qwen3 --max-num-seqs 64
+```
+- 看到 `Application startup complete` 後另開一個 tmux 視窗。下面每個 `--vllm-cmd` 都要把**實際使用的啟動指令**原樣貼進去（寫進 manifest，用來確認沒有新增 prefix caching）；含 `--enable-prefix-caching` 時工具會警告。
+
+**3. drift 階段（C0-drift：B0、k = 0、100 次，約 5 分鐘）**
+```bash
+python -m adlresearch.diag_ctx --stage drift --vllm-cmd "vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85 --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder --language-model-only --reasoning-parser qwen3 --max-num-seqs 64"
+```
+- 跑完立即判定並寫 `runs/R044b/drift.json`（§11.6.4，四項全部成立才通過）：
+  1. 每個回合的 `input_tokens` 與 R044 B0 k = 0 相同（100/100）；
+  2. 動作一致率（工具 + 商品 + 賣家）≥ 0.43；
+  3. V、D、R 的配對差（回合 bootstrap 2000 次）95% CI 都含 0；
+  4. 基礎設施失敗 0。
+- 工具印出每一項的數值與通過與否；**未通過時結束碼為 2，不要執行 main 階段**，回報哪一項沒過。是否改成在同一個 session 重跑完整 C0（900 筆，約 +0.45 h）由使用者決定。
+
+**4. main 階段（C1 288、C2 900、C3 900；約 65–70 分鐘）**
+```bash
+python -m adlresearch.diag_ctx --stage main --vllm-startup-min 0 --vllm-cmd "<同上>"
+```
+- 沒有 `drift.json` 或判定未通過時，工具拒絕執行。drift 與 main 若在同一個 vLLM session 內連續執行，main 的 `--vllm-startup-min` 用 0（啟動時間只記一次）；vLLM 重啟過就用預設值 10。
+- 開跑前依 3090 帳本檢查 `M2-diag-b`（已用 + 宣告的 `--budget-gpu-h`，預設 2.0 ≤ 上限）。用量達到 2.0 h（含啟動）、連續 10 次基礎設施失敗、或手動中斷，工具會停下並把 manifest 標成 `failed`／`interrupted`。
+- 中斷後用 `--resume --stage main` 續跑（只補沒做完的）；vLLM 沒重啟就加 `--vllm-startup-min 0`。已達上限或沒有東西可跑時，工具不新增 session、不記啟動時間。
+- 跑完自動分析，寫 `summary.json`、`summary.md`。
+
+**5. 分析（CPU，可重跑）與帶回本機**
+```bash
+python -m adlresearch.diag_ctx analyze runs/R044b          # summary.json / summary.md
+python -m adlresearch.diag_ctx analyze runs/R044           # runs/R044/context_sources.json（R044 失敗分析的正式版）
+python -m adlresearch.sync pack runs/R044b --out ~/adl_return_r044b.tar.gz          # manifest.json + summary.json（帳本用）
+tar czf ~/adl_return_r044b_files.tar.gz -C runs R044b                                # generations、samples、drift.json、summary.md
+```
+- 本機：`python -m adlresearch.sync unpack adl_return_r044b.tar.gz --runs-dir runs`；第二個 tar 解到 `runs/`。
+- `summary.md` 開頭固定寫明「探索性、看過 R044 後提出、不改變 §11.4」，列出 A1–A4 及所有比較（不挑選）、錯誤分類、token、描述性分組與 §11.6.6 的解讀限制（長度混淆、格式示範、殘留過期資訊、沒有顯著效果不代表 persona 無效）。
+- **判讀不自動放行：** 任何結果都不改變 §11.4 對 R044 的判定，也不能單獨啟動 R042；要改變 R042 的前提，必須另外修訂計畫並由使用者核准。
+
 ### 4.2 R042（pilot，≈ 2.5 h 內）
 ```bash
 cd ~/adl && source .venv/bin/activate

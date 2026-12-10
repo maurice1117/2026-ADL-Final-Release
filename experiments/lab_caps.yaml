@@ -3,5 +3,6 @@
 # 25 GPU-h Colab cap. Caps are hard limits and include failed sessions (EXPERIMENT_PLAN Round 2 D3, §5).
 milestones:
   M2-diag: 1.8   # R044 offline diagnostic; set 1.0 on 2026-12-10, raised to 1.8 the same day on the user's instruction (first session hit 1.0 at 970/1500)
+  M2-diag-b: 2.0  # R044b context-interference diagnostic (EXPERIMENT_PLAN Round 2 §11.6); set by the user on 2026-12-10
   M4-pilot: 2.5
   M4-main: 16.0
