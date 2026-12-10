@@ -16,7 +16,7 @@
 | R031 | M3 | train | Official-SFT buyer | Train（95/5） | val-loss | MUST | DEFERRED（2026-12-09） | 1.5–4 GPU-h 同上。 |
 | R040 | M4 | main | B0–B3 seller 同場（12 + 3 TA） | E1，rotate on，15 個市場 | 錨點分數、相對 TA 差、失敗分類 | MUST | DEFERRED（2026-12-09） | 4–7.5 GPU-h Round 2 M4 只做 buyer；seller 無失敗證據。 |
 | R041 | M4 | main | B0–B3 buyer 同場（12 + 3 TA） | E1，rotate on，10 個市場 | 同上 | MUST | SUPERSEDED（2026-12-09） | 2.5–5 GPU-h 由 R042（pilot）、R043（main）取代：只比較 B0 vs B1。 |
-| R044 | M2-diag | 離線診斷 | B0、P-AB、P-AB′、P-A、P-B，單步生成 × 3 次取樣 | E1（R011 觀察 100 回合） | V、D、R、W、N（計畫 Round 2 §11.3） | MUST | TODO | 2026-12-10 新增（D8）。3090 ≤ 1.0 h（2026-12-10 確認）；在 R042 之前；不是確認性證據 |
+| R044 | M2-diag | 離線診斷 | B0、P-AB、P-AB′、P-A、P-B，單步生成 × 3 次取樣 | E1（R011 觀察 100 回合：89 有正候選 + 11 沒有，2026-12-10 核准） | V、D、R、W、N（計畫 Round 2 §11.3） | MUST | TODO | 2026-12-10 新增（D8）。3090 ≤ 1.0 h（2026-12-10 確認）；在 R042 之前；不是確認性證據 |
 | R042 | M4-pilot | pilot | B0×3 + B1×3 + TA×3 錨點 + TA×1 補位（buyer） | E1，rotate off，2 個市場 | surplus 差、M_dup、M_miss（2026-12-10 新定義）、M_fail、M_qv、no_call、σ_B1、每市場時間 | MUST | TODO | 3090 ≤ 2.5 h。Go/No-Go 見計畫 Round 2 §6；不通過可修訂 persona 一次 |
 | R043 | M4-main | main（確認性） | 同 R042 | E2 × 8 + E3 × 8，rotate off，16 個市場 | 主判定：surplus 差 ≥ $20 且 CI 不含 0；機制：M_dup ≤ −$20、M_miss ≤ −15 pp | MUST | TODO | 3090 ≤ 16 h；pilot 重算後 > 20 個 block 先回報 |
 | R050 | M4+ | robustness | B0–B3 兩角色 | E2、E3，rotate off | 同上 | NICE（結果模糊時才跑） | SUPERSEDED（2026-12-09） | ≈ 10 個市場。E2、E3 已改為 R043 的確認性評估。 |

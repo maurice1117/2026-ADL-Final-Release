@@ -527,7 +527,7 @@ seller persona、M3（SFT）、thinking on、persona 長度對照組、holdout �
 所有版本一律 `qty: 1`；沒有剩下的候選就 `wait`，並寫明「沒花的錢不算損失」。
 
 ### 11.3 設定與計分
-- **資料**：`runs/R011` 的 E1 buyer 回合（B0 與 TA 都用），固定 seed 分層抽樣：80 個「至少有一個期望淨賺 > 0 的候選」的回合 + 20 個「沒有」的回合。
+- **資料**：`runs/R011` 的 E1 buyer 回合（B0 與 TA 都用），固定 seed 分層抽樣：~~80 個「至少有一個期望淨賺 > 0 的候選」的回合 + 20 個「沒有」的回合~~。**2026-12-10 修訂（使用者核准，任何生成之前）**：R011 的 298 個可抽回合中只有 11 個沒有正候選，改為取全部 11 個 + 89 個有正候選的回合，總數 100（seed 0，samples hash 記於 ticket 07）。所有 persona 用同一批回合，成對比較不受影響；W（錯誤等待）以外的指標不受影響，「該等時有沒有等」只有 11 個回合 × 3 次取樣，結論較弱。
 - **Prompt**：
   - 取 `agents.jsonl` 的 system prompt，只替換 `<<<PERSONA_SECTION>>>` 段落；
   - 用與引擎相同的方式（`adlmarket/prompts.py` 的 `observation_message`、最近 6 回合）從 `events.jsonl` 重建對話。無法精確重建的部分記錄為偏差。
@@ -568,6 +568,7 @@ seller persona、M3（SFT）、thinking on、persona 長度對照組、holdout �
 2. D7：M_miss 改為只計選品錯誤（§4.2）。
 3. D8：R042 前先做離線診斷 R044（§11）。
 4. M2-diag 的 3090 上限 1.0 h（§5）。
+5. R044 抽樣改為 89 + 11（§11.3）。
 
 ## Final Checklist
 - [x] 每個實驗對應一個 claim（C1、C2）
