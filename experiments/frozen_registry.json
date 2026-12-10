@@ -29,6 +29,30 @@
       "kind": "item_list",
       "path": "scenarios/generated/items_H3.json",
       "sha256": "sha256:523d17e81efe856ef4c8215e4915888c613c76e99aaf1dbaa62998df42067ad9"
+    },
+    "diag_p_a": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/diag_p_a.md",
+      "sha256": "sha256:309a1ad84c6339c502e1edb379881ec4c98aa80d1ea5979efb2f0c5fa2998a47"
+    },
+    "diag_p_ab": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/diag_p_ab.md",
+      "sha256": "sha256:a49c8da922d5c3d8ec888b716cd2eba617e87a301d71bdcafb7c3a63d62b7f95"
+    },
+    "diag_p_ab_prime": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/diag_p_ab_prime.md",
+      "sha256": "sha256:b655c2716142249b8e607d509f6c2c07b9e5c435fd4ca09c9522c93c75e76f55"
+    },
+    "diag_p_b": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/diag_p_b.md",
+      "sha256": "sha256:172e59e3ce991d546eaf854b6b7a45a6b95c6980efd9ab2f38b9d4743c9dff3f"
     }
   },
   "schema": "adlresearch.frozen_registry/1"
