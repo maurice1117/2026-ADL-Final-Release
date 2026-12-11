@@ -389,3 +389,30 @@ def test_combined_refused_with_fewer_than_two_rules(repo, monkeypatch):
     _run(repo, "precheck", count=count)
     with pytest.raises(ConfigError, match="needs >= 2"):
         _run(repo, "combined")
+
+
+# ============================================================ private_state replay rule (lab precheck #2) ===
+
+def test_written_state_reads_the_raw_call():
+    assert diag.written_state({"raw_arguments": '{"qty": 1, "private_state": "note"}'}) == ("note", True)
+    assert diag.written_state({"raw_arguments": '{"qty": 1}'}) == (None, True)
+    assert diag.written_state({"raw_arguments": '{"private_state": null}'}) == (None, True)
+    assert diag.written_state({"raw_arguments": '{"private_state": {"a": 1}}'}) == ('{"a": 1}', True)
+    assert diag.written_state({"raw_arguments": 'junk {"private_state": "x"} tail'}) == ("x", True)
+    assert diag.written_state({}) == (None, False)
+    with pytest.raises(ValueError):
+        diag.load_contexts(REPO_ROOT / "runs" / "R011", state_args="nope")
+
+
+@needs_runs
+def test_engine_rule_drops_state_the_model_did_not_write(local):
+    """Lab precheck 2026-12-12: R045a e1 B0_r3 wrote private_state at tick 1 only; the legacy replay put it into
+    every later tool call (+24 tokens per history turn, 14 mismatches)."""
+    ctxs, _, _ = local
+    c = ctxs["R045a:e1_m0/B0_r3_buyer_p1/10"]
+    calls = [m for t in c.history for m in t if m.get("tool_calls")]
+    with_state = [json.loads(m["tool_calls"][0]["function"]["arguments"]).get("private_state") for m in calls]
+    assert all(s is None for s in with_state)            # ticks 4-9: the model wrote no state
+    legacy = {f"R045a:{x.tid}": x for x in diag.load_contexts(SRC["R045a"]) if x.agent.startswith("B0_")}
+    lc = [m for t in legacy["R045a:e1_m0/B0_r3_buyer_p1/10"].history for m in t if m.get("tool_calls")]
+    assert all("private_state" in json.loads(m["tool_calls"][0]["function"]["arguments"]) for m in lc)

@@ -102,3 +102,10 @@
 ### 實驗室 precheck 第 1 次（2026-12-12）：INVALID，工程錯誤已修
 - 185/185 個 context 的 rebuilt 都是 2（recorded 7,6xx–22,6xx）。原因：新版 transformers 的 `apply_chat_template(tokenize=True)` 回傳 BatchEncoding，`len()` 是鍵的數量（`input_ids`、`attention_mask`），不是 token 數。
 - 修正：`chat_token_counter` 先以 `tokenize=False` 渲染文字，再用 `tok(text, add_special_tokens=False)` 編碼計數（與 vLLM chat endpoint 的做法相同）；回歸測試 `test_chat_token_counter_counts_tokens_not_keys`。不是研究結果；修好後重跑 precheck。
+
+### 實驗室 precheck 第 2 次（2026-12-12）：INVALID，重建規則錯誤已修
+- 171/185 相符；14 筆不符全部是 R045a e1 B0_r3，差值 24、96、120、144（每回合歷史 +24，視窗滿 6 回合後固定）。
+- 原因：`diag.load_contexts` 在 state 非空時一律把 `private_state` 放進歷史工具呼叫；`LLMPolicy` 只在模型該次呼叫有寫時才放（值也是原樣、不截斷）。該 agent 只在 tick 1 寫了 state。
+- 修正：`diag.written_state` 從記錄的 `raw_arguments`（或文字解析的呼叫）判斷；`load_contexts(state_args="engine")` 只供 R046 使用；預設 `legacy` 不變，R044／R044b 可照原紀錄重現。本機核對：R046 選中的 185 個 context 只有這 14 筆改變。
+- R044／R044b：100 個抽樣回合中 3 個（TA 來源）當時的重播 prompt 與市場不同；記在計畫 §14.8，不改判定。
+- 測試：`test_written_state_reads_the_raw_call`、`test_engine_rule_drops_state_the_model_did_not_write`；全部測試結束碼 0。

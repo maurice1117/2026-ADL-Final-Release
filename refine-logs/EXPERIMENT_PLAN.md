@@ -1149,6 +1149,10 @@ B0 原文：`You are a careful buyer: compare sellers and buy only below what an
   3. 唯一必要的檢查是工程正確性，放在 CPU 前檢（下一項），不花 GPU。
 - **CPU 工程前檢**（上 GPU 前；不過即 INVALID）：用 Qwen3.5-4B 的 tokenizer 與 chat template，對 R046a、R046b 抽到的每個 context 重建 S0 prompt，計算 token 數，與 R045a、R011 的 `inference.jsonl`／events 記錄的 `input_tokens` 比對，100% 相同才通過。
 - 停止條件：達上限；連續 10 次基礎設施失敗（沿用 R044）；使用者中斷。停下後以 `--resume` 續跑。
+- **工程前檢紀錄（2026-12-12，實驗室；都是 INVALID，不是研究結果）**
+  1. 第 1 次：185/185 不符，rebuilt 全為 2。token 計數程式取了 BatchEncoding 的鍵數；已修正。
+  2. 第 2 次：171/185 相符；14 筆不符，全部是 R045a e1 B0_r3，每回合歷史多 24 token。原因：重建歷史時，只要 agent 有 state，就把 `private_state` 放進每一次工具呼叫；引擎（`LLMPolicy`）只在模型**該次有寫**時才放。已改為依記錄的原始呼叫文字重建（`diag.load_contexts(state_args="engine")`）；本機核對，改變的正好是這 14 筆。
+  - **對 R044／R044b 的影響（事實紀錄，不改任何判定）**：它們用舊規則重建；100 個抽樣回合中有 3 個（皆為 TA 來源歷史）重播的 prompt 與市場實際送出的不同（多出模型當回合沒寫的 `private_state`）。R044b 的 C0-drift 比較的是兩次重建彼此一致，抓不到這一點。R044／R044b 的工具保留舊規則，以便重現原紀錄。
 
 ### 14.9 與 LoRA 研究的協調
 - R045b（P-AB 的 263 個決策）整份保留為 LoRA 的 held-out，本輪與之後的 persona 選擇都不讀取。

@@ -213,10 +213,48 @@ class _Replay:
         self.pending_call_id: Optional[str] = None
         self.skipped = False
         self.turn = 0
+        self.state_fallbacks = 0
 
 
-def load_contexts(run_dir: str | Path) -> list[TurnCtx]:
-    """Every buyer turn of every market of a recorded run, with the conversation the agent saw."""
+STATE_ARG_RULES = ("legacy", "engine")
+
+
+def written_state(llm: dict[str, Any]) -> tuple[Optional[str], bool]:
+    """(the ``private_state`` the model wrote in this turn's call, or None; whether that is known).
+
+    ``LLMPolicy.decide`` puts ``private_state`` into the history's tool call only when the model passed it in
+    THIS call (``args.pop("private_state", None) is not None``), with the value as written (not truncated;
+    a non-string is JSON-encoded). Known from the recorded raw call text (``raw_arguments``, or the reply text
+    when the call was parsed from text)."""
+    from adlmarket.policies import _json_objects, parse_text_call
+    raw = llm.get("raw_arguments")
+    obj: Any = None
+    if isinstance(raw, str):
+        try:
+            obj = json.loads(raw)
+        except ValueError:
+            obj = next(_json_objects(raw), None)
+    elif llm.get("parsed_from_text"):
+        pc = parse_text_call(llm.get("text") or "")
+        obj = pc[1] if pc else None
+    else:
+        return None, False
+    if not isinstance(obj, dict) or obj.get("private_state") is None:
+        return None, True
+    s = obj["private_state"]
+    return (s if isinstance(s, str) else json.dumps(s, ensure_ascii=False)), True
+
+
+def load_contexts(run_dir: str | Path, state_args: str = "legacy") -> list[TurnCtx]:
+    """Every buyer turn of every market of a recorded run, with the conversation the agent saw.
+
+    ``state_args`` decides the ``private_state`` argument of the replayed assistant tool calls:
+    ``legacy`` (R044, R044b; kept so their recorded runs reproduce): whenever the state after that turn is
+    non-empty. ``engine`` (R046, plan §14.8): exactly as ``LLMPolicy`` did, only when the model wrote it in that
+    call (``written_state``); falls back to ``legacy`` for a turn with no recorded raw call text.
+    """
+    if state_args not in STATE_ARG_RULES:
+        raise ValueError(f"state_args must be one of {STATE_ARG_RULES}")
     run = Path(run_dir)
     mkts = sorted((run / "markets").glob("*/events.jsonl"))
     if not mkts:
@@ -275,8 +313,16 @@ def load_contexts(run_dir: str | Path) -> list[TurnCtx]:
             if tool:
                 rp.pending_call_id = f"call_{rp.turn}"
                 call_args = dict(e.get("args") or {})
-                if rp.private_state:
-                    call_args["private_state"] = rp.private_state
+                if state_args == "legacy":
+                    if rp.private_state:
+                        call_args["private_state"] = rp.private_state
+                else:
+                    written, known = written_state(llm)
+                    if not known:                 # no raw call text recorded: fall back to the legacy rule
+                        written = rp.private_state or None
+                        rp.state_fallbacks += 1
+                    if written is not None:
+                        call_args["private_state"] = written
                 pending = [user, {"role": "assistant", "content": llm.get("text") or None, "tool_calls": [{
                     "id": rp.pending_call_id, "type": "function",
                     "function": {"name": tool, "arguments": json.dumps(call_args, ensure_ascii=False)}}]},

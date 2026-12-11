@@ -159,7 +159,7 @@ def load_sources(paths: dict[str, Path]) -> dict[str, TurnCtx]:
     out: dict[str, TurnCtx] = {}
     for run, path in paths.items():
         check_source(run, path)
-        for c in diag.load_contexts(path):
+        for c in diag.load_contexts(path, state_args="engine"):
             if c.agent.startswith("B0_") and c.recorded.get("outcome") == "accepted":
                 out[f"{run}:{c.tid}"] = c
     return out
