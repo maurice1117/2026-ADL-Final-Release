@@ -1036,6 +1036,139 @@ seller persona、M3（SFT）、thinking on、persona 長度對照組、holdout �
 
 **Go/no-go 結果與使用者決定（2026-12-11）**：§13.7a 判定 GO（R045b e0 vs R011 e0；M_dup −$83.3、M_miss −0.338、no_call 0.022；工程檢查全過；0.90 GPU-h）。已花 2.74 GPU-h（R045a 1.84，其中 1.31 為斷線 session；R045b 0.90）；9 個市場全跑估約 8.9 h，超過上限 8.5。使用者決定：先跑完 R045b（e1、e2）與 R045a（e1、e2），即主要比較 P-AB vs B0 的 3 個 configuration（累計約 6.2 h）；R045c（P-AB′）延後，看過這 6 個市場後再決定，要跑時須由使用者把上限調到約 9.5 h。§13.6 的模式定義不變；R045c 未跑時，P-AB′ 的模式判定記為「未執行」。
 
+**使用者決定（2026-12-12，§14 討論 Q9）**：R045c **取消**。理由是資源與研究方向的決策：下一輪改為單一機制的短規則（§14），P-AB′ 不在任何分支中。這不是 P-AB′ 有效或無效的結論；§13.6 對 P-AB′ 的判定維持「未執行」。日後需要時另行登記。
+
+## 14. R046：Mechanism-driven 離線重播（2026-12-12 新增，**看過 R045 結果與 §13.12.1 失敗分析後提出**；使用者逐題核准，見 §14.10）
+
+**定位**
+- 探索性、機制辨識，加上篩選可部署的對策。不是確認性實驗，不選 v1，不改 §4、§11.4、§11.6、§13 的任何門檻或判定。
+- 只用固定 context 的配對重播；context 的歷史是 R045a 中 B0 **自己的**歷史（補上 R044b「重播別人歷史」的缺口）。
+- 規則限制不變：不改歷史管理（§11.6 定位）。S1 是機制對照，不可部署；可部署的只有 persona 文字。
+- 編號：R046a（A-off，Track A）、R046b（B-off，Track B）、R046c（合併版檢查，條件式）；里程碑 `M2-diag-c`。
+
+### 14.1 依據 [資料]
+- §13.12：P-AB − B0 的 surplus 差 +0.9／−50.8／+176.7（高度不穩定）；P-AB 的 qty > 1 在 9/9 個 agent-market 都是 0。
+- §13.12.1：
+  - B0 的大量重買在 tick 2 決定，出現在 12 個 agent-market 中的 3 個；R011 e0 與 R045a e0 是同一個 configuration，卻只有前者出現 → 可能有很大的抽樣成分。
+  - 兩個 persona 都會在推理中重寫已過期的效用值後重買（P-AB 69%、B0 52%）。
+  - P-AB 的輸出 token 是 B0 的 2 倍，e1 有 6 次 `round_budget_used` 強制 wait。
+- 2026-12-12 CPU 核對：
+  - E1（R010、R011、R045a、R045b）216 個商品的 `utility` 全部只有 1 個元素：每個商品只有第 1 件有效用，所以在 E1 中「一次只買 1 個」沒有機會成本。grading 市場是否相同未知。
+  - R045a 270 個 focal 決策中有 244 個、R045b 263 個中有 220 個，看板上有「自己買過、已不在 `utility_of_next_unit`」的商品，且該商品出現在自己先前的推理文字中 → 高風險情境幾乎是常態，不另外篩選。
+- R044b A1（別人的歷史，32 回合）：清空推理讓 P-AB 的 D −0.184 [−0.352, −0.026]，但 R_excl_dup 上升。
+- 文獻（只讀摘要層級）：
+  - 多輪 agent 會把自己先前的回覆當 few-shot 範例模仿，context 越長越強（Conversational inertia，arXiv 2602.03664，ICML 2026）。
+  - prompt 中要求忽略無關資訊有部分效果（Shi et al. 2023，arXiv 2302.00093）。
+  - 遮掉舊 observation 與摘要效果相當（arXiv 2508.21433；本專案不可部署，只作背景）。
+
+### 14.2 假說
+| 代號 | 假說 | 檢驗 |
+|---|---|---|
+| H-A1 | B0 在 tick 2 有非零的 qty > 1 機率；B0-q1 降低它 | R046a tick 2 |
+| H-A2 | 歷史中已有 qty > 1 示範時（大量重買狀態），B0 會延續；B0-q1 仍能降低它 | R046a 大量重買 context |
+| H-B1 | 清空自己的推理文字（S1）降低 D | R046b S1 − S0（機制，不可部署） |
+| H-B2 | 指示只用當前 `utility_of_next_unit`、不用舊數字與固定效用表（P-ignore）降低 D | R046b P-ignore − S0 |
+| H-B3 | 要求只輸出工具呼叫（P-terse）降低 D 與 output token | R046b P-terse − S0 |
+
+### 14.3 Persona（附加在 B0 原文之後，以一個換行分隔；B0 原文不改）
+B0 原文：`You are a careful buyer: compare sellers and buy only below what an item is worth to you.`（`agents/example_student/buyer/persona_1.md`）
+
+| 名稱 | 附加文字 |
+|---|---|
+| B0-q1 | `Always buy exactly 1 unit at a time: use buy_listed with qty 1.` |
+| P-ignore | `Decide from your current observation only. A product's value is its number in you.utility_of_next_unit right now. Numbers written in your earlier turns may be out of date: do not reuse them. The utility table in your situation does not change when you buy; do not use it for value.` |
+| P-terse | `Reply with the tool call only. Do not write explanations or reasoning text.` |
+| 合併版（R046c） | B0 原文 + 通過 §14.6 的附加文字，依固定順序 q1 → ignore → terse 串接 |
+
+- 文字在使用者確認後凍結，hash 寫入 `experiments/frozen_registry.json`；看到任何 R046 結果後不得修改。
+
+### 14.4 設計
+**R046a（A-off）**：B0 vs B0-q1。
+- tick 2 context：R011 e0 與 R045a 的 12 個 B0 agent-market 各自的第一個 tick 2 決策，共 12 個；每個（context × persona）取樣 20 次。
+  - 2026-12-12 釐清：討論 Q4 時列的 21 個含 P-AB 的 9 個，但 Q7 決定 R045b 整份保留給 LoRA 當 held-out，所以 tick 2 只用 B0 的 12 個。
+- 大量重買 context：R011 e0 r3、R045a e2 r1、r3 這 3 個 agent-market 在 tick 2 之後的決策，每個 agent-market 依回合分層抽 20 個，共 60 個；每個取樣 3 次。
+- 主要指標：qty > 1 比例（§13.5，生成的 `buy_listed` 參數 qty > 1）。
+
+**R046b（B-off）**：基底 B0。條件：
+| 條件 | persona | 歷史 |
+|---|---|---|
+| S0 | B0 | 原樣（`full`） |
+| S1 | B0 | 清空推理文字（`no_reasoning`，同 R044b C1） |
+| P-ignore | P-ignore | 原樣 |
+| P-terse | P-terse | 原樣 |
+- context：只用 R045a，依 9 個 agent × 5 個回合分層、每格隨機抽 3 個，共 135 個；抽樣 seed 與抽到的 context 清單 hash 寫入 manifest。R045b 不讀取。
+- 每個（context × 條件）取樣 3 次。生成設定同 R044：temp 0.7、top_p 0.95、thinking 關閉、max_tokens 8192；種子格式 `{seed}:{condition}:{tid}:{k}`，各條件共用。
+- S1 也近似「P-terse 長期下來的歷史」；重播無法觀察 P-terse 對未來歷史的回饋，只能由市場驗證。
+
+**R046c（合併版檢查，條件式）**：只有 ≥ 2 條規則通過 §14.6 時才跑。合併版 persona，用與 R046a、R046b 相同的 context、取樣數與種子。
+
+### 14.5 指標（全部沿用既有定義；新指標只作描述）
+- 主要：
+  - R046a：qty > 1 比例（B0-q1 − B0）。
+  - R046b：D（§11.3）的配對差（條件 − S0）。
+- 安全檢查：V、W（§11.3）的配對差。
+- 描述（不進判定）：
+  - R、R_excl_dup、N；§11.6.5 的 8 類錯誤分類；
+  - output token、input token；
+  - **stale-copy rate**（新，只描述）：購買了不在當前 `utility_of_next_unit` 的商品，且該商品 ID 出現在**實際送出的 prompt** 的歷史 assistant 文字中，這類生成所佔比例。S1 的歷史文字已清空，所以依定義為 0；比較時只看 S0、P-ignore、P-terse。
+- 統計：每個（條件、context）先平均取樣，再以 context 為單位 bootstrap 2000 次，報點估計與 95% percentile CI（同 R044b）。不做多重比較校正，因為不作研究結論；所有比較全部列出。
+- 離線重播看不到缺貨失敗（同回合搶購是市場動態），這一點只能由市場回答。
+
+### 14.6 判斷規則（事前登記；不新設數值門檻）
+只決定「是否列為市場候選」，不是 persona 有效或無效的結論。
+- **B0-q1**：tick 2 與大量重買兩組 context 的 qty > 1 差，95% CI 都完全 < 0；而且 V、W 的差都沒有「CI 完全落在變差方向」（V 完全 < 0、W 完全 > 0）。
+  - 若某一組 context 中 B0 的 qty > 1 生成少於 5 次，該組記為「無法判定」，由另一組判斷；兩組都無法判定時，B0-q1 不列為候選，回報後由使用者決定。
+- **P-ignore、P-terse**：D 的差的 95% CI 完全 < 0，而且 V、W 同上。
+- **S1**：不可部署，只用來解讀 H-B1，不列候選。
+- **R046c**：合併版要對 §14.4 每一組 context，在各規則原本的主要指標上同樣通過，並通過 V、W 檢查；否則退回「只上一個」：通過者中，主要指標效果量（點估計的絕對值）最大的那一個。
+
+### 14.7 分支（之後的步驟都要另外登記並由使用者核准上限）
+| 結果 | 下一步 |
+|---|---|
+| ≥ 2 條規則通過 | 跑 R046c；通過 → 合併版上市場；不通過 → 效果最大的單一規則上市場 |
+| 恰好 1 條通過 | 該規則上市場 |
+| 都沒通過 | 不跑市場；回報，討論是否轉向 LoRA |
+| 工程前檢未過 | INVALID，修好後才上 GPU（不是研究結果） |
+- 市場實驗：候選 persona 跑 seed 0 的 e0–e2 三個市場（約 2.4 GPU-h），以 R045a 為 B0 對照，不重跑 B0。成功條件與讀法另行登記；3 個 configuration 看不出 surplus 差，主要讀取自產歷史迴圈中的機制指標（qty > 1、D、stale-copy、W、`no_stock`、output token）。
+
+### 14.8 成本、上限與分段 gate [估]
+| 項目 | 生成數 | 平均輸入（估） | 時間（估） |
+|---|---|---|---|
+| R046a tick 2 | 12 × 2 × 20 = 480 | 約 7k | 約 0.2 h |
+| R046a 大量重買 | 60 × 2 × 3 = 360 | 約 19k | 約 0.4 h |
+| R046b | 135 × 4 × 3 = 1,620 | 約 19k（S1 較短） | 約 1.5 h |
+| vLLM 啟動 | — | — | 約 0.17 h |
+| **小計（必跑）** | 2,460 | | **約 2.2 h** |
+| R046c（條件式） | 12 × 20 + 60 × 3 + 135 × 3 = 825 | | 約 0.6 h |
+- 依據：R044 實測 prefill 約 5,200 token/s，瓶頸在 prefill；R045 每次呼叫平均輸入約 19k（`agent_markets.csv`）。
+- **上限**：新里程碑 `M2-diag-c`，2.5 GPU-h，硬上限，含失敗 session；由使用者寫入 `experiments/lab_caps.yaml`。
+- 必跑部分約 2.2 h，R046c 約 0.6 h，合計可能超過 2.5 h。R046c 若剩餘上限不足：停下回報，由使用者決定提高上限或改為「只上一個」。
+- **分段 gate：無**。理由：
+  1. R046a 與 R046b 回答獨立的問題，任一段的結果都不改變另一段的資訊價值；
+  2. 全部是一次性的離線重播，沒有「前段資料之後接續使用」的結構；
+  3. 唯一必要的檢查是工程正確性，放在 CPU 前檢（下一項），不花 GPU。
+- **CPU 工程前檢**（上 GPU 前；不過即 INVALID）：用 Qwen3.5-4B 的 tokenizer 與 chat template，對 R046a、R046b 抽到的每個 context 重建 S0 prompt，計算 token 數，與 R045a、R011 的 `inference.jsonl`／events 記錄的 `input_tokens` 比對，100% 相同才通過。
+- 停止條件：達上限；連續 10 次基礎設施失敗（沿用 R044）；使用者中斷。停下後以 `--resume` 續跑。
+
+### 14.9 與 LoRA 研究的協調
+- R045b（P-AB 的 263 個決策）整份保留為 LoRA 的 held-out，本輪與之後的 persona 選擇都不讀取。
+- 第一批（本節登記後）：失敗分類（大量重買、抄舊效用、缺貨重試、token 預算耗盡）、R045b 保留、§11.3 指標與 oracle 定義、stale-copy rate 的定義，寫入 `docs/research/PERSONA_TO_LORA_HANDOFF.md` 並通知 LoRA session。
+- 第二批（R046 結果後）：R046 的 context 清單、生成與結果。
+- 不提供：P-AB 完整策略作為訓練目標；缺貨感知標籤（需另行登記）。
+
+### 14.10 使用者決定（2026-12-12，GRILL-ME 逐題）
+1. Q1：先做離線機制重播，不先跑市場。
+2. Q2：B-off 以可部署為主：S0、S1、P-ignore、P-terse，基底 B0。
+3. Q3：判斷只用既有的 D、V、W；stale-copy rate 只作描述。
+4. Q4：A-off 重播 tick 2 與大量重買 context；組合 persona 延後。
+5. Q5：`M2-diag-c` 上限 2.5 GPU-h；分段 gate 無；CPU 工程前檢。
+6. Q6：三段附加文字如 §14.3；P-ignore 也點名固定效用表。
+7. Q7：只用 R045a 的 135 個 context；R045b 保留給 LoRA。
+8. Q8：通過的規則合併上市場，先做合併版離線檢查，不過則退回只上一個。
+9. Q9：R045c 取消（§13.11）。
+10. Q10：與 LoRA 分兩次分享。
+11. Q11：R045 紀錄已 commit（`206ee65`）。
+
 ## Final Checklist
 - [x] 每個實驗對應一個 claim（C1、C2）
 - [x] 主判定沿用事前登記的規則，未事後修改
@@ -1052,3 +1185,4 @@ seller persona、M3（SFT）、thinking on、persona 長度對照組、holdout �
 - [x] R045 的分析規則、模式定義、停止條件與擴大樣本依據在任何 R045 結果之前寫好（§13.6、§13.7）
 - [x] 使用者核准 §13.11 的五項（2026-12-11）
 - [x] R045 的 go/no-go 規則（§13.7a）在檢視任何 R045 市場結果之前登記（D11）
+- [x] R046（§14）明確登記為看過 R045 與 §13.12.1 後的探索性實驗；假說、條件、指標、判斷規則、分支、成本與「分段 gate：無」及理由，都在任何 R046 生成之前寫好（2026-12-12，使用者逐題核准）
