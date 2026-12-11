@@ -353,3 +353,48 @@ python -m adlresearch.sync pack runs/R045a runs/R045b runs/R045c --include-trans
 - **改為 go/no-go 之前已開跑的 R045a**（commit 5f380c0）：按 Ctrl-C 停下即可，已完成的市場會保留；GO 之後用 `--resume` 接續。新 commit 只改 `adlresearch`（暫停選項與 gate），`adlmarket` 未變，市場行為相同；`summary.md` 的「同一 commit」會顯示否，這是預期的。
 - **輸出**：`runs/R045_analysis/` 有 `summary.md`、`summary.json`、`markets.csv`（每個 run × configuration）、`agent_markets.csv`、`rounds.csv`（逐回合）、`turns.csv`（每個 focal 決策：observation → action → result 的欄位與 §11.3 分數）。完整 trajectory 在 `runs/R045?/markets/*/events.jsonl`（sync 需加 `--include-transcripts` 才會打包；R011 的 events.jsonl 約 2 MB／市場）。
 
+
+## 6. R046（M2-diag-c：mechanism-driven 離線重播；計畫 Round 2 §14、ticket 10；上限 2.5 GPU-h）
+
+**探索性、看過 R045 後提出。判斷只決定是否列為市場候選，不是 persona 有效或無效的結論。** 用 R011 e0 與 R045a 的 B0 **自己的**歷史重播單步決策：R046a 比較 B0 與 B0-q1（一次只買 1 個），R046b 比較 S0、S1（清空自己的推理）、P-ignore、P-terse。**不讀 R045b**（保留給 LoRA 當 held-out；工具會拒絕）。分段 gate：無（§14.8）。
+
+**前置**
+- 實驗室機器上要有 `runs/R011`、`runs/R045a`（含 `markets/*/events.jsonl`）。
+- **使用者**在 `experiments/lab_caps.yaml` 加上 `M2-diag-c: 2.5`（程式不改這個檔；沒有這行時 main 會被帳本拒絕）。
+- persona：`personas/r046_b0_q1.md`、`r046_p_ignore.md`、`r046_p_terse.md`（已登記凍結）。
+
+**1. CPU 工程前檢（不需 GPU，但需要 vLLM venv 裡的 transformers 與 Qwen3.5-4B 的 tokenizer；不得略過）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.replay46 --stage precheck
+```
+- 重建每個被選中 context 的 S0 prompt，計算 token 數，與當時記錄的 `input_tokens` 逐筆比對；**100% 相同才通過**，寫 `runs/R046/precheck.json`。
+- 不通過：結束碼 2，判 **INVALID**（工程問題，不是研究結果）；把 `precheck.json` 帶回來，不要跑 main。
+
+**2. dry-run（不呼叫模型）**
+```bash
+python -m adlresearch.replay46 --dry-run
+```
+- 應見：`selection {'a_tick2': 12, 'a_bulk': 60, 'b': 135} (9 agent-markets in b); hash sha256:65247e88…`、`planned {'a_tick2': 480, 'a_bulk': 360, 'b': 1620} (total 2460)`、`estimated 2.15 GPU-h without start-up`。
+
+**3. 啟動 vLLM（與 R044／R044b 相同的指令）後跑 main（R046a + R046b，約 2.2 h）**
+```bash
+vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85   --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder   --language-model-only --reasoning-parser qwen3 --max-num-seqs 64
+python -m adlresearch.replay46 --stage main --vllm-cmd "<實際使用的 vllm 啟動指令>"
+```
+- 沒有通過的 `precheck.json` 時拒絕執行。達上限（2.5 h，含啟動）、連續 10 次基礎設施失敗或中斷 → 停下；用 `--resume --stage main` 續跑（vLLM 沒重啟就加 `--vllm-startup-min 0`）。
+- 跑完自動分析，寫 `runs/R046/summary.json`、`summary.md`，最後一行印出 §14.7 的分支。
+
+**4. 只有分支是 `combined_pending`（≥ 2 條規則通過）才跑 R046c**
+```bash
+python -m adlresearch.replay46 --stage combined --vllm-startup-min 0 --vllm-cmd "<同上>"
+```
+- 開跑前估計所需時數；**超過剩餘上限時拒絕並停下**，把 `summary.md` 帶回來，由使用者決定提高上限或只上效果最大的單一規則。
+
+**5. 分析（CPU，可重跑）與帶回本機**
+```bash
+python -m adlresearch.replay46 analyze runs/R046
+python -m adlresearch.sync pack runs/R046 --out ~/adl_return_r046.tar.gz          # manifest.json + summary.json（帳本用）
+tar czf ~/adl_return_r046_files.tar.gz -C runs R046                                # generations、selection、precheck、summary.md
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return_r046{,_files}.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r046{,_files}.tar.gz
+```

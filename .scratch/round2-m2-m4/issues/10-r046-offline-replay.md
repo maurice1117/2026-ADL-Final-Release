@@ -1,6 +1,6 @@
 # 10: R046 Mechanism-driven 離線重播（M2-diag-c）
 
-**Status:** ready-for-agent（計畫 §14 已登記並 commit `d762900`；尚未實作）
+**Status:** resolved（2026-12-12 實作完成，CPU 驗證；GPU 執行待使用者寫入 `M2-diag-c: 2.5`）
 **Blocked by:** —（GPU 執行另需使用者在 `experiments/lab_caps.yaml` 寫入 `M2-diag-c: 2.5`）
 **依據：** Round 2 修訂 §14（全節）、§13.12.1；工具沿用 ticket 07／08 的 `adlresearch/diag.py`、`adlresearch/diag_ctx.py`
 
@@ -48,25 +48,25 @@
    - `lab_caps.yaml` 由使用者修改；程式不得寫入。
 
 ## Acceptance Criteria
-- [ ] 三個 persona 檔與 §14.3 逐字相同（測試比對計畫中的文字），hash 已登記。
-- [ ] 以 R045b 為來源時拒絕（測試）。
-- [ ] 本機 R011、R045a 上：
+- [x] 三個 persona 檔與 §14.3 逐字相同（測試比對計畫中的文字），hash 已登記。
+- [x] 以 R045b 為來源時拒絕（測試）。
+- [x] 本機 R011、R045a 上：
   - tick 2 context 12 個；
   - 大量重買的 agent-market 自動認定為 3 個，且等於 R011 e0 r3、R045a e2 r1、r3；
   - R046b 135 個 context，分層數量列在 Comments。
-- [ ] S1 只清空歷史 assistant 的 `content`；當前 observation 在四個條件中完全相同（沿用 ticket 08 的測試方式）。
-- [ ] precheck：
+- [x] S1 只清空歷史 assistant 的 `content`；當前 observation 在四個條件中完全相同（沿用 ticket 08 的測試方式）。
+- [x] precheck：
   - 構造的不一致案例會判不通過（測試）；
   - main 在沒有通過的 `precheck.json` 時拒絕（測試）。
-- [ ] 判斷規則測試（假資料）：
+- [x] 判斷規則測試（假資料）：
   - B0-q1：兩組都通過、一組失敗、一組「無法判定」；
   - P-ignore／P-terse：D 的 CI 跨 0、V 或 W 落在變差方向；
   - 合併版退回「只上一個」時，挑選效果量最大者。
-- [ ] stale-copy rate 依送出的 prompt 計算：S1 為 0；構造的案例數值正確（測試）。
-- [ ] `combined` 在通過規則少於 2 條、或估計超過剩餘上限時拒絕（測試）。
-- [ ] 假模型端到端：precheck → dry-run → main → analyze。
-- [ ] `--dry-run` 在本機成功，列出各部分的生成數（480、360、1,620）與平均 prompt 字元數。
-- [ ] 兩套測試（`tests`、`training/tests`）全綠，前景跑完。
+- [x] stale-copy rate 依送出的 prompt 計算：S1 為 0；構造的案例數值正確（測試）。
+- [x] `combined` 在通過規則少於 2 條、或估計超過剩餘上限時拒絕（測試）。
+- [x] 假模型端到端：precheck → dry-run → main → analyze。
+- [x] `--dry-run` 在本機成功，列出各部分的生成數（480、360、1,620）與平均 prompt 字元數。
+- [x] 兩套測試（`tests`、`training/tests`）全綠，前景跑完。
 
 ## 不做
 - 不執行任何 GPU 生成；不碰 `lab_caps.yaml`。
@@ -75,3 +75,26 @@
 - 不碰 R045b、holdout、E2、E3。
 
 ## Comments
+
+### 實作紀錄（2026-12-12）
+- 新增 `adlresearch/replay46.py`（`python -m adlresearch.replay46`：`--stage precheck|main|combined`、`--dry-run`、`analyze`）與 `tests/test_replay46.py`（17 個測試）。不改 `diag.py`、`diag_ctx.py`、`score_generation` 的行為。
+- persona：`personas/r046_b0_q1.md`（`sha256:3aedbb40…27d1`）、`r046_p_ignore.md`（`sha256:027e998a…4d23`）、`r046_p_terse.md`（`sha256:f8f72c48…e88f`），已登記於 `experiments/frozen_registry.json`。內容＝B0 原文 + 一個換行 + §14.3 附加文字；測試逐字比對計畫中的文字。
+- Runbook 新增 §6。
+- 全部測試（`tests` + `training/tests`）前景跑完：407 passed，結束碼 0（約 133 秒）。
+
+### 本機 R011／R045a 驗證
+- 自動認定的 qty > 1 agent-market：R011 e0 r3、R045a e2 r1、r3，等於 §14.4。
+- 選取：a_tick2 12（R011 3、R045a 9）、a_bulk 60（每個 agent-market 每回合 4 個）、b 135（9 個 agent-market × 5 回合 × 3，沒有不足的格），hash `sha256:65247e88de9d9c47981c46cbaddcc20714f3d637f2d5ad9c0be713e1753127e2`。
+- 被選中的 context 全部有記錄的 `input_tokens`，沒有 length retry 或 context retry。
+- dry-run：生成數 480／360／1,620（共 2,460）；平均 prompt 字元數 a_tick2 約 17.8k、a_bulk 約 40.1k、b 的 S0 39.0k／S1 33.5k（−14%）／P-ignore 39.3k／P-terse 39.1k；依記錄的 input token 與 R044 的 prefill 速度估計 **2.15 GPU-h（不含啟動）**，加啟動約 2.3 h，在 2.5 h 上限內；R046c（約 0.6 h）幾乎一定超過剩餘上限，屆時工具會停下回報。
+- 本機沒有 transformers，precheck 無法在本機執行；需在實驗室 vLLM 的 venv 執行（工具會明確報錯，不會略過）。
+
+### 設計決定與注意事項
+- **tid**：`{run}:{market}/{agent}/{tick}`，避免 R011 與 R045a 的 `e0_m0` 撞名。
+- **precheck**：用一個不連網的 capture client 讓 `LLMPolicy.decide` 產生與實際完全相同的請求（messages、tools、`chat_template_kwargs`），再以 tokenizer 的 chat template 計數；比對對象是該回合**第一次**呼叫的 input tokens（有 length retry 時取 `length_retries[0]`）。有 context retry 的回合記為不可比較，不可比較也算不通過。tool_calls 的 arguments 在計數前由 JSON 字串轉成 dict（Qwen 的 chat template 需要 dict）；若實驗室上仍有系統性落差，precheck 會判 INVALID，需要回來修。
+- **種子**：依 §14.4 字面 `{seed}:{condition}:{tid}:{k}`（不同條件的種子不同；R044b 是依 persona）。
+- **配對**：每個（條件、context）的取樣先加總（V、R、W 與 qty > 1 等同平均；D 為加總後的比率，同 R044b），再以 context 為單位 bootstrap，兩個條件共用同一組重抽樣。
+- **B0-q1 的效果量**（單一規則退回時使用）：可判定的 context 組的 qty > 1 差的平均。
+- **R046c**：persona 由程式依通過的規則串接，寫到 `runs/R046/persona_combined.md`，hash 記入 manifest；`combined` 在通過規則 < 2 條，或「估計時數 + 已用 > 上限」時拒絕。
+- 未做 GPU 生成；`runs/R046` 沒有實際結果。
+
