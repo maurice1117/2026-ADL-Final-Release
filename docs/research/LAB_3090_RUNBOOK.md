@@ -311,7 +311,7 @@ uv venv .venv-cpu --python 3.11 && uv pip install --python .venv-cpu/Scripts/pyt
 - **WSL 被 OOM 殺掉：** 調高 `.wslconfig` 的 `memory`。
 - **`BudgetExceeded`：** 帳本是加總本機 `runs/**/manifest.json` 的時數。不要自行提高上限（Colab 25 GPU-h 或 `lab_caps.yaml`），先回報。
 
-## 5. R045（= R042-E）：探索性市場驗證（計畫 Round 2 §13；2026-12-11 使用者核准，上限 8.5 GPU-h）
+## 5. R045（= R042-E）：探索性市場驗證（計畫 Round 2 §13；2026-12-11 使用者核准，上限 8.5 GPU-h；同日改為先做 go/no-go，§13.7a）
 
 三個 run 只差 persona：R045a（B0）、R045b（P-AB）、R045c（P-AB′），每個 run 是 E1、seed 0 的 3 個 economy（e0–e2，各 1 個 buyer 市場）。focal agent 的 ID 在三個 run 中都是 `B0_r{1..3}_buyer_p1`（`seat_name`），e0 與 R011 逐席相同。不是 R042，不改 §11.4。
 
@@ -325,15 +325,19 @@ git checkout <COMMIT>                                                   # 三個
 python -m adlresearch.preflight --mode eval
 python -m adlresearch.explore validate experiments/R045_set.yaml        # CPU：config 規則 + 三個 run 的席位 dry-run（應看到 seat plans identical）
 
-# 1. B0 先跑（約 2.3–2.8 h）
-python -m adlresearch.materialize experiments/R045a_explore_B0.yaml --repeats 3 --expect-students 3 --real
-python -m adlresearch.explore analyze experiments/R045_set.yaml --allow-partial --out runs/R045_analysis_stage1
-#    看 summary.md：persona／歷史檢查都通過、infra 失敗 < 1%、focal no_call ≤ 20%、每市場 ≤ 60 分鐘、e0 席位與 R011 相同
-#    任一項不過 → 停下回報，不跑 R045b/c（計畫 §13.7）
+# 1. Go/no-go（計畫 §13.7a，約 0.8 h）：P-AB 只跑完 e0 就自動停
+python -m adlresearch.materialize experiments/R045b_explore_PAB.yaml --repeats 3 --expect-students 3 --real --stop-after-markets 1
+python -m adlresearch.explore gate experiments/R045_set.yaml --run R045b --out runs/R045_gate
+#    看 runs/R045_gate/gate.md 的「判定」：
+#      GO      → 做第 2 步
+#      NO-GO   → R045 停止，把 gate.md 貼回來（不跑其餘市場）
+#      INVALID → 工程問題，不是研究結果；把 gate.md 貼回來
 
-# 2. 兩個 persona（各約 2.3–2.8 h；順序不影響結果）
-python -m adlresearch.materialize experiments/R045b_explore_PAB.yaml --repeats 3 --expect-students 3 --real
+# 2. 只有 GO 才跑（各約 2.3–2.8 h；順序不影響結果）
+python -m adlresearch.materialize experiments/R045b_explore_PAB.yaml --repeats 3 --expect-students 3 --resume
 python -m adlresearch.materialize experiments/R045c_explore_PABp.yaml --repeats 3 --expect-students 3 --real
+python -m adlresearch.materialize experiments/R045a_explore_B0.yaml --repeats 3 --expect-students 3 --real   # 已有 manifest 時改用 --resume
+#    每個 run 的工程停止條件不變（§13.7）：infra 失敗 ≥ 1%、每市場 > 60 分鐘、focal no_call > 20% → 停下回報
 
 # 3. 分析（CPU，可重跑；輸出 hash 不變）
 python -m adlresearch.explore analyze experiments/R045_set.yaml --out runs/R045_analysis
@@ -344,5 +348,8 @@ python -m adlresearch.sync pack runs/R045a runs/R045b runs/R045c --include-trans
 ```
 - **`--repeats 3` 與 `--expect-students 3` 一定要加**：config hash 不含 repeats；少了它只會跑 e0，與另外兩個 run 不匹配（`analyze` 會因席位計畫不同而拒絕）。
 - **中斷**：把 `--real` 換成 `--resume`。半途的市場會整個重跑；時數照算。
+- **`--stop-after-markets 1`**：每 5 秒檢查引擎輸出，第 1 個市場的 `scores.json` 出現就停下引擎；manifest 狀態是 `interrupted`，session 記 `stopped_after_markets: 1`。停下時第 2 個市場可能已開始幾秒，`--resume` 會把它整個重跑。市場依計畫順序 e0 → e1 → e2 執行，所以先完成的一定是 e0。
+- **`explore gate`** 讀 `runs/R045b/manifest.json` 記的引擎輸出（暫停的 run 還沒複製到 `runs/R045b/`），只取已完成的 e0，與 `runs/R011` 的 e0 比較；`runs/R011` 必須在實驗室機器上。
+- **改為 go/no-go 之前已開跑的 R045a**（commit 5f380c0）：按 Ctrl-C 停下即可，已完成的市場會保留；GO 之後用 `--resume` 接續。新 commit 只改 `adlresearch`（暫停選項與 gate），`adlmarket` 未變，市場行為相同；`summary.md` 的「同一 commit」會顯示否，這是預期的。
 - **輸出**：`runs/R045_analysis/` 有 `summary.md`、`summary.json`、`markets.csv`（每個 run × configuration）、`agent_markets.csv`、`rounds.csv`（逐回合）、`turns.csv`（每個 focal 決策：observation → action → result 的欄位與 §11.3 分數）。完整 trajectory 在 `runs/R045?/markets/*/events.jsonl`（sync 需加 `--include-transcripts` 才會打包；R011 的 events.jsonl 約 2 MB／市場）。
 

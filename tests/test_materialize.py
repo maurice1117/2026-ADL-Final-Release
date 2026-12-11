@@ -226,6 +226,34 @@ def test_resume_restarts_engine_that_never_wrote_its_run_folder(tmp_path, standi
     assert (run / "scores.jsonl").is_file()
 
 
+def test_stop_after_markets_pauses_then_resume_finishes(tmp_path, standins, out_root, engine_outs):
+    """R045 go/no-go: pause once 1 market is finished; --resume plays the rest, keeps the GPU-h."""
+    cfg = make_cfg(tmp_path, standins, variants=["B0", "B1"], replicas=1)
+    plan = launch(cfg, tmp_path)
+    m = mz.materialize(cfg, plan, repo_root=REPO, out_root=out_root, repeats=3)
+    run = _real(m, plan, tmp_path, engine_outs, stop_after_markets=1, stop_poll_s=0.01)
+    man = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    assert man["status"] == "interrupted"
+    assert man["sessions"][0]["stopped_after_markets"] == 1
+    done = mz.finished_markets(REPO / man["engine_out"])
+    assert 1 <= len(done) < 3 and done[0].startswith("e0_")
+    assert not (run / "scores.jsonl").exists()          # nothing copied until the run completes
+    _real(m, plan, tmp_path, engine_outs, resume=True)
+    man = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    assert man["status"] == "completed" and len(man["sessions"]) == 2
+    assert man["gpu_h"] == pytest.approx(sum(x["gpu_h"] for x in man["sessions"]))
+    assert len(mz.finished_markets(run)) == 3
+
+
+def test_stop_after_markets_must_be_positive(tmp_path, standins, out_root, engine_outs):
+    cfg = make_cfg(tmp_path, standins, variants=["B0", "B1"], replicas=1)
+    plan = launch(cfg, tmp_path)
+    m = mz.materialize(cfg, plan, repo_root=REPO, out_root=out_root)
+    with pytest.raises(mz.MaterializeError, match="must be >= 1"):
+        _real(m, plan, tmp_path, engine_outs, stop_after_markets=0)
+    assert mz.read_manifest(tmp_path / "runs" / cfg.run_id) is None   # refused before any GPU time
+
+
 def test_cli_dry_run_only_with_real_runs_nothing(tmp_path, standins, out_root, monkeypatch):
     cfg = make_cfg(tmp_path, standins, variants=["B0", "B1"], replicas=1)
     plan = launch(cfg, tmp_path)

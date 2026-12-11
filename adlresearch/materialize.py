@@ -351,6 +351,15 @@ def _engine_resumable(engine_dir: Path | None) -> bool:
         and (engine_dir / "metadata.json").is_file()
 
 
+def finished_markets(engine_dir: Path | None) -> list[str]:
+    """Markets the engine has finished: ``markets/<id>/scores.json`` is written atomically at the end
+    of a market (a half-played market has no scores.json and is replayed by --resume)."""
+    if not engine_dir or not (Path(engine_dir) / "markets").is_dir():
+        return []
+    return sorted(d.name for d in (Path(engine_dir) / "markets").iterdir()
+                  if d.is_dir() and (d / "scores.json").is_file())
+
+
 def read_manifest(run_dir: str | Path) -> dict | None:
     p = Path(run_dir) / "manifest.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
@@ -405,16 +414,22 @@ class _SessionManifest:
 def run_real(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs",
              resume: bool = False, launch_vllm: bool = True, engine_flags: tuple[str, ...] = (),
              gpu_model: str | None = None, gpu_count: int = 1,
-             heartbeat_s: float = HEARTBEAT_S) -> Path:
+             heartbeat_s: float = HEARTBEAT_S, stop_after_markets: int | None = None,
+             stop_poll_s: float = 5.0) -> Path:
     """Real (vLLM) run of the materialized economy -> ``runs/<run_id>/``.
 
     ``resume=False``: a new run (``runs/<run_id>/`` must not hold a manifest yet).
     ``resume=True``: continue the engine output recorded in that manifest
     (``run_economy.py --resume``); GPU-h of every session is added up.
     The manifest is written before the engine starts and every ``heartbeat_s`` seconds.
-    ``engine_flags`` is passed through to the engine (tests use ``--mock-llm``)."""
+    ``engine_flags`` is passed through to the engine (tests use ``--mock-llm``).
+    ``stop_after_markets=N``: stop the engine once N markets of its output are finished (planned pause,
+    e.g. the R045 go/no-go market); the run is left ``interrupted`` with ``stopped_after_markets`` in the
+    session, so ``--resume`` plays the remaining markets and replays the half-played one."""
     from .manifest import detect_gpu
 
+    if stop_after_markets is not None and stop_after_markets < 1:
+        raise MaterializeError("--stop-after-markets must be >= 1")
     dest = _abs(m.repo_root, str(runs_dir)) / m.cfg.run_id
     prior = read_manifest(dest)
     if resume:
@@ -460,6 +475,26 @@ def run_real(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs"
 
     stop = threading.Event()
     lock = threading.Lock()
+    paused = threading.Event()
+    proc: subprocess.Popen | None = None
+
+    def pause_engine() -> None:
+        if os.name == "nt":
+            proc.terminate()
+        else:
+            proc.send_signal(signal.SIGINT)              # engine saves finished markets on SIGINT
+
+    def watch_markets() -> None:                         # planned pause after N finished markets
+        while not stop.wait(stop_poll_s):
+            with lock:
+                detect_out()
+                eo = m.repo_root / sm.engine_out if sm.engine_out else None
+            if len(finished_markets(eo)) >= stop_after_markets and proc.poll() is None:
+                paused.set()
+                print(f"--stop-after-markets {stop_after_markets}: {finished_markets(eo)} finished; "
+                      "stopping the engine (continue later with --resume)", flush=True)
+                pause_engine()
+                return
 
     def detect_out() -> None:
         if sm.engine_out is None:
@@ -477,6 +512,10 @@ def run_real(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs"
     proc = subprocess.Popen(cmd, cwd=m.repo_root, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=env)
     hb.start()
+    watcher = None
+    if stop_after_markets is not None:
+        watcher = threading.Thread(target=watch_markets, daemon=True)
+        watcher.start()
     status, rc = "failed", None
     try:
         for line in proc.stdout:                         # stream engine output to the notebook
@@ -484,10 +523,7 @@ def run_real(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs"
         rc = proc.wait()
         status = "completed" if rc == 0 else ("interrupted" if rc == 130 else "failed")
     except KeyboardInterrupt:
-        if os.name == "nt":
-            proc.terminate()
-        else:
-            proc.send_signal(signal.SIGINT)           # engine saves finished markets on SIGINT
+        pause_engine()
         try:
             rc = proc.wait(timeout=60)
         except subprocess.TimeoutExpired:
@@ -497,6 +533,13 @@ def run_real(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs"
     finally:
         stop.set()
         hb.join()
+        if watcher is not None:
+            watcher.join()
+        if status == "completed":                     # the engine finished before the pause landed
+            paused.clear()
+        if paused.is_set():
+            status = "interrupted"
+            sm.session["stopped_after_markets"] = stop_after_markets
         with lock:
             detect_out()
             sm.write(status=status, exit_code=rc)
@@ -504,6 +547,11 @@ def run_real(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs"
     if status == "completed" and sm.engine_out:
         shutil.copytree(m.repo_root / sm.engine_out, dest, dirs_exist_ok=True)
         sm.write(status=status, exit_code=rc)            # manifest after the copy, so it wins
+    if paused.is_set():
+        print(f"paused as asked after {stop_after_markets} market(s); finished: "
+              f"{finished_markets(m.repo_root / sm.engine_out if sm.engine_out else None)}; "
+              f"engine output {sm.engine_out}; continue with --resume", flush=True)
+        return dest
     if status != "completed":
         hint = (f"; continue with --resume (engine output {sm.engine_out})" if sm.engine_out
                 else "")
@@ -515,7 +563,7 @@ def run_all(cfg: ExperimentConfig, plan: LaunchPlan, *, repo_root: str | Path = 
             runs_dir: str | Path = "runs", out_root: str | Path = "materialized",
             repeats: int = 1, opponents: str = "ta", mock_run: bool = True,
             expect_students: int | None = None, real: bool = False, resume: bool = False,
-            launch_vllm: bool = True) -> dict:
+            launch_vllm: bool = True, stop_after_markets: int | None = None) -> dict:
     """The one-command flow: materialize -> dry-run + seat check -> mock run, or a real
     (vLLM) run with ``real=True`` (``resume=True`` continues an interrupted one)."""
     m = materialize(cfg, plan, repo_root=repo_root, out_root=out_root,
@@ -524,7 +572,7 @@ def run_all(cfg: ExperimentConfig, plan: LaunchPlan, *, repo_root: str | Path = 
     result = {"materialized": m, "seats": seats, "run_dir": None}
     if mock_run and (real or resume):                  # mock_run=False: stop after the seat check
         result["run_dir"] = run_real(m, plan, runs_dir=runs_dir, resume=resume,
-                                     launch_vllm=launch_vllm)
+                                     launch_vllm=launch_vllm, stop_after_markets=stop_after_markets)
     elif mock_run:
         result["run_dir"] = run_mock(m, plan, runs_dir=runs_dir)
     return result
@@ -553,6 +601,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="continue the interrupted real run of this run_id (implies --real)")
     ap.add_argument("--no-launch-vllm", action="store_true",
                     help="with --real: use an already running vLLM server")
+    ap.add_argument("--stop-after-markets", type=int, default=None, metavar="N",
+                    help="with --real/--resume: pause once N markets are finished (R045 go/no-go); "
+                         "--resume plays the rest")
     ap.add_argument("--registry", default="experiments/frozen_registry.json")
     ap.add_argument("--lab-caps", default="experiments/lab_caps.yaml",
                     help="per-milestone lab-3090 caps (user-edited)")
@@ -572,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
         res = run_all(cfg, plan, repo_root=root, runs_dir=a.runs_dir, repeats=a.repeats,
                       opponents=a.opponents, mock_run=not a.dry_run_only,
                       expect_students=a.expect_students, real=a.real, resume=a.resume,
-                      launch_vllm=not a.no_launch_vllm)
+                      launch_vllm=not a.no_launch_vllm, stop_after_markets=a.stop_after_markets)
     except ResearchError as exc:
         print(f"FAILED: {exc}", file=sys.stderr)
         return 1

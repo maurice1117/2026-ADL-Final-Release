@@ -23,6 +23,7 @@ import csv
 import json
 import math
 import re
+import shutil
 import statistics
 import sys
 from collections import Counter, defaultdict
@@ -514,14 +515,16 @@ def history_check(turns: list[dict[str, Any]], window: int = 6) -> dict[str, Any
 
 
 def load_run(run_dir: Path, run_id: str, persona: str, *, persona_text: Optional[str],
-             expect_config_hash: Optional[str], allow_mock: bool) -> RunData:
+             expect_config_hash: Optional[str], allow_mock: bool,
+             allow_interrupted: bool = False) -> RunData:
     from .analyzer import analyze
     mf_path = run_dir / "manifest.json"
     if not mf_path.is_file():
         raise ExploreError(f"{run_id}: no manifest in {run_dir}")
     mf = json.loads(mf_path.read_text(encoding="utf-8"))
     status = mf.get("status")
-    if status != "completed" and not (allow_mock and status == "mock"):
+    if status != "completed" and not (allow_mock and status == "mock") \
+            and not (allow_interrupted and status == "interrupted"):
         raise ExploreError(f"{run_id}: status {status!r} (completed runs only; --allow-mock for smoke tests)")
     if expect_config_hash and mf.get("config_hash") != expect_config_hash:
         raise ExploreError(f"{run_id}: manifest config_hash differs from the current config "
@@ -629,6 +632,163 @@ def analyze_set(es: ExploreSet, *, runs_dir: Path, repo_root: Path, allow_mock: 
         "_turns": turns, "_agent_markets": am,
     }
 
+
+
+# ================================================================================ go / no-go ===
+# §13.7a (registered 2026-12-11, before any R045 market result): one P-AB market (economy e0) against
+# the reference run's B0 market (R011 e0: same seats, seed, LoRA, item list and engine). Thresholds are
+# the §4.2 mechanism thresholds and the §4.5 no_call limit, unchanged. A screening rule for whether to
+# spend the remaining GPU-h, not a result: one market, three focal agents.
+
+GATE = {"no_call_max": 0.20, "m_dup_drop": 20.0, "m_miss_drop": 0.15, "infra_max": 0.01}
+
+
+def _view_of_run(rdir: Path, repo_root: Path, economy: str, view: Path) -> tuple[Path, dict[str, Any]]:
+    """Directory with only the finished markets of ``economy`` (scores.json present). A completed run is
+    read in place; a paused/interrupted one from its engine output, copied (read-only) into ``view``."""
+    from .materialize import finished_markets
+    mf = json.loads((rdir / "manifest.json").read_text(encoding="utf-8"))
+    src = rdir if mf.get("status") in ("completed", "mock") else (
+        repo_root / mf["engine_out"] if mf.get("engine_out") else None)
+    if src is None or not (src / "markets").is_dir():
+        raise ExploreError(f"{rdir.name}: no engine output with markets yet")
+    plan = plan_of_run(src)
+    want = [p["market"] for p in plan if _economy(p["market"]) == economy]
+    done = [m for m in finished_markets(src) if _economy(m) == economy]
+    if not want or sorted(want) != sorted(done):
+        raise ExploreError(f"{rdir.name}: economy {economy} not finished (planned {want}, finished {done}); "
+                           "wait for the market or --resume")
+    if view.exists():
+        shutil.rmtree(view)
+    (view / "markets").mkdir(parents=True)
+    shutil.copy2(rdir / "manifest.json", view / "manifest.json")
+    for f in ("plan.json", "metadata.json"):
+        if (src / f).is_file():
+            shutil.copy2(src / f, view / f)
+    if (src / "inference.jsonl").is_file():
+        rows = [r for r in _jsonl(src / "inference.jsonl")
+                if r.get("market") is None or _economy(str(r.get("market"))) == economy]
+        (view / "inference.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                                              encoding="utf-8")
+    for m in done:
+        shutil.copytree(src / "markets" / m, view / "markets" / m)
+    return view, mf
+
+
+def _gate_side(rd: RunData) -> dict[str, Any]:
+    am = agent_market_rows(rd.turns, rd.analyzer_rows)
+    dm = decision_metrics(rd.turns)
+    rows = len(rd.turns)
+    return {"run_id": rd.run_id, "persona": rd.persona, "markets": sorted({t["market_id"] for t in rd.turns}),
+            "focal_agent_markets": len(am),
+            "focal_surplus_mean": _mean([r["final_surplus"] for r in am]),
+            "focal_surplus": [r["final_surplus"] for r in am],
+            "M_dup_mean": _mean([r["an_wasted_cash"] for r in am]),
+            "M_dup": [r["an_wasted_cash"] for r in am],
+            "M_miss_mean": _mean([r["an_m_miss"] for r in am]),
+            "infra_share": dm["infra_failures"] / rows if rows else None,
+            **{k: dm[k] for k in ("decisions", "infra_failures", "no_call_rate", "V", "D", "R", "R_excl_dup",
+                                   "W", "N", "qty_gt1", "unreasonable_buys", "purchase_share", "wait_share")}}
+
+
+def gate(es: ExploreSet, run_id: str, *, runs_dir: Path, repo_root: Path, out: Path,
+         allow_mock: bool = False) -> dict[str, Any]:
+    """§13.7a go/no-go on the finished e0 market of ``run_id`` vs the reference run (R011) e0."""
+    if run_id not in es.configs:
+        raise ExploreError(f"{run_id} is not in set {es.set_id}: {sorted(es.configs)}")
+    if run_id == es.baseline_run:
+        raise ExploreError("the go/no-go market is a persona run, not the baseline")
+    if not es.reference:
+        raise ExploreError(f"set {es.set_id} has no reference run")
+    validation = validate_set(es, repo_root=repo_root)
+    econ = str(es.reference.get("economy", "e0"))
+    rdir, refdir = runs_dir / run_id, runs_dir / str(es.reference["run_id"])
+    for d in (rdir, refdir):
+        if not (d / "manifest.json").is_file():
+            raise ExploreError(f"no manifest in {d}")
+    view, mf = _view_of_run(rdir, repo_root, econ, out / "_view" / run_id)
+    if mf.get("config_hash") != validation["config_hashes"][run_id]:
+        raise ExploreError(f"{run_id}: manifest config_hash differs from the current config")
+    cfg = es.configs[run_id]
+    pp = Path(cfg.variants[0].persona_ref.path)
+    rd = load_run(view, run_id, es.label(run_id),
+                  persona_text=(pp if pp.is_absolute() else repo_root / pp).read_text(encoding="utf-8"),
+                  expect_config_hash=None, allow_mock=allow_mock, allow_interrupted=True)
+    bp = Path(es.configs[es.baseline_run].variants[0].persona_ref.path)
+    ref = load_run(refdir, "REF_" + str(es.reference["run_id"]), str(es.reference.get("persona", es.baseline)),
+                   persona_text=(bp if bp.is_absolute() else repo_root / bp).read_text(encoding="utf-8"),
+                   expect_config_hash=None, allow_mock=allow_mock)
+    ref.turns = [t for t in ref.turns if _economy(t["market_id"]) == econ]
+    ref.analyzer_rows = [r for r in ref.analyzer_rows if _economy(r["market_id"]) == econ]
+    mine = [(p["sellers"], p["buyers"]) for p in plan_of_run(view) if _economy(p["market"]) == econ]
+    theirs = [(p["sellers"], p["buyers"]) for p in plan_of_run(refdir) if _economy(p["market"]) == econ]
+    x, b = _gate_side(rd), _gate_side(ref)
+
+    def diff(k):
+        return (x[k] - b[k]) if x.get(k) is not None and b.get(k) is not None else None
+
+    deltas = {k: diff(k) for k in ("focal_surplus_mean", "M_dup_mean", "M_miss_mean", "D", "R", "R_excl_dup",
+                                   "W", "N", "V", "no_call_rate", "qty_gt1", "unreasonable_buys")}
+    checks = {"config_valid": True, "seats_identical_to_reference": mine == theirs and bool(mine),
+              "persona_check": rd.personas_check.get("ok", False), "history_check": rd.history_check["ok"],
+              "infra_share_ok": x["infra_share"] is not None and x["infra_share"] < GATE["infra_max"]}
+    dup_ok = deltas["M_dup_mean"] is not None and deltas["M_dup_mean"] <= -GATE["m_dup_drop"]
+    miss_ok = deltas["M_miss_mean"] is not None and deltas["M_miss_mean"] <= -GATE["m_miss_drop"]
+    no_call_ok = x["no_call_rate"] is not None and x["no_call_rate"] <= GATE["no_call_max"]
+    if not all(checks.values()):
+        verdict = "INVALID"
+        why = "工程檢查未通過（不是研究結果）：" + "、".join(k for k, v in checks.items() if not v)
+    elif no_call_ok and (dup_ok or miss_ok):
+        verdict = "GO"
+        why = ("no_call ≤ 20%，且 " + "、".join(n for n, ok in (("M_dup 降 ≥ $20", dup_ok),
+                                                              ("M_miss 降 ≥ 0.15", miss_ok)) if ok))
+    else:
+        verdict = "NO-GO"
+        why = ("no_call > 20%" if not no_call_ok else
+               "M_dup 沒有降 ≥ $20，M_miss 也沒有降 ≥ 0.15")
+    res = {"schema": SCHEMA + "/gate", "rule": "EXPERIMENT_PLAN §13.7a", "set_id": es.set_id,
+           "run_id": run_id, "persona": es.label(run_id), "economy": econ,
+           "reference": str(es.reference["run_id"]), "run_status": mf.get("status"),
+           "gpu_h": mf.get("gpu_h"), "git_commit": mf.get("git_commit"),
+           "reference_git_commit": ref.manifest.get("git_commit"),
+           "thresholds": GATE, "checks": checks, "verdict": verdict, "reason": why,
+           "conditions": {"no_call_ok": no_call_ok, "m_dup_drop_ok": dup_ok, "m_miss_drop_ok": miss_ok},
+           "persona_side": x, "reference_side": b, "deltas": deltas,
+           "persona_check": rd.personas_check, "history_check": rd.history_check}
+    shutil.rmtree(out / "_view", ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "gate.json").write_text(json.dumps(res, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+    (out / "gate.md").write_text(_gate_md(res), encoding="utf-8")
+    return res
+
+
+def _f(v: Any, nd: int = 3) -> str:
+    return "—" if v is None else (f"{v:.{nd}f}" if isinstance(v, float) else str(v))
+
+
+def _gate_md(r: dict[str, Any]) -> str:
+    x, b, d = r["persona_side"], r["reference_side"], r["deltas"]
+    L = [f"# R045 go/no-go（§13.7a）：{r['run_id']}（{r['persona']}）{r['economy']} vs {r['reference']} {r['economy']}",
+         "", f"> {EXPLORATORY}",
+         "> 這是「要不要繼續花 GPU-h」的篩選，不是研究結論：只有 1 個市場、3 個 focal agent。", "",
+         f"## 判定：**{r['verdict']}**", "", f"理由：{r['reason']}", "",
+         "規則（事前登記，門檻沿用 §4.2／§4.5）：GO = no_call ≤ 20%，且 M_dup 平均降 ≥ $20 或 M_miss 平均降 ≥ 0.15；"
+         "否則 NO-GO。工程檢查未過 = INVALID（修好後重跑，不是研究結果）。", "",
+         "## 工程檢查", ""]
+    L += [f"- {k}：{'通過' if v else '未通過'}" for k, v in r["checks"].items()]
+    L += [f"- 狀態 {r['run_status']}，GPU-h {_f(r['gpu_h'], 2)}，commit {r['git_commit']}（reference {r['reference_git_commit']}）",
+          f"- infra 失敗 {x['infra_failures']} / {x['decisions']} 決策", "",
+          "## 指標（focal buyer）", "",
+          f"| 指標 | {r['persona']} | {r['reference']} B0 | 差 |", "|---|---|---|---|"]
+    for k, nd in (("no_call_rate", 3), ("M_dup_mean", 2), ("M_miss_mean", 3), ("D", 3), ("R", 2),
+                  ("R_excl_dup", 2), ("W", 3), ("N", 3), ("qty_gt1", 0), ("unreasonable_buys", 0),
+                  ("focal_surplus_mean", 2)):
+        L.append(f"| {k} | {_f(x.get(k), nd)} | {_f(b.get(k), nd)} | {_f(d.get(k), nd)} |")
+    L += ["", f"- 各 agent surplus：{r['persona']} {[round(v, 2) for v in x['focal_surplus']]}；"
+              f"B0 {[round(v, 2) for v in b['focal_surplus']]}",
+          f"- 各 agent M_dup：{r['persona']} {[round(v, 2) for v in x['M_dup']]}；B0 {[round(v, 2) for v in b['M_dup']]}",
+          "- surplus 只作描述：focal surplus SD 約 $113，1 個市場的 surplus 差不能拿來判斷。", ""]
+    return "\n".join(L)
 
 # ====================================================================================== output ===
 
@@ -750,10 +910,22 @@ def main(argv: Optional[list[str]] = None) -> int:
     an.add_argument("--allow-mock", action="store_true", help="accept --mock-llm runs (smoke tests only)")
     an.add_argument("--allow-partial", action="store_true", help="analyze the runs present (staged look)")
     an.add_argument("--no-reference", action="store_true", help="skip the R011 noise-floor comparison")
+    g = sub.add_parser("gate", help="§13.7a go/no-go: one finished persona market vs the reference (CPU)")
+    g.add_argument("set")
+    g.add_argument("--run", required=True, help="persona run (R045b)")
+    g.add_argument("--repo-root", default=".")
+    g.add_argument("--runs-dir", default="runs")
+    g.add_argument("--out", required=True)
+    g.add_argument("--allow-mock", action="store_true", help="accept --mock-llm runs (smoke tests only)")
     a = ap.parse_args(argv)
     root = Path(a.repo_root).resolve()
     try:
         es = load_set(a.set, root)
+        if a.cmd == "gate":
+            rd = Path(a.runs_dir) if Path(a.runs_dir).is_absolute() else root / a.runs_dir
+            r = gate(es, a.run, runs_dir=rd, repo_root=root, out=Path(a.out), allow_mock=a.allow_mock)
+            print(f"{r['run_id']} {r['economy']}: {r['verdict']} ({r['reason']}) -> {Path(a.out) / 'gate.md'}")
+            return 0
         if a.cmd == "validate":
             from .registry import FrozenRegistry
             reg = FrozenRegistry(root / a.registry, base_dir=root)

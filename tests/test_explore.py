@@ -259,6 +259,95 @@ def test_analyze_refuses_incomplete_or_changed_runs(smoke, tmp_path):
         ex.analyze_set(es, runs_dir=runs, repo_root=REPO, allow_mock=True, use_reference=False, allow_partial=True)
 
 
+# ------------------------------------------------------------------------ go / no-go (§13.7a) --
+
+def _self_ref(es):
+    """The smoke set with R045a (mock B0) as the reference instead of the lab's R011."""
+    import dataclasses
+    return dataclasses.replace(es, reference={"run_id": "R045a", "persona": "B0", "economy": "e0"})
+
+
+def test_gate_identical_behaviour_is_no_go(smoke, tmp_path):
+    es, tmp, s = smoke
+    r = ex.gate(_self_ref(es), "R045b", runs_dir=tmp / "runs", repo_root=REPO, out=tmp_path / "g", allow_mock=True)
+    assert all(r["checks"].values()), r["checks"]
+    assert r["persona_side"]["markets"] == ["e0_m0"] and r["persona_side"]["focal_agent_markets"] == 3
+    assert all(v == 0 for v in r["deltas"].values() if v is not None)
+    assert r["verdict"] == "NO-GO"                      # no change must never pass the screen
+    assert (tmp_path / "g" / "gate.md").is_file() and not (tmp_path / "g" / "_view").exists()
+    with pytest.raises(ex.ExploreError, match="not the baseline"):
+        ex.gate(_self_ref(es), "R045a", runs_dir=tmp / "runs", repo_root=REPO, out=tmp_path / "g2",
+                allow_mock=True)
+
+
+def test_gate_reads_paused_run_from_engine_output(smoke, tmp_path):
+    es, tmp, s = smoke
+    runs = tmp_path / "runs"
+    shutil.copytree(tmp / "runs", runs)
+    eng = tmp_path / "engine_out"
+    shutil.copytree(runs / "R045b", eng)
+    shutil.rmtree(eng / "markets" / "e2_m0")             # never started
+    (eng / "markets" / "e1_m0" / "scores.json").unlink()  # half-played when the pause landed
+    for f in ("scores.jsonl", "summary.json"):
+        (eng / f).unlink(missing_ok=True)
+    shutil.rmtree(runs / "R045b" / "markets")             # a paused run has nothing copied to runs/
+    mf = json.loads((runs / "R045b" / "manifest.json").read_text(encoding="utf-8"))
+    mf.update(status="interrupted", engine_out=str(eng))
+    (runs / "R045b" / "manifest.json").write_text(json.dumps(mf), encoding="utf-8")
+    r = ex.gate(_self_ref(es), "R045b", runs_dir=runs, repo_root=REPO, out=tmp_path / "g", allow_mock=True)
+    assert r["run_status"] == "interrupted" and r["persona_side"]["markets"] == ["e0_m0"]
+    assert r["verdict"] == "NO-GO" and all(r["checks"].values())
+    (eng / "markets" / "e0_m0" / "scores.json").unlink()
+    with pytest.raises(ex.ExploreError, match="e0 not finished"):
+        ex.gate(_self_ref(es), "R045b", runs_dir=runs, repo_root=REPO, out=tmp_path / "g", allow_mock=True)
+
+
+@pytest.mark.parametrize("dup, miss, no_call, verdict", [
+    (-20.0, 0.0, 0.10, "GO"),          # M_dup threshold met exactly
+    (-19.99, -0.149, 0.10, "NO-GO"),    # both just short
+    (0.0, -0.15, 0.20, "GO"),          # M_miss threshold met; no_call at the limit
+    (-50.0, -0.5, 0.21, "NO-GO"),       # format broken: no_call > 20% stops it regardless
+    (None, None, 0.0, "NO-GO"),         # missing mechanism metrics never pass
+])
+def test_gate_rule_thresholds(smoke, tmp_path, monkeypatch, dup, miss, no_call, verdict):
+    es, tmp, s = smoke
+    real = ex._gate_side
+
+    def fake(rd):
+        x = real(rd)
+        if not rd.run_id.startswith("REF_"):
+            ref = 100.0
+            x.update(M_dup_mean=None if dup is None else ref + dup, no_call_rate=no_call,
+                     M_miss_mean=None if miss is None else 0.5 + miss)
+        else:
+            x.update(M_dup_mean=100.0, M_miss_mean=0.5, no_call_rate=0.0)
+        return x
+    monkeypatch.setattr(ex, "_gate_side", fake)
+    r = ex.gate(_self_ref(es), "R045b", runs_dir=tmp / "runs", repo_root=REPO, out=tmp_path / "g", allow_mock=True)
+    assert r["verdict"] == verdict, r["reason"]
+
+
+def test_gate_invalid_when_engineering_check_fails(smoke, tmp_path, monkeypatch):
+    es, tmp, s = smoke
+    monkeypatch.setattr(ex, "history_check", lambda turns, window=6: {"ok": False, "n_violations": 1,
+                                                                      "violations": ["x"], "turns_with_history_info": 1})
+    r = ex.gate(_self_ref(es), "R045b", runs_dir=tmp / "runs", repo_root=REPO, out=tmp_path / "g", allow_mock=True)
+    assert r["verdict"] == "INVALID" and "history_check" in r["reason"]
+
+
+@needs_r011
+def test_gate_reference_side_on_r011(tmp_path):
+    """The real reference side: R011 e0 read through the gate path equals the analyze path."""
+    es = ex.load_set(SET, REPO)
+    bp = REPO / es.configs[es.baseline_run].variants[0].persona_ref.path
+    rd = ex.load_run(R011, "REF_R011", "B0", persona_text=bp.read_text(encoding="utf-8"),
+                     expect_config_hash=None, allow_mock=False)
+    side = ex._gate_side(rd)
+    assert side["focal_agent_markets"] == 3
+    assert [round(v, 2) for v in side["focal_surplus"]] == [-24.53, 80.29, -146.58]
+    assert [round(v, 2) for v in side["M_dup"]] == [93.35, 23.0, 212.43]
+
+
 # ------------------------------------------------------------------- real data (lab R011) --
 
 @needs_r011

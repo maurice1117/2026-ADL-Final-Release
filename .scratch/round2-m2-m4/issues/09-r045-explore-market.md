@@ -32,3 +32,9 @@
 ## Comments
 - 未執行任何 GPU 工作。`lab_caps.yaml` 的 `M4-explore: 8.5` 依使用者 2026-12-11 的指示寫入。
 - `parallel_markets` 不使用（未經 pilot 驗證）。
+
+## Amendment 2026-12-11：go/no-go（計畫 D11、§13.7a）
+- 使用者決定先用 1 個市場判斷是否值得花完整的 6–7 GPU-h：R045b（P-AB）的 e0 vs R011 的 B0 e0。
+- `materialize --stop-after-markets N`：引擎輸出完成 N 個市場（`scores.json`）就停下引擎，manifest 狀態 `interrupted`、session 記 `stopped_after_markets`；`--resume` 接續。N < 1 在寫 manifest 前就拒絕。
+- `explore gate SET --run R045b --out DIR`：從暫停 run 的引擎輸出（或已完成的 run）只取已完成的 e0 市場，與 reference（R011）e0 比較，輸出 `gate.md`／`gate.json`。判定 INVALID／GO／NO-GO，門檻沿用 §4.2（M_dup −$20、M_miss −0.15）與 §4.5（no_call ≤ 20%）。
+- 測試：`tests/test_materialize.py`（暫停後 resume 跑完 3 個市場、GPU-h 累加；N=0 拒絕且不寫 manifest）；`tests/test_explore.py`（行為相同 → NO-GO 且檢查全過；從暫停 run 的引擎輸出只讀 e0、e0 未完成時拒絕；門檻邊界 5 組；工程檢查失敗 → INVALID；R011 reference 側數值與 analyze 路徑一致）。
