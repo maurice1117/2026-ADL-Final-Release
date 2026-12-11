@@ -324,7 +324,13 @@ def hf_token_counter(model: str) -> Callable[[dict[str, Any]], int]:
     except ImportError as exc:
         raise ConfigError("transformers is not installed here: run --stage precheck on the lab machine "
                           "(same venv as vLLM); it must not be skipped (plan §14.8)") from exc
-    tok = AutoTokenizer.from_pretrained(model)
+    return chat_token_counter(AutoTokenizer.from_pretrained(model))
+
+
+def chat_token_counter(tok: Any) -> Callable[[dict[str, Any]], int]:
+    """Render the chat template to text, then encode it without special tokens (what vLLM's chat endpoint
+    does). Never ``len(apply_chat_template(..., tokenize=True))``: recent transformers return a BatchEncoding
+    there, whose len() is the number of keys (2), not the number of tokens."""
 
     def count(req: dict[str, Any]) -> int:
         kwargs = dict(((req.get("extra_body") or {}).get("chat_template_kwargs") or {}))
@@ -336,8 +342,14 @@ def hf_token_counter(model: str) -> Callable[[dict[str, Any]], int]:
                                                        "arguments": json.loads(tc["function"]["arguments"])}}
                                    for tc in m["tool_calls"]]
             msgs.append(m)
-        ids = tok.apply_chat_template(msgs, tools=req.get("tools"), add_generation_prompt=True, tokenize=True,
-                                      **kwargs)
+        text = tok.apply_chat_template(msgs, tools=req.get("tools"), add_generation_prompt=True, tokenize=False,
+                                       **kwargs)
+        if not isinstance(text, str):
+            raise ConfigError(f"apply_chat_template(tokenize=False) returned {type(text).__name__}, not text")
+        enc = tok(text, add_special_tokens=False)
+        ids = enc["input_ids"] if isinstance(enc, dict) or hasattr(enc, "keys") else enc
+        if ids and isinstance(ids[0], list):
+            raise ConfigError("tokenizer returned a batch for one prompt")
         return len(ids)
 
     return count

@@ -98,3 +98,7 @@
 - **R046c**：persona 由程式依通過的規則串接，寫到 `runs/R046/persona_combined.md`，hash 記入 manifest；`combined` 在通過規則 < 2 條，或「估計時數 + 已用 > 上限」時拒絕。
 - 未做 GPU 生成；`runs/R046` 沒有實際結果。
 
+
+### 實驗室 precheck 第 1 次（2026-12-12）：INVALID，工程錯誤已修
+- 185/185 個 context 的 rebuilt 都是 2（recorded 7,6xx–22,6xx）。原因：新版 transformers 的 `apply_chat_template(tokenize=True)` 回傳 BatchEncoding，`len()` 是鍵的數量（`input_ids`、`attention_mask`），不是 token 數。
+- 修正：`chat_token_counter` 先以 `tokenize=False` 渲染文字，再用 `tok(text, add_special_tokens=False)` 編碼計數（與 vLLM chat endpoint 的做法相同）；回歸測試 `test_chat_token_counter_counts_tokens_not_keys`。不是研究結果；修好後重跑 precheck。

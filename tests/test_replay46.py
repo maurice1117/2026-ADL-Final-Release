@@ -142,6 +142,41 @@ def test_precheck_pass_and_fail(local):
     assert not r46.precheck(rows, ctxs, nc, count, spec)["pass"]
 
 
+class _Tok:
+    """Mimics a recent transformers tokenizer: tokenize=True gives a 2-key BatchEncoding-like dict."""
+
+    def __init__(self):
+        self.seen = None
+
+    def apply_chat_template(self, msgs, tools=None, add_generation_prompt=False, tokenize=True, **kw):
+        self.seen = {"msgs": msgs, "kw": kw}
+        text = " ".join(str(m.get("content") or "") for m in msgs) + " <gen>"
+        if tokenize:
+            ids = list(range(len(text.split())))
+            return {"input_ids": ids, "attention_mask": [1] * len(ids)}
+        return text
+
+    def __call__(self, text, add_special_tokens=True):
+        assert add_special_tokens is False
+        ids = list(range(len(text.split())))
+        return {"input_ids": ids, "attention_mask": [1] * len(ids)}
+
+
+def test_chat_token_counter_counts_tokens_not_keys():
+    """Lab precheck 2026-12-12: len(apply_chat_template(tokenize=True)) was 2 (the dict keys) for every context."""
+    tok = _Tok()
+    req = {"messages": [{"role": "system", "content": "a b c"},
+                        {"role": "assistant", "content": None, "tool_calls": [
+                            {"id": "call_1", "type": "function",
+                             "function": {"name": "wait", "arguments": json.dumps({"x": 1})}}]},
+                        {"role": "user", "content": "d e"}],
+           "tools": [], "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+    assert r46.chat_token_counter(tok)(req) == 6            # a b c d e <gen>
+    assert tok.seen["kw"] == {"enable_thinking": False}
+    assert tok.seen["msgs"][1]["tool_calls"][0]["function"]["arguments"] == {"x": 1}
+    assert req["messages"][1]["tool_calls"][0]["function"]["arguments"] == json.dumps({"x": 1})   # input untouched
+
+
 def test_expected_tokens_uses_the_first_call():
     assert r46.expected_input_tokens({"usage": {"input_tokens": 9},
                                       "length_retries": [{"usage": {"input_tokens": 7}}]}) == (7, None)
