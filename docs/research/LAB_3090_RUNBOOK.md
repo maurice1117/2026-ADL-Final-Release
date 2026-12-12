@@ -479,7 +479,7 @@ cp ~/adl_return_r082*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082*.tar.gz
 
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
-**機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（計畫 §11 第 5 項尚未決定）。
+**機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。
 
 **時程與退路：截止 2026-12-17。** 12/17 前沒有 V1 結果（或判 INVALID 又來不及重跑），seller 一律上 **B0 × 3**（計畫 §8）。實驗室預計 12/16；本機重算與判定 12/16–17。
 
@@ -528,9 +528,9 @@ vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization
 **4. 實驗室 WSL bash：執行 R090（1,080 筆）**
 ```bash
 cd ~/adl && source .venv/bin/activate
-python -m adlresearch.seller_replay run --vllm-cmd "<實際使用的 vllm 啟動指令>"
+python -m adlresearch.seller_replay run --budget-gpu-h 1.5 --vllm-cmd "<實際使用的 vllm 啟動指令>"
 # 續跑（第 1 步看到 manifest 已存在、或中斷後）：
-# python -m adlresearch.seller_replay run --resume --vllm-startup-min 0 --vllm-cmd "<同上>"
+# python -m adlresearch.seller_replay run --resume --budget-gpu-h 1.5 --vllm-startup-min 0 --vllm-cmd "<同上>"
 ```
 - 開跑前依序檢查：`SR-V1` 上限、persona hash（S2a、S2b 對 registry；S1 = B0 原檔）、重建 90/90、`precheck.json` 通過且屬於同一組 task。任一不符就拒絕。
 - 達上限（1.5 h，含啟動）、連續 10 次基礎設施失敗或中斷 → 停下；`generations.jsonl` 保留，`--resume` 只補缺的。**不要自己提高上限**。
