@@ -32,3 +32,12 @@
     - **先查 run 狀態：** 給「開始新 run」的指令前，先確認該 run 是否已經存在（例如 `runs/<RUN>/manifest.json`）；已存在就改用 `--resume`，不確定時先請使用者回報狀態。
     - **先查實驗室環境：** 要用 GPU 的 run，第一段指令先跑 preflight 並請使用者貼回；常見阻擋是上一次 run 殘留的 `VLLM::EngineCore`（先查 PPID、確認沒有別的實驗在跑才 `kill <PID>`，不用 `pkill`），以及 site-packages 殘留多份 `*.dist-info` 造成版本誤判（刪多的那份、`pip install --force-reinstall --no-deps` 固定版本，不用 `pip install -e .`）。細節見 `docs/research/LAB_3090_RUNBOOK.md`「常見問題」。
     - **標明在哪台機器執行：** 每段指令都要標出執行位置（本機 PowerShell／實驗室 Windows PowerShell／實驗室 WSL bash），不同位置的指令不能放在同一個程式碼區塊。
+    - **預算上限兩處一致：** `experiments/lab_caps.yaml` 只有使用者能改；使用者提高上限後，給出的啟動或 `--resume` 指令裡的 `--budget-gpu-h` 必須和新上限一起調整，交出去前逐一核對兩處數字。只改一處會讓 run 一啟動就停，還被記一筆啟動時數（2026-12-10 R044 第二段實際空跑 0 筆、記 0.167 GPU-h）。
+16. 寫程式與測試時：
+    - **預期值用程式算：** 測試裡的預期數值先用 Python 算出來，再寫進測試，不能手算；推導方式寫在測試的註解或 docstring。
+    - **bug 修正附回歸測試：** 每個 bug 修正（包括其他 session 回報的）都要附一個修正前會失敗的測試，不能只改程式。
+    - **spec 數字寫成 assert：** spec 或 ticket 寫明的數字（步數、分層數量、門檻、LoRA target modules 數量等），要在 dry-run 或測試裡寫成 assert。實際結果不符時，先停下來說明差異、判斷哪一邊錯，交給使用者決定；不能改測試去配合結果，也不能只在收尾時附帶一句。
+    - **等完整測試跑完才收尾：** 宣告完成、commit 或收尾之前，完整的 pytest 必須跑完並通過；測試還在跑時不能收尾。
+17. 跟使用者協作時：
+    - **平行 agent 先問：** 要同時開超過 2 個 sub-agent 或 review agent（尤其是大型分支的 code review）之前，先估計範圍（檔案數、行數）並徵求使用者同意，避免耗盡額度。
+    - **請使用者動手前先說明：** 請使用者執行某個步驟（例如填 checklist、標 gold 標籤）之前，先用一兩句話說明那是什麼、為什麼要做、要用哪個檔案或指令。
