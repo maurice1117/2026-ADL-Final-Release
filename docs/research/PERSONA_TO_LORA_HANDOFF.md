@@ -65,4 +65,4 @@
 
 ## 8. 第二批可用資料
 - `runs/R046/generations.jsonl`：2,460 筆生成，含條件、context tid、工具呼叫與評分；可作為「同一 context、不同條件」的對照樣本（例如 S1 的正確呼叫可當偏好對的 chosen 候選，但要先排除 V 錯誤）。
-- context 選擇與 hash：`runs/R046/selection.json`（sha256:65247e88…27e2）。
+- context 選擇與 hash：`runs/R046/selection.jsonl`（sha256:65247e88…27e2）。
