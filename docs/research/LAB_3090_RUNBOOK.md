@@ -477,6 +477,36 @@ cp ~/adl_return_r082*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082*.tar.gz
 - 若某個 log 不存在，tar 會報錯但其他檔仍會打包；`ls -lh` 確認兩個檔都在桌面。
 - 本機：`python -m adlresearch.sync unpack adl_return_r082.tar.gz --runs-dir runs`，第二個 tar 解到 `runs/`（`tar xzf adl_return_r082_files.tar.gz -C runs`）。
 
+## 7b. R082b（L1：只重跑 G1／G3／G4／G6／G7；計畫 `EXPERIMENT_PLAN_LORA_L1.md` §14.2、ticket 03；約 0.4–0.6 GPU-h）
+
+R082 判 PASS，但 smoke 第 15 步起速度掉到約 1/17（WSL 把超出顯存的配置退到系統記憶體，不 OOM），R083 重估變成 16 GPU-h。修正後只重跑 hf1：
+- 訓練與 gate2 的 HF 部分設 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`（vLLM 照評分設定，不帶）。
+- G3 另外檢查 peak reserved ≤ 這個 process 可用的顯存（G3 開始前 free + 已 reserved）− 0.25 GiB。
+- G6 與 `sft.train` 加速度守門：某一步低於前 5 步中位數的 0.3 倍就停。`sft.train` 會先存 checkpoint，同一行指令重跑即在新 process 續跑。
+
+**前置（使用者，Windows 端）**
+- `lab_caps.yaml` 的 `L1` 調到新上限（只能由使用者改）。
+- NVIDIA 控制台 → 管理 3D 設定 → 程式設定 → 加入 WSL 的 python（或全域設定）→「CUDA - Sysmem Fallback Policy」設為「Prefer No Sysmem Fallback」。設了之後顯存不足會直接 OOM，不會默默變慢。
+
+**實驗室 WSL bash**
+```bash
+cd ~/adl && git fetch origin && git checkout <完整 commit sha>
+cat runs/R082b/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "R082b not started"
+source .venv/bin/activate && python -m adlresearch.preflight --mode sft
+python -m adlresearch.sft_run --milestone L1 --mode recheck --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
+```
+- 宣告預算預設 0.6 GPU-h。結束印 `[gate2] verdict PASS|INVALID: G1=… G3=… G4=… G6=… G7=…`；`gate2.md` 的「GPU-h 重估」用新的 G6 速度。
+- G3 或 G6 INVALID 是預期中可能的工程結果，不要改設定重跑，照下面打包帶回。
+
+**打包帶回（最後一步複製到 Windows 桌面）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R082b --out ~/adl_return_r082b.tar.gz
+tar czf ~/adl_return_r082b_files.tar.gz -C runs R082b -C ~/adl_work R082b/sft_run.log
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r082b*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082b*.tar.gz
+```
+
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
 **機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。

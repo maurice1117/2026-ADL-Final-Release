@@ -43,6 +43,8 @@ SMOKE_STEPS = 20                    # G6
 CKPT_STEP = 2                       # G5: save after step 2, resume runs step 3
 N_LONGEST = 3                       # G3
 MEM_LIMIT_GIB = 23.0                # G3; GiB (2**30), the unit train.py's peak_gb uses
+RESERVE_MARGIN_GIB = 0.25           # G3: peak reserved must stay this far below the device budget
+HF1_CHECKS = ("G1", "G3", "G4", "G6", "G7")   # --scope hf1 (R082b recheck): checks phase hf1 can decide
 REL_TOL = 2e-2                      # G4, G5 (the ce-check tolerance)
 AGREEMENT_MIN = 0.95                # G10 (user-confirmed engineering tolerance, 2026-12-12)
 TOP_LOGPROBS = 20                   # G8 / G9 first-token distribution
@@ -258,12 +260,7 @@ def judge(hf1: dict | None, g2: dict | None, vl: dict | None, hf2: dict | None) 
         out["G2"] = _res("INVALID" if problems else "PASS", "; ".join(problems) or "200 modules, rank 16, checkers clean", **g2)
 
     d = (hf1 or {}).get("G3")
-    out["G3"] = _missing("G3", hf1) or (
-        _res("PASS", f"peak < {MEM_LIMIT_GIB} GiB on the {N_LONGEST} longest samples", **d)
-        if len(d["samples"]) == N_LONGEST and all(not s.get("oom") and s.get("peak_gib") is not None for s in d["samples"])
-        and d["max_peak_gib"] < MEM_LIMIT_GIB
-        else _res("INVALID", "OOM or peak >= limit; do NOT lower max_len -- try the listed alternatives",
-                  alternatives=OOM_ALTERNATIVES, **d))
+    out["G3"] = _missing("G3", hf1) or _judge_g3(d)
 
     d = (hf1 or {}).get("G4")
     out["G4"] = _missing("G4", hf1) or (
@@ -287,7 +284,8 @@ def judge(hf1: dict | None, g2: dict | None, vl: dict | None, hf2: dict | None) 
 
     d = (hf1 or {}).get("G6")
     out["G6"] = _missing("G6", hf1) or (
-        _res("PASS", "recorded only", **d)
+        _res("INVALID", f"throughput guard: {d['slowdown']}", **d) if d.get("slowdown") else
+        _res("PASS", "speed stable (recorded)", **d)
         if d["steps"] == SMOKE_STEPS and all(math.isfinite(x) for x in d["losses"])
         else _res("INVALID", "smoke did not finish or loss is not finite", **d))
 
@@ -325,12 +323,38 @@ def judge(hf1: dict | None, g2: dict | None, vl: dict | None, hf2: dict | None) 
     return {k: out[k] for k in sorted(out, key=lambda s: int(s[1:]))}
 
 
+def _judge_g3(d: dict) -> dict:
+    """G3: no OOM, peak allocated < MEM_LIMIT_GIB, and (R082 lesson) peak reserved below what the
+    device can hold for this process, else WSL silently spills to system memory."""
+    rows = d["samples"]
+    ok_rows = len(rows) == N_LONGEST and all(not r.get("oom") and r.get("peak_gib") is not None for r in rows)
+    if not ok_rows or d["max_peak_gib"] >= MEM_LIMIT_GIB:
+        return _res("INVALID", "OOM or peak >= limit; do NOT lower max_len -- try the listed alternatives",
+                    alternatives=OOM_ALTERNATIVES, **d)
+    budget = d.get("budget_gib")
+    reserved = max((r.get("reserved_gib") or 0) for r in rows)
+    if budget is None:
+        return _res("INVALID", "device memory budget was not measured", **d)
+    if reserved > budget - RESERVE_MARGIN_GIB:
+        return _res("INVALID", f"peak reserved {reserved:.2f} GiB > device budget {budget:.2f} - "
+                    f"{RESERVE_MARGIN_GIB} GiB (would spill to system memory on WSL); do NOT lower max_len",
+                    alternatives=OOM_ALTERNATIVES, **d)
+    return _res("PASS", f"peak < {MEM_LIMIT_GIB} GiB and reserved {reserved:.2f} <= budget "
+                f"{budget:.2f} - {RESERVE_MARGIN_GIB} GiB on the {N_LONGEST} longest samples", **d)
+
+
+def scoped(checks: dict, scope: str) -> dict:
+    """--scope hf1 keeps only the checks phase hf1 decides (R082b recheck)."""
+    return checks if scope == "all" else {k: v for k, v in checks.items() if k in HF1_CHECKS}
+
+
 def overall(checks: dict) -> str:
     return "PASS" if checks and all(c["status"] == "PASS" for c in checks.values()) else "INVALID"
 
 
 def render_md(report: dict) -> str:
-    L = ["# R082 Gate 2（工程相容性）", "",
+    scope = "" if report.get("scope", "all") == "all" else f"；只含 {', '.join(HF1_CHECKS)}（--scope {report['scope']}）"
+    L = [f"# {report.get('run_id', 'R082')} Gate 2（工程相容性{scope}）", "",
          f"**判定：{report['verdict']}**（PASS／INVALID 只決定能否進 R083，不是研究結論）", "",
          "| # | 狀態 | 說明 |", "|---|---|---|"]
     for k, c in report["checks"].items():
@@ -597,7 +621,7 @@ def phase_hf1(args) -> int:
         _write_json(path, res)
         raise
     t = ctx.torch
-    res.update(kernels=ctx.kernels, val_subset_hash=ctx.val_sub_hash, prompt_ids=[s["id"] for s in ctx.prompts],
+    res.update(alloc_conf=os.environ.get("PYTORCH_CUDA_ALLOC_CONF"), kernels=ctx.kernels, val_subset_hash=ctx.val_sub_hash, prompt_ids=[s["id"] for s in ctx.prompts],
                plan=ctx.plan["summary"], data_files=ctx.files)
     init = ctx.lora_state()
 
@@ -621,6 +645,12 @@ def phase_hf1(args) -> int:
                        for i, s in enumerate(data)), reverse=True)[:N_LONGEST]
         opt = t.optim.AdamW(ctx.params, lr=ctx.cfg.lr, weight_decay=ctx.cfg.weight_decay)
         ctx.pm.train()
+        t.cuda.empty_cache()
+        free_b, total_b = t.cuda.mem_get_info()
+        reserved_b = t.cuda.memory_reserved()
+        budget = {"device_total_gib": round(total_b / 2**30, 3), "free_before_gib": round(free_b / 2**30, 3),
+                  "reserved_before_gib": round(reserved_b / 2**30, 3),
+                  "budget_gib": round((free_b + reserved_b) / 2**30, 3)}   # what this process can hold
         rows = []
         for n_tok, i, src in lens:
             s = (ctx.train if src == "train" else ctx.val)[i]
@@ -647,7 +677,9 @@ def phase_hf1(args) -> int:
         t.cuda.empty_cache()
         peaks = [r["peak_gib"] for r in rows if r.get("peak_gib") is not None]
         return {"samples": rows, "max_peak_gib": max(peaks) if peaks else None, "limit_gib": MEM_LIMIT_GIB,
-                "max_len": ctx.cfg.max_len, "kernels_enabled": ctx.kernels.get("enabled")}
+                "max_len": ctx.cfg.max_len, "kernels_enabled": ctx.kernels.get("enabled"),
+                "max_reserved_gib": max((r.get("reserved_gib") or 0) for r in rows) if rows else None,
+                "margin_gib": RESERVE_MARGIN_GIB, **budget}
     _guard(res, "G3", path, g3)
 
     def g6():
@@ -659,6 +691,8 @@ def phase_hf1(args) -> int:
         t.cuda.reset_peak_memory_stats()
         log_p = out / "train_log.jsonl"
         log_p.unlink(missing_ok=True)
+        from .throughput import ThroughputGuard
+        guard, slowdown = ThroughputGuard(), None
         rows, ref = [], None
         n = min(SMOKE_STEPS, len(ctx.plan["steps"]))
         with log_p.open("a", encoding="utf-8") as log_f:
@@ -680,12 +714,19 @@ def phase_hf1(args) -> int:
                 if k == CKPT_STEP:
                     ref.update(loss=r["loss"], **ctx.opt_state(opt, sched))
                     res["G5_ref"] = ref
+                slow = guard.observe(r["tok_per_s"])
+                if slow:                    # stop here: the rest would only burn GPU-h
+                    slowdown = f"step {k + 1}: {slow}"
+                    print(f"[smoke] THROUGHPUT GUARD -- {slowdown}", flush=True)
+                    break
         _export_adapter(ctx.pm, ctx.cfg.base_model, out / "smoke_adapter")
         toks = sum(r["tokens"] for r in rows)
         secs = sum(r["dt"] for r in rows)
         return {"steps": len(rows), "tokens": toks, "train_s": round(secs, 1),
                 "tok_per_s": toks / secs if secs else None, "peak_gib": max(r["peak_gib"] for r in rows),
-                "losses": [r["loss"] for r in rows], "total_planned_steps": len(ctx.plan["steps"])}
+                "losses": [r["loss"] for r in rows], "total_planned_steps": len(ctx.plan["steps"]),
+                "tok_per_s_min": min(r["tok_per_s"] for r in rows), "tok_per_s_ref": guard.ref,
+                "slowdown": slowdown}
     _guard(res, "G6", path, g6)
     if "error" in res["G6"] or "G5_ref" not in res:
         res.setdefault("G5_ref", {"error": "smoke run did not reach the checkpoint step"})
@@ -819,6 +860,7 @@ def phase_vllm(args, prompts: list) -> dict:
     res["serve_cmd"] = cmd
     res["renamed_keys"] = {k: v[1] for k, v in renamed.items()}
     env = {**os.environ, "VLLM_ALLOW_RUNTIME_LORA_UPDATING": "True"}
+    env.pop("PYTORCH_CUDA_ALLOC_CONF", None)    # serve vLLM as graded; the HF-side setting is not for it
     exe = shutil.which(args.vllm)
     if exe:
         env["PATH"] = os.pathsep.join([str(Path(exe).resolve().parent), env.get("PATH", "")])
@@ -981,7 +1023,7 @@ def orchestrate(args) -> int:
     hf1, vl, hf2 = (_read_json(out / f"{p}.json") for p in ("hf1", "vllm", "hf2"))
     smoke = out / "smoke_adapter"
     g2 = check_g2(smoke) if (smoke / "adapter_model.safetensors").is_file() else None
-    checks = judge(hf1, g2, vl, hf2)
+    checks = scoped(judge(hf1, g2, vl, hf2), args.scope)
     g6, g7 = (hf1 or {}).get("G6") or {}, (hf1 or {}).get("G7a") or {}
     plan = (hf1 or {}).get("plan") or {}
     val_tokens = None
@@ -994,7 +1036,7 @@ def orchestrate(args) -> int:
     wall_h = sum((d or {}).get("wall_s", 0) for d in (hf1, vl, hf2)) / 3600 if set(phases) == {"hf1", "vllm", "hf2"} else None
     reest = reestimate_gpu_h(train_tokens=int(plan.get("planned_tokens") or 0), train_tok_s=g6.get("tok_per_s"),
                              val_tokens=int(val_tokens or 0), fwd_tok_s=g7.get("fwd_tok_s"), r082_h=wall_h)
-    report = {"run_id": "R082", "milestone": "L1", "verdict": overall(checks), "checks": checks,
+    report = {"run_id": args.run_id, "milestone": "L1", "scope": args.scope, "verdict": overall(checks), "checks": checks,
               "reestimate": reest, "settings": {
                   "mem_limit_gib": MEM_LIMIT_GIB, "rel_tol": REL_TOL, "agreement_min": AGREEMENT_MIN,
                   "n_prompts": N_PROMPTS, "smoke_steps": SMOKE_STEPS, "ckpt_step": CKPT_STEP,
@@ -1019,10 +1061,17 @@ def main(argv=None) -> int:
     ap.add_argument("--work-dir", required=True, help="checkpoint, sub-adapters, vllm.log")
     ap.add_argument("--phases", default="hf1,vllm,hf2", help="phases to (re)run; the others are read back")
     ap.add_argument("--phase", choices=["hf1", "hf2"], help=argparse.SUPPRESS)   # internal: child process
+    ap.add_argument("--run-id", default="R082", help="R082 (full gate) or R082b (--phases hf1 --scope hf1 recheck)")
+    ap.add_argument("--scope", choices=["all", "hf1"], default="all",
+                    help="hf1: judge only G1/G3/G4/G6/G7 (with --phases hf1)")
     ap.add_argument("--vllm", default=shutil.which("vllm") or "vllm")
     ap.add_argument("--port", type=int, default=8012)
     ap.add_argument("--startup-timeout", type=int, default=1200)
     a = ap.parse_args(argv)
+    from .throughput import set_alloc_conf
+    set_alloc_conf()                    # inherited by the hf1 / hf2 child processes
+    if a.scope == "hf1" and a.phases.replace(" ", "") != "hf1":
+        ap.error("--scope hf1 goes with --phases hf1")
     if a.phase == "hf1":
         return phase_hf1(a)
     if a.phase == "hf2":

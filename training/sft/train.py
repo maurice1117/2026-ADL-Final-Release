@@ -136,6 +136,8 @@ def _save_ckpt(ckpt_dir: Path, step, model, opt, sched, state, keep=2):
 
 def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, data_hash, data_files,
                  repo_dir, resume=True):
+    from .throughput import Slowdown, ThroughputGuard, set_alloc_conf
+    alloc_conf = set_alloc_conf()           # before torch touches CUDA (R082 WSL slowdown)
     import torch
     from peft import LoraConfig, get_peft_model, set_peft_model_state_dict
     from transformers import AutoModelForCausalLM, AutoTokenizer, get_cosine_schedule_with_warmup
@@ -155,6 +157,7 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
     model = AutoModelForCausalLM.from_pretrained(model_dir, dtype=torch.bfloat16, device_map={"": 0})
     kernels = kernel_status(model)
     print("[kernels]", json.dumps(kernels))
+    print(f"[alloc] PYTORCH_CUDA_ALLOC_CONF={alloc_conf}")
     if not kernels["enabled"]:
         print("[WARNING] Qwen3.5 linear-attention fast path (flash-linear-attention + causal-conv1d) "
               "is NOT active: training will use the slow fallback.", file=sys.stderr)
@@ -227,6 +230,7 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
         print(f"[resume] from {latest.name}: step {state['step']}/{total}")
 
     log_f = (out_dir / "train_log.jsonl").open("a", encoding="utf-8")
+    guard = ThroughputGuard(ref=state.get("tput_ref"))
 
     def evaluate():
         pm.eval()
@@ -275,6 +279,16 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
         log_f.flush()
         print(f"[step {state['step']}/{total}] loss={rec['loss']:.4f} gn={rec['grad_norm']:.2f} "
               f"tok/s={rec['tok_per_s']:.0f} peak={rec['peak_gb']:.1f}GB")
+        slow = guard.observe(rec["tok_per_s"])
+        state["tput_ref"] = guard.ref
+        if slow:
+            # the step itself finished correctly: keep it, then stop so a fresh process resumes
+            log_f.close()
+            if ckpt_dir and state["step"] < total:
+                _save_ckpt(ckpt_dir, state["step"], pm, opt, sched, state)
+            raise Slowdown(f"step {state['step']}: {slow}; "
+                           + ("checkpoint saved -- re-run the same command to resume in a fresh process"
+                              if ckpt_dir else "no --ckpt-dir, nothing saved"))
         if (state["step"] in plan["eval_points"]) if plan.get("l1") else \
                 (state["step"] % spec.eval_every == 0 or state["step"] == total):
             v = evaluate()

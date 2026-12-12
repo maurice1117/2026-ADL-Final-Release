@@ -156,8 +156,9 @@ def _hf1(**over):
         "G1": {"theory": {"full_attn": 100, "linear_attn": 200, "mlp": 300, "other": 0, "total": 600},
                "actual": {"full_attn": 100, "linear_attn": 200, "mlp": 300}, "actual_total": 600,
                "wrapped_modules": 200},
-        "G3": {"samples": [{"id": f"s{i}", "peak_gib": 20.0 + i, "oom": False} for i in range(3)],
-               "max_peak_gib": 22.0},
+        "G3": {"samples": [{"id": f"s{i}", "peak_gib": 20.0 + i, "reserved_gib": 20.5 + i, "oom": False}
+                           for i in range(3)],
+               "max_peak_gib": 22.0, "budget_gib": 23.0},
         "G4": {"rel_err": 1e-3},
         "G5_ref": {"loss": 1.0, "opt_step": 3.0, "sched_last_epoch": 3, "lr": 5e-5, "rng_before": "abc"},
         "G6": {"steps": 20, "losses": [1.0] * 20, "tok_per_s": 1400.0},
@@ -214,6 +215,12 @@ def test_all_pass():
     ("G5", dict(hf2=_hf2(G5={**_hf2()["G5"], "rng_before": "zzz"}))),
     ("G5", dict(hf2=_hf2(G5={**_hf2()["G5"], "opt_step": 2.0}))),
     ("G6", dict(hf1=_hf1(G6={"steps": 20, "losses": [1.0] * 19 + [float("nan")]}))),
+    ("G6", dict(hf1=_hf1(G6={"steps": 15, "losses": [1.0] * 15, "slowdown": "step 15: step speed 189 tok/s"}))),
+    # R082: allocated 22.36 < 23 but reserved 24.47 GiB > what the card could hold -> WSL spill
+    ("G3", dict(hf1=_hf1(G3={"samples": [{"peak_gib": 22.1, "reserved_gib": 24.2}, {"peak_gib": 22.4, "reserved_gib": 24.5},
+                                         {"peak_gib": 22.3, "reserved_gib": 24.3}], "max_peak_gib": 22.4,
+                             "budget_gib": 22.6}))),
+    ("G3", dict(hf1=_hf1(G3={**_hf1()["G3"], "budget_gib": None}))),
     ("G7", dict(hf1=_hf1(G7a={"max_abs_diff": 1e-6}))),
     ("G7", dict(hf1=_hf1(G7b={"max_abs_diff": 0.0}))),
     ("G8", dict(vl=_vl(G8={"loaded": True, "noise_floor": 0.0, "n": 8, "n_differ": 0}))),
@@ -403,3 +410,62 @@ def test_l1_cli(tmp_path, monkeypatch):
         sft_run.main(["--mode", "gate", "--role", "buyer", *base])               # gate is L1-only
     with pytest.raises(SystemExit):
         sft_run.main(["--mode", "smoke", *base])                                 # role still required
+
+
+# ------------------------------------------------------------------ R082 lessons: G3 budget, G6 guard, --scope hf1 ---
+
+def test_g3_reserved_margin_is_inclusive():
+    # budget 23.0 - margin 0.25 = 22.75: reserved 22.75 passes, 22.76 does not
+    rows = [{"peak_gib": 20.0, "reserved_gib": 22.75, "oom": False}] * 3
+    ok = g.judge(_hf1(G3={"samples": rows, "max_peak_gib": 20.0, "budget_gib": 23.0}), _g2(), _vl(), _hf2())
+    assert ok["G3"]["status"] == "PASS"
+    rows = [{"peak_gib": 20.0, "reserved_gib": 22.76, "oom": False}] * 3
+    bad = g.judge(_hf1(G3={"samples": rows, "max_peak_gib": 20.0, "budget_gib": 23.0}), _g2(), _vl(), _hf2())
+    assert bad["G3"]["status"] == "INVALID" and "spill" in bad["G3"]["reason"]
+
+
+def test_scope_hf1_keeps_only_hf1_checks():
+    checks = g.scoped(g.judge(_hf1(), None, None, None), "hf1")
+    assert list(checks) == list(g.HF1_CHECKS)
+    assert g.overall(checks) == "PASS"
+    assert len(g.scoped(g.judge(_hf1(), None, None, None), "all")) == 11
+
+
+def test_recheck_run_writes_r082b_report(tmp_path, monkeypatch):
+    monkeypatch.delenv("PYTORCH_CUDA_ALLOC_CONF", raising=False)
+    out, work = tmp_path / "R082b", tmp_path / "work"
+    out.mkdir()
+    hf1 = json.dumps({**_hf1(), "plan": {"planned_tokens": 14_870_000}})
+    monkeypatch.setattr(g, "_child", lambda args, ph: (out / f"{ph}.json").write_text(hf1) and 0)   # fake hf1 run
+    rc = g.main(["--samples-dir", "x", "--model-dir", "m", "--out", str(out), "--work-dir", str(work),
+                 "--phases", "hf1", "--scope", "hf1", "--run-id", "R082b"])
+    rep = json.loads((out / "gate2.json").read_text(encoding="utf-8"))
+    assert rc == 0 and rep["run_id"] == "R082b" and rep["scope"] == "hf1" and list(rep["checks"]) == list(g.HF1_CHECKS)
+    assert (out / "gate2.md").read_text(encoding="utf-8").startswith("# R082b Gate 2")
+    import os
+    assert os.environ["PYTORCH_CUDA_ALLOC_CONF"] == "expandable_segments:True"
+    with pytest.raises(SystemExit):
+        g.main(["--samples-dir", "x", "--model-dir", "m", "--out", str(out), "--work-dir", str(work),
+                "--scope", "hf1"])                                  # scope hf1 needs --phases hf1
+
+
+def test_l1_recheck_runs_hf1_only_as_r082b(tmp_path, monkeypatch):
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
+    _caps(tmp_path, "milestones:\n  L1: 12.0\n")
+    seen = []
+
+    def fake_sh(argv, cwd, log):
+        seen.append([str(a) for a in argv])
+        if "sft.gate2_l1" in seen[-1]:
+            out = Path(seen[-1][seen[-1].index("--out") + 1])
+            (out / "gate2.json").write_text(json.dumps({"verdict": "PASS", "checks": {"G3": {"status": "PASS"}},
+                                                        "reestimate": {"total_gpu_h": 8.9}}))
+    monkeypatch.setattr(sft_run, "_sh", fake_sh)
+    run_dir = _l1(tmp_path, mode="recheck", declared_gpu_h=0.6, steps=("gate2",))
+    gate = seen[0]
+    assert run_dir.name == "R082b"
+    assert gate[gate.index("--phases") + 1] == "hf1" and gate[gate.index("--scope") + 1] == "hf1"
+    assert gate[gate.index("--run-id") + 1] == "R082b" and gate[gate.index("--out") + 1] == str(run_dir)
+    m = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert m["run_id"] == "R082b" and m["mode"] == "recheck" and m["status"] == "completed"
+    assert m["gate2"]["verdict"] == "PASS"
