@@ -71,6 +71,18 @@
       "kind": "persona",
       "path": "personas/r046_p_terse.md",
       "sha256": "sha256:f8f72c48e493d258202eb138bd40b2f1886358d7ebe99bd7580e7791950ce88f"
+    },
+    "sr_s2a": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/sr_s2a.md",
+      "sha256": "sha256:9ad1bf6c4c2266a8d4136c242d7f1da2c22f2de08e3ef20b0a12015dc22c620d"
+    },
+    "sr_s2b": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/sr_s2b.md",
+      "sha256": "sha256:3efe284057045d4e5f9144f52c07283b85cfa1942f8069e10526b0780311d424"
     }
   },
   "schema": "adlresearch.frozen_registry/1"

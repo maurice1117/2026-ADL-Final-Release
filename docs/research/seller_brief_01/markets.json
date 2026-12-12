@@ -1,0 +1,74 @@
+[
+ {
+  "run": "R010",
+  "market": "e0_m0",
+  "phase": 1,
+  "buyer_cash0": 5168.1,
+  "buyer_spent": 2800.19,
+  "units_for_sale": 245,
+  "units_sold": 147,
+  "max_gains": 4080.0,
+  "realised_gains": 3271.0,
+  "seller_profit": 883.19
+ },
+ {
+  "run": "R010",
+  "market": "e0_m1",
+  "phase": 1,
+  "buyer_cash0": 5168.1,
+  "buyer_spent": 2301.68,
+  "units_for_sale": 245,
+  "units_sold": 141,
+  "max_gains": 4080.0,
+  "realised_gains": 2874.000000000002,
+  "seller_profit": 644.68
+ },
+ {
+  "run": "R011",
+  "market": "e0_m0",
+  "phase": 2,
+  "buyer_cash0": 5168.1,
+  "buyer_spent": 3127.71,
+  "units_for_sale": 245,
+  "units_sold": 187,
+  "max_gains": 4080.0,
+  "realised_gains": 3088.300000000003,
+  "seller_profit": 1273.21
+ },
+ {
+  "run": "R045a",
+  "market": "e0_m0",
+  "phase": 2,
+  "buyer_cash0": 5168.1,
+  "buyer_spent": 2432.05,
+  "units_for_sale": 245,
+  "units_sold": 171,
+  "max_gains": 4080.0,
+  "realised_gains": 2965.500000000002,
+  "seller_profit": 685.55
+ },
+ {
+  "run": "R045a",
+  "market": "e1_m0",
+  "phase": 2,
+  "buyer_cash0": 5168.1,
+  "buyer_spent": 2799.67,
+  "units_for_sale": 245,
+  "units_sold": 182,
+  "max_gains": 4080.0,
+  "realised_gains": 3078.4,
+  "seller_profit": 965.67
+ },
+ {
+  "run": "R045a",
+  "market": "e2_m0",
+  "phase": 2,
+  "buyer_cash0": 5168.1,
+  "buyer_spent": 2455.95,
+  "units_for_sale": 245,
+  "units_sold": 186,
+  "max_gains": 4080.0,
+  "realised_gains": 3045.4,
+  "seller_profit": 703.95
+ }
+]
