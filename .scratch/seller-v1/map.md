@@ -1,0 +1,23 @@
+# Seller V1（R090）— map
+
+計畫：`refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`。研究內容以計畫為準；ticket 與計畫不一致時，以計畫為準並回報。
+§5–§6 已登記（sha256 `724fa6c6…25a6929`），**任何 ticket 都不得修改**。
+授權：只寫程式與測試（CPU）。GPU 執行要等使用者另外放行，並由使用者在 `lab_caps.yaml` 寫入 `SR-V1`。
+
+## Tickets
+| # | 標題 | Blocked by |
+|---|---|---|
+| 01 | Seller 重播的最小可行路徑（CPU） | — |
+| 02 | 完整指標計分 | 01 |
+| 03 | 統計與判定 | 02 |
+| 04 | 實驗室執行路徑 | 01 |
+| 05 | 實驗室 runbook | 03、04 |
+
+## Decisions so far
+- 2026-12-13：grill 結論 Q1–Q13、R1（刪除 wait 規則）、F1（凍結 `sr_s2a`、`sr_s2b`）、G1（§5–§6 登記），見計畫 §0。commit `eb6ad1f`。
+- 2026-12-13：使用者核准 5 張 ticket 的拆法。
+
+## Open
+- 計畫 §11 第 4 項：`SR-V1: 1.5` 由使用者寫入 `lab_caps.yaml`。
+- 計畫 §11 第 5 項：TA context 的次要描述保留或刪除（影響 04）。
+- 截止：12/17 前沒有結果，seller 上 B0 × 3（計畫 §8）。
