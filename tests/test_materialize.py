@@ -146,13 +146,28 @@ def test_fixture_present_and_consistent():
 
 @pytest.fixture
 def engine_outs():
+    """Engine output folders a test made (all under its own out_root, see isolate_engine_out)."""
     made = []
     yield made
     for d in made:
         shutil.rmtree(REPO / d, ignore_errors=True)
 
 
+def isolate_engine_out(m) -> str:
+    """Point the materialized economy config's output_dir at a folder inside this test's own
+    materialized dir (repo-relative, since the manifest stores engine_out relative to the repo),
+    so parallel pytest runs never share or delete each other's engine output under results/."""
+    rel = m.out_dir.relative_to(REPO).as_posix() + "/engine_out"
+    econ = yaml.safe_load(m.economy_path.read_text(encoding="utf-8"))
+    if econ.get("output_dir") != rel:
+        econ["output_dir"] = rel
+        m.economy_path.write_text(yaml.safe_dump(econ, sort_keys=False, allow_unicode=True),
+                                  encoding="utf-8")
+    return rel
+
+
 def _real(m, plan, tmp_path, engine_outs, **kw):
+    isolate_engine_out(m)
     try:
         return mz.run_real(m, plan, runs_dir=tmp_path / "runs", launch_vllm=False,
                            engine_flags=("--mock-llm",), gpu_model="test-gpu",
@@ -163,6 +178,19 @@ def _real(m, plan, tmp_path, engine_outs, **kw):
             engine_outs.append(man["engine_out"])
 
 
+def test_engine_output_stays_in_the_tests_own_folder(tmp_path, standins, out_root, engine_outs):
+    """Regression (2026-12-13): engine output went to the shared repo results/, so parallel
+    pytest runs (Stop hook + other sessions) deleted each other's run folders. Each test's
+    engine output must sit under its own materialized folder, never under results/."""
+    cfg = make_cfg(tmp_path, standins, variants=["B0", "B1"], replicas=1)
+    plan = launch(cfg, tmp_path)
+    m = mz.materialize(cfg, plan, repo_root=REPO, out_root=out_root)
+    run = _real(m, plan, tmp_path, engine_outs)
+    man = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    assert not man["engine_out"].startswith("results/")
+    assert (REPO / man["engine_out"]).resolve().is_relative_to(m.out_dir.resolve())
+
+
 def test_real_run_writes_session_manifest(tmp_path, standins, out_root, engine_outs):
     cfg = make_cfg(tmp_path, standins, variants=["B0", "B1"], replicas=1)
     plan = launch(cfg, tmp_path)
@@ -170,7 +198,7 @@ def test_real_run_writes_session_manifest(tmp_path, standins, out_root, engine_o
     run = _real(m, plan, tmp_path, engine_outs)
     man = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
     assert man["status"] == "completed" and man["mock_llm"] is False
-    assert man["engine_out"].startswith("results/run_economy_")
+    assert man["engine_out"].startswith(isolate_engine_out(m) + "/run_economy_")
     assert len(man["sessions"]) == 1 and man["sessions"][0]["exit_code"] == 0
     assert man["gpu_h"] == pytest.approx(man["sessions"][0]["gpu_h"]) and man["gpu_h"] > 0
     assert (run / "scores.jsonl").is_file() and list((run / "markets").glob("*/transcript.jsonl"))
@@ -210,7 +238,7 @@ def test_resume_restarts_engine_that_never_wrote_its_run_folder(tmp_path, standi
     cfg = make_cfg(tmp_path, standins, variants=["B0", "B1"], replicas=1)
     plan = launch(cfg, tmp_path)
     m = mz.materialize(cfg, plan, repo_root=REPO, out_root=out_root)
-    stub = "results/run_economy_19990101-000000"
+    stub = isolate_engine_out(m) + "/run_economy_19990101-000000"
     (REPO / stub / "vllm").mkdir(parents=True)
     engine_outs.append(stub)
     run = tmp_path / "runs" / cfg.run_id
