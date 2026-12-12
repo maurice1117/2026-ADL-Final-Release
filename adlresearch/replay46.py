@@ -913,7 +913,8 @@ def run(*, stage: Optional[str], repo_root: Path, out_dir: Path, sources: dict[s
             status = "interrupted" if status == "interrupted" else "failed"
             mf.write(status=status, exit_code=130 if status == "interrupted" else 1)
             raise ResearchError(f"run stopped: {aborted[0]}; partial generations are in {gp}; rerun with --resume "
-                                f"(only if the cap allows)")
+                                f"(only if the cap allows; a raised cap also needs --budget-gpu-h <new cap>, which "
+                                f"is separate from experiments/lab_caps.yaml)")
         rows.sort(key=lambda r: (r["part"], r["condition"], r["tid"], r["k"]))
         gp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         mf.write(status="completed", exit_code=0)

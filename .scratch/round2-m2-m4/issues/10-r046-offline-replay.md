@@ -109,3 +109,7 @@
 - 修正：`diag.written_state` 從記錄的 `raw_arguments`（或文字解析的呼叫）判斷；`load_contexts(state_args="engine")` 只供 R046 使用；預設 `legacy` 不變，R044／R044b 可照原紀錄重現。本機核對：R046 選中的 185 個 context 只有這 14 筆改變。
 - R044／R044b：100 個抽樣回合中 3 個（TA 來源）當時的重播 prompt 與市場不同；記在計畫 §14.8，不改判定。
 - 測試：`test_written_state_reads_the_raw_call`、`test_engine_rule_drops_state_the_model_did_not_write`；全部測試結束碼 0。
+
+### 結果（2026-12-12）
+- main 跑完 2,460 生成，infra 0，2.746 GPU-h。第一次在 2.507 觸及 2.5 停下；使用者把 `M2-diag-c` 調為 2.8，並以 `--budget-gpu-h 2.8` 補完（工具有兩道上限：lab cap 與 `--budget-gpu-h`，停止訊息已改為提示後者）。
+- 分支 none：q1、ignore、terse 都不列為市場候選。事實、可能解釋與未回答問題見計畫 §14.11。
