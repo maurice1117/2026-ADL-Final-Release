@@ -324,7 +324,7 @@ def summary(ctxs: list[SellerCtx], rows: list[dict[str, Any]]) -> dict[str, Any]
 #   * infra failures (``row["infra"]``) are not scored; they only count towards the < 1 % engineering check.
 #   * M2 percentile = (n - avg_rank) / (n - 1), rank 1 = highest value, ties share the average rank.
 #     With n = 1 candidate the percentile is 0/0: such a generation is NOT scored and is counted in
-#     ``m2_single`` (3 of the 57 G-unlisted contexts have exactly one candidate). Needs the user's confirmation.
+#     ``m2_single`` (3 of the 57 G-unlisted contexts have exactly one candidate). Confirmed: plan §12 revision 1a.
 #   * X1 counts only generations whose arguments are valid (an invalid one is already X2).
 
 SELLER_TOOLS = ("set_price", "make_offer", "send_message", "post_to_room", "wait")
