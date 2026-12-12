@@ -476,3 +476,84 @@ cp ~/adl_return_r082*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082*.tar.gz
 - `adl_return_r082_files.tar.gz` 內容：`gate2.json`、`gate2.md`、`hf1.json`、`vllm.json`、`hf2.json`、smoke 的 `train_log.jsonl`、`manifest.json`、`smoke_adapter/`（約數十～百 MB，供本機檢查），以及 `vllm.log`、`sft_run.log`。checkpoint（`~/adl_work/R082/g5_ckpt`，含 optimizer 狀態）**不帶回**。
 - 若某個 log 不存在，tar 會報錯但其他檔仍會打包；`ls -lh` 確認兩個檔都在桌面。
 - 本機：`python -m adlresearch.sync unpack adl_return_r082.tar.gz --runs-dir runs`，第二個 tar 解到 `runs/`（`tar xzf adl_return_r082_files.tar.gz -C runs`）。
+
+## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
+
+**機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（計畫 §11 第 5 項尚未決定）。
+
+**時程與退路：截止 2026-12-17。** 12/17 前沒有 V1 結果（或判 INVALID 又來不及重跑），seller 一律上 **B0 × 3**（計畫 §8）。實驗室預計 12/16；本機重算與判定 12/16–17。
+
+**用量預估：** `prepare` 印出的 prefill-only 下限約 **1.0 GPU-h**（不含 vLLM 啟動與 decode）；計畫估 0.6–1.2 h，上限 1.5 h 含啟動。`run` 超過 `--budget-gpu-h` 會自己停。
+
+**前置（使用者，本機）**
+- 在 `experiments/lab_caps.yaml` 加上 `SR-V1: 1.5`（程式不改這個檔；沒有這行時 `run` 被帳本拒絕，`prepare`／`precheck`／`summarize` 不受影響）。這個檔在 git 裡，所以要 commit 並 push，實驗室機才看得到。
+- 放行 GPU 之前，先看過 `prepare` 的 dry-run 報告（第 2 步）。
+
+**0. 本機 PowerShell：push，並確認 sha（交出這份指令之前必做，AGENTS.md #15）**
+```powershell
+git status --short                                  # 只應剩下不相關的未追蹤檔；R090 相關檔案都已 commit
+git push fork round1-research-infra
+git rev-parse HEAD                                  # 這就是下面所有 <完整 sha>；寫給實驗室機的指令前，先確認和 fork 上的一致
+git ls-remote fork round1-research-infra            # 第一欄必須等於上面的 sha
+```
+
+**1. 實驗室 WSL bash：更新程式、確認 R010 與 R090 狀態**
+```bash
+cd ~/adl && git fetch origin && git checkout <完整 sha>      # 實驗室機的 remote 叫 origin（指向 fork）；不要 git pull（detached HEAD）
+ls runs/R010/markets/*/events.jsonl                          # 必須有（本來就是這台機器跑出來的）；沒有就停下回報
+cat runs/R090/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "R090 not started"
+grep SR-V1 experiments/lab_caps.yaml || echo "NO SR-V1 CAP: stop, the user must add it"
+```
+- `R090 not started` → 新 run，第 4 步照寫。已存在且 `status` 是 `failed`／`running`／`interrupted` → 第 4 步改成 `--resume`（已開著 vLLM 再加 `--vllm-startup-min 0`）。已是 `completed` → 不要重跑，直接做第 5 步，或先回報。
+- 沒有 `SR-V1` 這行 → 不要自己加，回報給使用者。
+
+**2. 實驗室 WSL bash：CPU 檢查（dry-run，不啟動 vLLM、不耗 GPU）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.seller_replay prepare
+python -m adlresearch.seller_replay precheck          # 需要 vLLM venv 裡的 transformers 與 Qwen3.5-4B tokenizer；不得略過
+```
+- `prepare` 應見：`prepare OK: 90/90 contexts rebuilt, groups {'G-all': 90, 'G-unlisted': 57, 'G-late': 36, 'G-loop': 12}, 1080 planned generations`。不是這行 → **INVALID**（工程問題），把 `runs/R090/prepare.json` 帶回來，不要跑第 4 步。
+- `precheck` 比對 90 個重建的 S1 prompt 與錄到的 `input_tokens`；≥ 95% 相同才通過（§6 的 C0-drift），寫 `runs/R090/precheck.json`，不通過結束碼 2 = **INVALID**。
+- 兩者都不用 `lab_caps.yaml`、不記 GPU-h。
+
+**3. 實驗室 WSL bash：啟動 vLLM（與 R044／R046 相同的指令，只載入 base model；B0 的 LoRA 是 identity，沿用 R044／R046 的做法，生成參數 temperature 0.7、top_p 0.95、max_tokens 8192、thinking off）**
+```bash
+cd ~/adl && source .venv/bin/activate
+nvidia-smi                                            # GPU 必須是空的
+vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85   --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder   --language-model-only --reasoning-parser qwen3 --max-num-seqs 64
+```
+- 另開一個 tmux 視窗跑第 4 步。
+
+**4. 實驗室 WSL bash：執行 R090（1,080 筆）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.seller_replay run --vllm-cmd "<實際使用的 vllm 啟動指令>"
+# 續跑（第 1 步看到 manifest 已存在、或中斷後）：
+# python -m adlresearch.seller_replay run --resume --vllm-startup-min 0 --vllm-cmd "<同上>"
+```
+- 開跑前依序檢查：`SR-V1` 上限、persona hash（S2a、S2b 對 registry；S1 = B0 原檔）、重建 90/90、`precheck.json` 通過且屬於同一組 task。任一不符就拒絕。
+- 達上限（1.5 h，含啟動）、連續 10 次基礎設施失敗或中斷 → 停下；`generations.jsonl` 保留，`--resume` 只補缺的。**不要自己提高上限**。
+
+**5. 實驗室 WSL bash：本機式分析（CPU，可重跑）與打包帶回（最後一步複製到桌面，AGENTS.md #14）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.seller_replay summarize          # 寫 runs/R090/summary.json、summary.md，最後印出 S2a／S2b 的判定與組合
+python -m adlresearch.sync pack runs/R090 --out ~/adl_return_r090.tar.gz     # manifest.json + summary.json（帳本用）
+tar czf ~/adl_return_r090_files.tar.gz -C runs R090                           # generations、prepare、precheck、summary.md
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; mkdir -p "$DESK"
+cp ~/adl_return_r090*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r090*.tar.gz
+```
+- 這一步要放在最後；兩個檔都要在桌面上。
+
+**6. 本機 PowerShell：解壓、獨立重算 summary，和實驗室版本比對**
+```powershell
+python -m adlresearch.sync unpack adl_return_r090.tar.gz --runs-dir runs
+tar xzf adl_return_r090_files.tar.gz -C runs
+Copy-Item runs/R090/summary.json runs/R090/summary_lab.json
+.venv-cpu/Scripts/python.exe -m adlresearch.seller_replay summarize
+.venv-cpu/Scripts/python.exe -m adlresearch.seller_replay compare runs/R090/summary_lab.json runs/R090/summary.json
+```
+- `compare` 應印 `IDENTICAL`（同樣的 `generations.jsonl`、同樣的 seed 20261213）。不同就先回報，不要用任一份下結論。
+- 本機會用本機的 `runs/R010` 重建 context；`summarize` 不需要 GPU、`lab_caps.yaml` 或 tokenizer。
+- 判定與組合照 `summary.md` 最後的「判定」與「組合」；**不得**在看到結果後改指標、容忍值或判定規則（§5–§6 已登記）。INVALID 要修好工程問題再重跑（12/17 前）；來不及就 B0 × 3。

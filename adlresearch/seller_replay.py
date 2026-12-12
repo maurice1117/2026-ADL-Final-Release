@@ -997,9 +997,35 @@ def summarize(*, repo_root: Path, out_dir: Path, source: Optional[Path] = None, 
     return rep
 
 
+def compare_summaries(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
+    """Differences between two ``summary.json`` (lab vs local recomputation). Deterministic code on the same
+    ``generations.jsonl`` must give an empty list."""
+    diffs: list[str] = []
+
+    def walk(x: Any, y: Any, path: str) -> None:
+        if isinstance(x, dict) and isinstance(y, dict):
+            for k in sorted(set(x) | set(y)):
+                if k not in x or k not in y:
+                    diffs.append(f"{path}/{k}: only in {'A' if k in x else 'B'}")
+                else:
+                    walk(x[k], y[k], f"{path}/{k}")
+        elif isinstance(x, list) and isinstance(y, list) and len(x) == len(y):
+            for i, (u, v) in enumerate(zip(x, y)):
+                walk(u, v, f"{path}[{i}]")
+        elif isinstance(x, float) and isinstance(y, float):
+            if abs(x - y) > 1e-12:
+                diffs.append(f"{path}: {x!r} != {y!r}")
+        elif x != y:
+            diffs.append(f"{path}: {x!r} != {y!r}")
+
+    walk(a, b, "")
+    return diffs
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m adlresearch.seller_replay", description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=("prepare", "precheck", "run", "summarize"))
+    ap.add_argument("cmd", choices=("prepare", "precheck", "run", "summarize", "compare"))
+    ap.add_argument("paths", nargs="*", help="compare: two summary.json files (lab, local)")
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--runs-dir", default="runs")
     ap.add_argument("--source", default=None, help=f"default runs/{SOURCE_RUN}")
@@ -1018,6 +1044,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     out_dir = root / a.runs_dir / RUN_ID
     src = Path(a.source) if a.source else None
     try:
+        if a.cmd == "compare":
+            if len(a.paths) != 2:
+                raise ConfigError("compare needs exactly two summary.json paths")
+            d = compare_summaries(*[json.loads(Path(x).read_text(encoding="utf-8")) for x in a.paths])
+            print("IDENTICAL" if not d else "DIFFERENT:\n" + "\n".join(d[:50]))
+            return 0 if not d else 2
         if a.cmd == "prepare":
             return 0 if prepare(repo_root=root, out_dir=out_dir, source=src)["pass"] else 2
         if a.cmd == "precheck":

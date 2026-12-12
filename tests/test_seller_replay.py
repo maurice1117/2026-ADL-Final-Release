@@ -479,3 +479,78 @@ def test_c0_drift_share_exact_match(ctxs):
     assert sr.c0_drift_share(ctxs, rows) == 1.0
     rows[0]["usage"]["input_tokens"] += 1
     assert sr.c0_drift_share(ctxs, rows) == pytest.approx(89 / 90)
+
+
+# ============================================================================================ ticket 05 ===
+import re   # noqa: E402
+
+RUNBOOK = ROOT / "docs" / "research" / "LAB_3090_RUNBOOK.md"
+
+
+def _section8() -> str:
+    t = RUNBOOK.read_text(encoding="utf-8")
+    return t[t.index("## 8. R090"):]
+
+
+def test_runbook_rules_agents_14_15_and_deadline():
+    s = _section8()
+    blocks = re.findall(r"```(\w+)\n(.*?)```", s, re.S)
+    assert blocks
+    # AGENTS #14: the last command block copies the archives to the desktop, with xdg-user-dir and cp (not mv)
+    tars = [b for b in blocks if "adl_return_r090" in b[1] and "xdg-user-dir DESKTOP" in b[1]]
+    assert tars and "cp ~/adl_return_r090" in tars[0][1] and "mv " not in tars[0][1]
+    # ...and it is the last lab (bash) block, before the local unpack block
+    bash_blocks = [b for b in blocks if b[0] == "bash"]
+    assert bash_blocks[-1] is tars[0]
+    # AGENTS #15: push first, full sha, fetch + checkout (never pull), run-state check, one machine per block
+    assert "git push fork" in s and "<完整 sha>" in s and "git ls-remote fork" in s
+    assert "git fetch origin && git checkout <完整 sha>" in s
+    assert not re.search(r"^\s*git pull", s, re.M)
+    assert "runs/R090/manifest.json" in s and "--resume" in s
+    for lang, body in blocks:
+        assert lang in ("powershell", "bash")
+        assert not ("git push" in body and "vllm" in body)                       # no mixed machines
+        if lang == "powershell":
+            assert "source .venv" not in body and "nvidia-smi" not in body
+        else:
+            assert "Copy-Item" not in body and ".venv-cpu" not in body
+    assert "實驗室 WSL bash" in s and "本機 PowerShell" in s
+    # deadline and fallback
+    assert "12-17" in s and "B0 × 3" in s and "SR-V1: 1.5" in s
+
+
+def test_runbook_commands_exist_in_cli():
+    s = _section8()
+    for sub in re.findall(r"adlresearch\.seller_replay (\w+)", s):
+        assert sub in ("prepare", "precheck", "run", "summarize", "compare"), sub
+    assert "adlresearch.sync pack runs/R090" in s
+
+
+@needs_r010
+def test_runbook_flow_end_to_end_with_mock(lab, tmp_path, ctxs):
+    """prepare -> precheck -> run -> summarize -> pack/unpack -> local recompute -> compare, all on CPU with mocks."""
+    from adlresearch import sync
+    sr.prepare(repo_root=ROOT, out_dir=lab["out"], log=lambda *_: None)
+    want = {sr.diag.build_messages(c.ctx)[-1]["content"]: sr.input_tokens_of(c) for c in ctxs}
+    sr.precheck(repo_root=ROOT, out_dir=lab["out"], count=lambda req: want[req["messages"][-1]["content"]],
+                log=lambda *_: None)
+    sr.run(repo_root=ROOT, out_dir=lab["out"], vllm_cmd="vllm serve fake", caps_path=lab["caps"], runs_dir=lab["runs"],
+           gpu_model="NVIDIA GeForce RTX 3090", client=FakeSellerClient(), workers=4, startup_min=0.0,
+           log=lambda *_: None)                                     # precheck is REQUIRED here and passes
+    lab_sum = sr.summarize(repo_root=ROOT, out_dir=lab["out"], n_boot=200, log=lambda *_: None)
+    archive = tmp_path / "adl_return_r090.tar.gz"
+    sync.pack([lab["out"]], archive)
+    local_runs = tmp_path / "local_runs"
+    sync.unpack(archive, local_runs)
+    assert (local_runs / "R090" / "manifest.json").is_file() and (local_runs / "R090" / "summary.json").is_file()
+    # the second archive (generations etc.) lands next to it, as `tar xzf ... -C runs` would
+    shutil.copy(lab["out"] / "generations.jsonl", local_runs / "R090" / "generations.jsonl")
+    shutil.copy(local_runs / "R090" / "summary.json", local_runs / "R090" / "summary_lab.json")
+    sr.summarize(repo_root=ROOT, out_dir=local_runs / "R090", n_boot=200, log=lambda *_: None)
+    a = json.loads((local_runs / "R090" / "summary_lab.json").read_text(encoding="utf-8"))
+    b = json.loads((local_runs / "R090" / "summary.json").read_text(encoding="utf-8"))
+    assert sr.compare_summaries(a, b) == [] and a["composition_note"] == lab_sum["composition_note"]
+    assert sr.main(["compare", str(local_runs / "R090" / "summary_lab.json"),
+                    str(local_runs / "R090" / "summary.json")]) == 0
+    b["engineering"]["infra_rate"] = 0.5
+    assert sr.compare_summaries(a, b)

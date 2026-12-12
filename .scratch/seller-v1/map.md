@@ -20,6 +20,7 @@
 - 2026-12-13：02 完成：M1–M3、X1–X3、W_unl、描述指標與 M2 分母；M2 的 n=1 與 context 平均需使用者確認（見 02 Comments）。
 - 2026-12-13：03 完成：bootstrap、§6 判定、JSON/Markdown 報告（28 個測試）。
 - 2026-12-13：04 完成：prepare/precheck/run/summarize CLI、SR-V1 gate、resume（36 個測試）；TA 次要描述未實作。prefill-only 估計 1.00 GPU-h。
+- 2026-12-13：05 完成：runbook 在 LAB_3090_RUNBOOK.md §8，mock 端到端跑通；sha 與 SR-V1 待使用者 push/寫入。
 
 ## Open
 - 計畫 §11 第 4 項：`SR-V1: 1.5` 由使用者寫入 `lab_caps.yaml`。
