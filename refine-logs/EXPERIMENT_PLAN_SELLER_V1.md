@@ -273,3 +273,22 @@ You are a fair seller: list near the list price and give a small discount for a 
 - **刪除 §4 的 TA context 次要描述**（30 個 context × S1、S2b × 2 次）。R090 只跑主分析的 1,080 筆。
 - §4 與 §7 中關於次要描述的文字保留原樣作為歷史紀錄，以本修訂為準。
 - 這部分原本就不用於判定，§5–§6 的判定不受影響；程式也沒有實作這部分，不需要修改。
+
+### 修訂 3（2026-12-13，使用者確認）
+
+**觸發：** 實驗室 precheck（commit `43b725f`）得到 83/90，低於 C0-drift 的 95%，判 INVALID。7 個不符的 context 都是 `e0_m0/B0_r1_seller_p1/22`–`28`，重建後各少 1 個 token。這時還沒有任何生成，`runs/R090` 只有 `prepare` 和 `precheck` 的輸出。
+
+**原因（記錄檔的問題，不是行為差異）：** 引擎產生 seller observation 時，`you.stock` 直接引用賣家的即時庫存 dict（`adlmarket/market.py` `observe`：`"stock": s.stock`）。同一 tick 內，turn 列要等前面的動作都套用完才寫入 `events.jsonl`。所以記錄下來的庫存，已經扣掉同一 tick 中排在前面的 buyer 成交數，跟 B0 當時看到的不一樣。
+- tid 22 時，P48 當時是 10、P71 當時是 1，記錄成 9 和 0。10 變 9 少了 1 個 token。這筆 observation 從 tid 22 起出現在 7 個 context 中（當下觀察，加上後面 6 個 turn 的歷史）。
+- 90 個 context 中有 32 個的庫存被扣過，其中 15 個把「還有貨」記成 0。
+
+**補充解釋：**
+
+| # | 項目 | 補充解釋 |
+|---|---|---|
+| 3a | context 的 observation | 載入時，把同一 tick 中排在該 seller 列之前、成功的 `buy_listed` 和 `accept_offer` 成交數加回 `you.stock`，還原成 B0 當時看到的庫存。這個值同時用於 prompt 和 M1 的「當前 `you.stock`」 |
+| 3b | 不改的部分 | 引擎（`adlmarket/`）不改。§5–§6 的指標、門檻、C0-drift ≥95% 都不變。各組數量不變（G-all 90、G-unlisted 57、G-late 36、G-loop 12），R010 記錄中的 stock-0 行動仍是 15 次，總生成數仍是 1,080 |
+
+**實作：** `adlresearch/seller_replay.py` 的 `same_tick_sales` 和 `restore_stock`。回歸測試在 `tests/test_seller_replay.py`：修正前，tid 22 是 P48 9、P71 0；修正後是 10 和 1。實驗室要重跑 `prepare` 和 `precheck`；precheck 仍需 ≥95% 才能開始生成。
+
+**對先前結論的影響：** Brief 01 的「B0_r1 對已售完的 P47 設價 12 次」不受影響，那些 P47 確實已售完，不在被扣錯的名單中。

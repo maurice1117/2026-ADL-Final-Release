@@ -119,6 +119,54 @@ def _list_prices(situation: dict[str, Any]) -> dict[str, float]:
     return {p["product_id"]: float(p["list_price"]) for p in situation.get("products", [])}
 
 
+def same_tick_sales(rows: list[dict[str, Any]]) -> dict[int, dict[str, int]]:
+    """Units each seller row's ``you.stock`` lost AFTER the observation was taken, per product (plan §12
+    revision 3). The engine puts the seller's live stock dict into the observation
+    (``adlmarket/market.py`` ``observe``: ``"stock": s.stock``) and logs the turn row only after the actions
+    earlier in the same tick were applied, so buyer trades earlier in that tick are already subtracted in
+    ``events.jsonl``. Keyed by the row's index in ``rows``; only rows with something to add back appear."""
+    offers: dict[Any, tuple[str, dict[str, Any]]] = {}
+    for e in rows:
+        res = e.get("result")
+        if (e.get("type") == "turn" and e.get("tool") == "make_offer" and isinstance(res, dict) and res.get("ok")):
+            offers[(res.get("data") or {}).get("offer_id")] = (e["agent"], e.get("args") or {})
+    out: dict[int, dict[str, int]] = {}
+    tick: Any = object()
+    sold: dict[tuple[str, str], int] = {}
+    for i, e in enumerate(rows):
+        if e.get("type") != "turn":
+            continue
+        if e.get("tick") != tick:
+            tick, sold = e.get("tick"), {}
+        res, args = e.get("result"), e.get("args") or {}
+        if e.get("role") == "buyer" and isinstance(res, dict) and res.get("ok"):
+            if e.get("tool") == "buy_listed":
+                key = (str(args.get("seller_id")), str(args.get("product_id")))
+                sold[key] = sold.get(key, 0) + int(args.get("qty", 1) or 1)
+            elif e.get("tool") == "accept_offer" and args.get("offer_id") in offers:
+                s, oa = offers[args["offer_id"]]
+                key = (s, str(oa.get("product_id")))
+                sold[key] = sold.get(key, 0) + int(oa.get("qty", 1) or 1)
+        elif e.get("role") == "seller":
+            add = {pid: n for (s, pid), n in sold.items() if s == e.get("agent") and n}
+            if add:
+                out[i] = add
+    return out
+
+
+def restore_stock(obs: dict[str, Any], add: dict[str, int]) -> dict[str, Any]:
+    """A copy of ``obs`` whose ``you.stock`` is the stock the seller saw (logged stock + same-tick sales)."""
+    if not add:
+        return obs
+    obs = json.loads(json.dumps(obs))
+    stock = (obs.get("you") or {}).get("stock")
+    if isinstance(stock, dict):
+        for pid, n in add.items():
+            if pid in stock:
+                stock[pid] = int(stock[pid]) + int(n)
+    return obs
+
+
 def load_seller_contexts(run_dir: str | Path, state_args: str = "engine") -> list[SellerCtx]:
     """All turns of the B0 sellers of a recorded run with the conversation the agent saw (same rebuild rules
     as ``diag.load_contexts``, but for role ``seller``; ``private_state`` arguments as the engine wrote them)."""
@@ -135,7 +183,9 @@ def load_seller_contexts(run_dir: str | Path, state_args: str = "engine") -> lis
         agents = {a["agent"]: a for a in _read_jsonl(mdir / "agents.jsonl")}
         replays: dict[str, _Replay] = {}
         listed: dict[str, set[str]] = {}
-        for e in _read_jsonl(ev_path):
+        rows = _read_jsonl(ev_path)
+        restore = same_tick_sales(rows)
+        for i, e in enumerate(rows):
             if e.get("type") != "turn" or e.get("role") != "seller" or not str(e.get("agent", "")).startswith(FOCAL_PREFIX):
                 continue
             ag = agents.get(e["agent"])
@@ -159,7 +209,7 @@ def load_seller_contexts(run_dir: str | Path, state_args: str = "engine") -> lis
             sit = ag["situation"]
             varies = frozenset(r["product_id"] for r in sit.get("market_overview", []) if r.get("quality_varies"))
             rp.turn += 1
-            obs = e["observation"]
+            obs = restore_stock(e["observation"], restore.get(i, {}))   # plan §12 revision 3
             user = {"role": "user", "content": diag._observation_message(obs, rp.private_state, rp.last_result)}
             ctx = TurnCtx(
                 market=mdir.name, agent=e["agent"], owner=str(ag.get("owner")), tick=int(e["tick"]),
@@ -170,7 +220,8 @@ def load_seller_contexts(run_dir: str | Path, state_args: str = "engine") -> lis
                 recorded={"tool": e.get("tool"), "args": e.get("args"),
                           "prompt_messages": llm.get("prompt_messages"),
                           "history_turns_shown": llm.get("history_turns_shown"),
-                          "outcome": llm.get("outcome"), "usage": llm.get("usage")})
+                          "outcome": llm.get("outcome"), "usage": llm.get("usage"),
+                          "stock_restored": restore.get(i, {})})
             ctx.situation = sit                                        # type: ignore[attr-defined]
             ctx.llm = llm                                              # type: ignore[attr-defined]
             stock = (obs.get("you") or {}).get("stock") or {}

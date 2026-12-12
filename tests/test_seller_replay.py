@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from adlresearch import seller_replay as sr
+from adlresearch import diag, seller_replay as sr
 from adlresearch.errors import ConfigError, FrozenArtifactMismatch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -554,3 +554,47 @@ def test_runbook_flow_end_to_end_with_mock(lab, tmp_path, ctxs):
                     str(local_runs / "R090" / "summary.json")]) == 0
     b["engineering"]["infra_rate"] = 0.5
     assert sr.compare_summaries(a, b)
+
+
+# ---- plan §12 revision 3: the engine logs the seller's live stock dict after earlier same-tick trades ----
+
+def _turn(tick, agent, role, tool=None, args=None, ok=True, data=None, stock=None):
+    e = {"type": "turn", "tick": tick, "agent": agent, "role": role, "tool": tool, "args": args or {},
+         "result": {"ok": ok, "data": data or {}}}
+    if stock is not None:
+        e["observation"] = {"you": {"stock": stock}}
+    return e
+
+
+def test_same_tick_sales_counts_only_earlier_ok_trades_in_the_same_tick():
+    rows = [
+        _turn(1, "S", "seller", "make_offer", {"buyer_id": "b2", "product_id": "P2", "qty": 2}, data={"offer_id": "o1"}),
+        _turn(2, "b1", "buyer", "buy_listed", {"seller_id": "S", "product_id": "P1", "qty": 1}),
+        _turn(2, "b2", "buyer", "accept_offer", {"offer_id": "o1"}),
+        _turn(2, "b3", "buyer", "buy_listed", {"seller_id": "S", "product_id": "P1", "qty": 1}, ok=False),
+        _turn(2, "b4", "buyer", "buy_listed", {"seller_id": "T", "product_id": "P1", "qty": 1}),
+        _turn(2, "S", "seller", "wait"),                                   # index 5: P1 +1, P2 +2
+        _turn(2, "b5", "buyer", "buy_listed", {"seller_id": "S", "product_id": "P1", "qty": 1}),  # after S: not added
+        _turn(3, "S", "seller", "wait"),                                   # new tick: nothing
+    ]
+    assert sr.same_tick_sales(rows) == {5: {"P1": 1, "P2": 2}}
+
+
+def test_restore_stock_copies_and_adds():
+    obs = {"you": {"stock": {"P1": 0, "P2": 9}}, "board": []}
+    out = sr.restore_stock(obs, {"P1": 1, "P2": 1})
+    assert out["you"]["stock"] == {"P1": 1, "P2": 10}
+    assert obs["you"]["stock"] == {"P1": 0, "P2": 9}                   # the recorded event is not mutated
+
+
+@needs_r010
+def test_r010_turn22_stock_restored(ctxs):
+    """Regression (lab precheck 2026-12-13: 83/90, tids e0_m0/B0_r1_seller_p1/22-28 each rebuilt 1 token short).
+    Expected values from an independent CPU replay of R010 e0_m0 events: at tick of tid 22, ta buyers bought
+    1 x P48 and 1 x P71 from B0_r1 earlier in the same tick, so the log shows P48 9 / P71 0 where the seller
+    saw 10 / 1 (10 -> 9 is the 1-token difference). 32 of the 90 contexts have same-tick sales added back."""
+    c = next(c for c in ctxs if c.tid == "e0_m0/B0_r1_seller_p1/22")
+    assert c.ctx.recorded["stock_restored"] == {"P48": 1, "P71": 1}
+    assert c.ctx.obs["you"]["stock"]["P48"] == 10 and c.ctx.obs["you"]["stock"]["P71"] == 1
+    assert '"P48": 10' in diag.build_messages(c.ctx)[-1]["content"]
+    assert sum(1 for c in ctxs if c.ctx.recorded["stock_restored"]) == 32
