@@ -29,6 +29,7 @@ python -m adlresearch.analyzer runs/<RUN> --out runs/<RUN>/analysis             
 python -m adlresearch.metrics runs/<RUN> --out runs/<METRICS_DIR>                # 5. metrics（主判定＝raw 美元差 >= $20 且 CI 不含 0）
 python -m adlresearch.report --metrics runs/<METRICS_DIR>                        # 6. report：狀態 / GPU-h / 失敗分布 / 判定 / gate / 帳本
 python -m adlresearch.sync pack runs/<RUN> runs/<METRICS_DIR> --out ~/adl_return.tar.gz   # 7. 打包帶回本機
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return.tar.gz   # 8. 複製到桌面（AGENTS.md 第 14 條）
 ```
 - `FLAGS` 同第 1 節。`report` 可加 `--tracker-out PATH` 產生由 artifacts 生成的 tracker 事實視圖（不會覆寫手寫檔案）。
 - 本機收到後：`python -m adlresearch.sync unpack adl_return.tar.gz --runs-dir runs`，再跑一次 `report`。
@@ -116,6 +117,7 @@ python -m adlresearch.sft_run --role seller --mode smoke --cache-dir ~/adl_cache
 # 實驗室機器（WSL）
 cd ~/adl && source .venv/bin/activate
 python -m adlresearch.sync pack runs/R010 runs/R011 runs/M1a_metrics runs/R012_sft_seller_smoke \n    ~/adl_work/sft/R012_seller_smoke --out ~/adl_return.tar.gz        # 要 transcript 再加 --include-transcripts
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return.tar.gz   # 複製到桌面
 # 用隨身碟、雲端硬碟或 scp 帶回本機，然後在本機 repo：
 python -m adlresearch.sync unpack adl_return.tar.gz --runs-dir runs
 ```
@@ -182,6 +184,7 @@ python -m adlresearch.diag --source-run runs/R011   --persona B0=agents/example_
 ```bash
 python -m adlresearch.sync pack runs/R044 --out ~/adl_return_r044.tar.gz        # manifest.json + summary.json（帳本用）
 tar czf ~/adl_return_r044_files.tar.gz -C runs R044                              # 另外帶 generations.jsonl、samples.jsonl、summary.md
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return_r044{,_files}.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r044{,_files}.tar.gz   # 兩個檔都複製到桌面
 ```
 - 本機：`python -m adlresearch.sync unpack adl_return_r044.tar.gz --runs-dir runs`；第二個 tar 解到 `runs/` 即可（內容相同的檔案會覆寫）。
 - **判讀不自動放行：** gate 全不過 → 依診斷修改候選文字（新名字、重新登記）重跑一次（同一個 1.0 h 上限內；要先確認帳本還剩多少，必要時回報使用者）；仍不過 → 停下回報，不進 R042。選定 v1 之後，R020 把它存成 `personas/strategy_v1_buyer.md` 並登記（§4.1），才可啟動 R042。
@@ -245,6 +248,7 @@ python -m adlresearch.diag_ctx analyze runs/R044b          # summary.json / summ
 python -m adlresearch.diag_ctx analyze runs/R044           # runs/R044/context_sources.json（R044 失敗分析的正式版）
 python -m adlresearch.sync pack runs/R044b --out ~/adl_return_r044b.tar.gz          # manifest.json + summary.json（帳本用）
 tar czf ~/adl_return_r044b_files.tar.gz -C runs R044b                                # generations、samples、drift.json、summary.md
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return_r044b{,_files}.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r044b{,_files}.tar.gz   # 兩個檔都複製到桌面
 ```
 - 本機：`python -m adlresearch.sync unpack adl_return_r044b.tar.gz --runs-dir runs`；第二個 tar 解到 `runs/`。
 - `summary.md` 開頭固定寫明「探索性、看過 R044 後提出、不改變 §11.4」，列出 A1–A4 及所有比較（不挑選）、錯誤分類、token、描述性分組與 §11.6.6 的解讀限制（長度混淆、格式示範、殘留過期資訊、沒有顯著效果不代表 persona 無效）。
@@ -261,6 +265,7 @@ python -m adlresearch.analyzer runs/R042 --out runs/R042/analysis
 python -m adlresearch.metrics runs/R042 --out runs/M4pilot_metrics
 python -m adlresearch.report --metrics runs/M4pilot_metrics                       # 看 3090 帳：M4-pilot 已用 / 2.5
 python -m adlresearch.sync pack runs/R042 runs/M4pilot_metrics --out ~/adl_return_r042.tar.gz
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return_r042.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r042.tar.gz   # 複製到桌面
 ```
 - 預算：3090 上 `--real` 走 M4-pilot 的上限（已用 + 宣告 ≤ 2.5），超過就拒絕；report 的帳本分成「Colab 25 GPU-h」與「3090 各里程碑」兩段。
 
@@ -281,6 +286,7 @@ python -m adlresearch.analyzer runs/R043b --out runs/R043b/analysis
 python -m adlresearch.metrics runs/R043a runs/R043b --out runs/M4main_metrics        # 16 個 block 合併判定
 python -m adlresearch.report --metrics runs/M4main_metrics
 python -m adlresearch.sync pack runs/R043a runs/R043b runs/M4main_metrics --out ~/adl_return_r043.tar.gz
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return_r043.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r043.tar.gz   # 複製到桌面
 ```
 - 兩個 run 共用 M4-main 的 16 h 上限（第二個開跑前，帳本會扣掉第一個實際用掉的時數）。完成後只分析、不迭代；不得改 persona 或判定標準。
 - **不要碰 H1–H3**（holdout，`allow_holdout` 維持 false）。
@@ -342,6 +348,7 @@ python -m adlresearch.materialize experiments/R045a_explore_B0.yaml --repeats 3 
 # 3. 分析（CPU，可重跑；輸出 hash 不變）
 python -m adlresearch.explore analyze experiments/R045_set.yaml --out runs/R045_analysis
 python -m adlresearch.sync pack runs/R045a runs/R045b runs/R045c --include-transcripts --out ~/adl_return_r045.tar.gz
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return_r045.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r045.tar.gz   # 4. 複製到桌面
 # 本機：unpack 後在本機重跑 analyze（sync 白名單不含 summary.md / *.csv；events.jsonl 每市場約 2 MB）
 #   python -m adlresearch.sync unpack adl_return_r045.tar.gz --runs-dir runs
 #   python -m adlresearch.explore analyze experiments/R045_set.yaml --out runs/R045_analysis
@@ -398,3 +405,70 @@ python -m adlresearch.sync pack runs/R046 --out ~/adl_return_r046.tar.gz        
 tar czf ~/adl_return_r046_files.tar.gz -C runs R046                                # generations、selection、precheck、summary.md
 DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return_r046{,_files}.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r046{,_files}.tar.gz
 ```
+
+## 7. R082（L1 Gate 2：工程相容性；計畫 `EXPERIMENT_PLAN_LORA_L1.md` §6.2、ticket 03；屬 L1 上限 10.0 GPU-h，本 run 約 0.5 h）
+
+**只做工程檢查，不訓練正式模型。** 判定只有 PASS／INVALID（工程問題），不產生研究結論；任一 INVALID → 不進 R083，把回傳檔帶回來。分段 gate：無（< 2 GPU-h，AGENTS.md #13）。**不讀 R045b。**
+
+`gate2_l1.py` 一次跑完 G1–G11，分三段，中間 GPU 會清空：
+- **hf1**（子 process）：G1 trainable 參數 vs A3 理論值、G7a（未訓練時 LoRA 開／關 logits 差 = 0）、G3（R081 最長 3 筆各跑 forward＋backward＋optimizer step，峰值 < 23 GiB）、G6（R083 排程的前 20 step smoke，第 2 step 存 checkpoint）、匯出 smoke adapter、G7b（smoke 後差 > 0）、G4（梯度累積 vs 一次 backward，相對誤差 ≤ 2e-2）。
+- **vllm**：用 `configs/models.yaml` 的評分參數啟動 `vllm serve`（含 `--max-lora-rank 64`、`--language-model-only`），adapter 依 `lora_rename` 改名後載入。G8（smoke adapter vs base 的第一個 token logprob，以 base 重複兩次的差當雜訊底線）、G9（3 份子 adapter：只保留 full attention／linear attention／MLP 其中一群的 `lora_B`，各自要與 base 不同）、G11（8 個輸出經 `qwen3_coder` 解析成合法 buyer tool call，8／8）。
+- **hf2**（**新的** 子 process）：G5（從第 2 step 的 checkpoint 續跑第 3 step，loss 相對誤差 ≤ 2e-2，optimizer step、lr、RNG 相同）、G10（vLLM greedy 輸出逐 token 在 HF teacher forcing 下是否也是 argmax，一致率 ≥ 0.95，另報最大 logprob 差）。
+- G2（smoke adapter：200 個模組＝8×4＋24×3＋32×3、無 vision／embed／lm_head、`adapter_check` 與官方 `check_submission` 無錯、rank 16）在主 process 用 CPU 檢查。
+- G6 的 tok/s 用來重估 R083（實際 train token ÷ 實測 tok/s ＋ val 監控 3 次 × 60 筆 ÷ 實測 forward tok/s）；R084–R086 是推論，沿用計畫值。結果寫在 `gate2.md` 的「GPU-h 重估」。
+
+**前置（使用者）**
+- 在 `experiments/lab_caps.yaml` 加上 `L1: 10.0`（程式不改這個檔；沒有這行時 `sft_run` 會拒絕，也不會寫 manifest）。
+- G3 OOM 時**不自動降 max_len**；`gate2.md` 會列出允許的工程替代方案，回報後再決定。
+
+**1. 本機 PowerShell：把 R081 資料集帶到實驗室機（`runs/` 不在 git 裡）**
+```powershell
+tar czf r081_dataset.tar.gz -C runs R081/train.jsonl.gz R081/val.jsonl.gz R081/manifest.json
+```
+用隨身碟或雲端硬碟帶到實驗室機的家目錄。`gate2_l1.py` 會用 `manifest.json` 的 sha256 驗證兩個檔，不符就拒絕。
+
+**2. 實驗室 WSL bash：更新程式、放好資料、確認 R082 狀態**
+```bash
+cd ~/adl && git fetch fork && git checkout <完整 commit sha>      # 不要 git pull（detached HEAD）
+tar xzf ~/r081_dataset.tar.gz -C runs && ls -l runs/R081
+cat runs/R082/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "R082 not started"
+```
+- 沒有 `runs/R082/manifest.json` → 新 run。已存在且 `status` 是 `failed`／`running`／`interrupted` → 第 4 步同一行指令會接續同一個 run（GPU-h 累加；gate2 會重跑全部三段）。已是 `completed` → 會被拒絕，先回報。
+
+**3. 實驗室 WSL bash：環境檢查與下載 base model**
+```bash
+cd ~/adl && source .venv/bin/activate
+nvidia-smi                                          # GPU 必須是空的：不能有其他 vLLM／訓練在跑
+python -m adlresearch.preflight --mode sft          # torch / transformers / peft；有 FAIL 就先修
+python -m adlresearch.preflight --mode eval         # vllm；有 FAIL 就先修
+python -c "import vllm, torch, transformers, peft; print(vllm.__version__, torch.__version__, transformers.__version__, peft.__version__)"
+pip list 2>/dev/null | grep -Ei "flash-linear|causal-conv1d|safetensors"   # fla／causal-conv1d 沒裝只會變慢，但會影響 G3／G6
+bash training/download.sh --cache-dir ~/adl_cache --skip-data             # 只需要 Qwen3.5-4B（已下載會跳過）
+```
+- vLLM 必須是 0.25.1（評分版本）；版本不同先回報，不要跑。
+
+**4. 實驗室 WSL bash：執行 R082（約 0.5 h；manifest 每 60 秒更新）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sft_run --milestone L1 --mode gate --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
+```
+- 宣告預算預設 1.0 GPU-h（L1 已用 + 宣告 > 10.0 就拒絕）；非 3090 也會拒絕。帳本里程碑 `L1`，manifest 在 `runs/R082/manifest.json`。
+- 這行實際執行的是（cwd `training/`；直接跑它不會記 GPU-h，正式執行一律用上面那行）：
+  ```
+  python -m sft.gate2_l1 --samples-dir ~/adl/runs/R081 --model-dir ~/adl_cache/model/Qwen3.5-4B \
+      --config ~/adl/training/configs/sft_l1.json --out ~/adl/runs/R082 --work-dir ~/adl_work/R082 --vllm ~/adl/.venv/bin/vllm
+  ```
+- 結束時印出 `[gate2] verdict PASS|INVALID: G1=… G11=…`。INVALID 時 `sft_run` 以結束碼 1 結束、manifest 記 `failed`，這是預期行為（不是程式壞掉）；**不要自己改設定重跑**，照第 5 步打包帶回。
+- 中途當掉：同一行指令再跑一次（gate2 會重跑全部三段）。
+
+**5. 實驗室 WSL bash：打包帶回（最後一步複製到桌面，AGENTS.md #14）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R082 --out ~/adl_return_r082.tar.gz      # manifest.json + train_log.jsonl（帳本用）
+tar czf ~/adl_return_r082_files.tar.gz -C runs R082 -C ~/adl_work R082/vllm.log R082/sft_run.log
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; mkdir -p "$DESK"
+cp ~/adl_return_r082*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082*.tar.gz
+```
+- `adl_return_r082_files.tar.gz` 內容：`gate2.json`、`gate2.md`、`hf1.json`、`vllm.json`、`hf2.json`、smoke 的 `train_log.jsonl`、`manifest.json`、`smoke_adapter/`（約數十～百 MB，供本機檢查），以及 `vllm.log`、`sft_run.log`。checkpoint（`~/adl_work/R082/g5_ckpt`，含 optimizer 狀態）**不帶回**。
+- 若某個 log 不存在，tar 會報錯但其他檔仍會打包；`ls -lh` 確認兩個檔都在桌面。
+- 本機：`python -m adlresearch.sync unpack adl_return_r082.tar.gz --runs-dir runs`，第二個 tar 解到 `runs/`（`tar xzf adl_return_r082_files.tar.gz -C runs`）。

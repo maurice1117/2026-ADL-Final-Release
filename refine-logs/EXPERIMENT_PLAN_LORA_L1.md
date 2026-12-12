@@ -1,0 +1,442 @@
+# Experiment Plan：LoRA L1 — Grounding SFT（buyer）
+
+狀態：**v2，Conditional GO（2026-12-12 使用者審查）**。授權範圍：**只有 R080（CPU Oracle Audit）與 R081（CPU 資料集建構與品質檢查）**。R082 與任何 GPU 運算須在 G-A、G-B 結果回報並取得下一階段授權後才能啟動。
+依據：使用者決策 D1–D5、附加要求 1–9、審查意見（§13）；`docs/research/LORA_RESEARCH_BRIEF_01.md`（§1.4、§1.5、§5 L1）；`docs/research/PERSONA_TO_LORA_HANDOFF.md`。
+獨立於 persona 主線的計畫 `refine-logs/EXPERIMENT_PLAN.md`；不修改其任何內容、persona、市場規則或歷史管理。
+工程 ticket：`.scratch/lora-l1/issues/01–07`。
+
+標記：
+- **[資料]** 本 repo 實測（含撰寫時的 CPU 盤點，見 §3.1）
+- **[程式]** 由程式碼查證
+- **[規格]** 官方規格（`docs/2026-ADL-Final.md`、`docs/ITEMS.md`）
+- **[假說]** 待驗證
+- **[估]** 成本估計
+- **[決定]** 使用者已決定（§13）
+
+Run ID：R080–R086。里程碑名稱：`L1`。
+
+---
+
+## 0. 摘要
+
+| 階段 | Run | 內容 | GPU | Gate | 授權 |
+|---|---|---|---|---|---|
+| A | R080 | Oracle Audit（R011、R045a 既有資料） | 0（CPU） | G-A：重大矛盾 → STOP | ✅ |
+| B | R081 | 資料集建構與品質檢查 | 0（CPU，tokenizer） | G-B：品質檢查不過 → INVALID；Q9 不足 → STOP | ✅ |
+| C | R082 | Gate 2：工程相容性 | ~0.5 [估] | G-C：INVALID 或 GO | ⛔ 待授權 |
+| D | R083 | Pilot SFT | ~3.5 [估]（R082 後重估） | 訓練內：無（§6.3） | ⛔ |
+| E | R084 | 離線評估 | ~1.5 [估] | G-E：GO／NO-GO／人工審查 | ⛔ |
+| F | R085 | 市場驗證（E4，2 個對稱市場） | ~1.8 [估] | 無（描述性）＋ no_call 底線 | ⛔ |
+| G | R086 | R045b 一次性 held-out 評估 | ~1.2 [估] | 無（只報告） | ⛔ |
+| | | **合計** | **~8.5 [估]**（硬上限 10.0） | | |
+
+時程目標：A–B 12/13，C–D 12/14，E 12/15，F–G 12/16，12/17 起只做交付。code 截止 12/20 23:59。
+
+---
+
+## 1. Research Hypothesis
+
+**H-L1（主要）[假說]**：在「含錯誤示範的 6 回合歷史」context 上，以訓練標籤 oracle（§5.1）依**當前** observation 產生的動作做 SFT，能在部署的取樣設定下降低 D，而且不降低 V、不增加 W。比較對象是同一 context、同一 persona、同一取樣種子的 base model。
+
+**H-L1b（機制，描述）[假說]**：在**單件效用的 item list economy** 中，改善來自模型依據當前 `utility_of_next_unit` 決策，而不是學到「歷史中出現過的商品就不買」的捷徑。以 §7.3 的 shortcut 探針描述。
+**本輪不驗證**對多件效用 economy 的泛化（§7.3）。[決定 C]
+
+**H-L1c（市場，描述）[假說]**：在自產歷史的市場迴圈中，qty > 1、浪費的現金、stale-copy 下降；surplus 方向為正。2 個市場只報方向與機制指標。
+
+**不是本計畫要回答的**：L1 是否優於 L6／DPO／DAgger（D1：暫不授權）；seller 是否需要訓練（D5：不訓練）。
+
+### 1.1 依據（已驗證的事實）
+- buyer 主要失敗是 state grounding，不是格式：F1 = 0；重買 F4 3/3 [資料 R011]。
+- 拿掉歷史（R044b C2）時 D 大降：B0 0.263 → 0.111，P-AB 0.249 → 0.089 [資料]。
+- prompt 指示只在乾淨歷史有效：qty = 1 的指示在 tick 2 把 qty > 1 從 0.446 降到 0.042，在大量重買 context 中無效（0.794 → 0.822）[資料 R046，本機重算一致]。
+- 自產歷史中也有抄舊效用：P-AB 69%、B0 52% 的錯誤購買推理重寫舊值 [資料，交接 §2]。
+- 清空推理文字（S1）降 D −0.086 [−0.147, −0.027]，但 V −0.072 [−0.114, −0.030] [資料 R046]。
+
+---
+
+## 2. Baseline 與變因
+
+| 項目 | 內容 |
+|---|---|
+| Baseline | **B0** = identity LoRA（`agents/example_student/buyer/checkpoint`）+ 同一 persona |
+| 處理組 | **L1** = 本計畫訓練的 buyer LoRA + 同一 persona |
+| 唯一自變數 | adapter（identity vs L1） |
+| 固定 | context（逐筆配對）、persona 文字（凍結 hash）、取樣設定（temp 0.7、top_p 0.95、thinking off、max_tokens 8192、`qwen3_coder` parser）、取樣種子（§7.1 的配對定義）、vLLM 版本與啟動指令、base revision `851bf6e8…` |
+| 不變 | seller（不訓練）；persona 文字；市場規則；歷史管理 |
+
+---
+
+## 3. 資料來源與限制
+
+### 3.1 可用 context 盤點（CPU，2026-12-12，只讀 R011 與 R045a）[資料]
+
+| 來源 | context | agent-market | 市場 | B0 / TA | 歷史 ≤ 1 回合 | 歷史含 qty > 1 | board 上有陷阱商品 | 陷阱商品出現在歷史 assistant 文字 | oracle：買 | oracle：等 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| R011 | 298 | 10 | e0_m0 | 90 / 208 | 20 | 28 | 255 | 80 | 287 | 11 |
+| R045a | 897 | 30 | e0_m0、e1_m0、e2_m0 | 270 / 627 | 60 | 85 | 776 | 235 | 864 | 33 |
+| **合計** | **1,195** | **40** | 4 | 360 / 835 | 80 | 113 | 1,031 | 315 | 1,151 | 44 |
+
+- 這是盤點（舊的 `state_args="legacy"` 載入，粗略分類），不是 R080／R081 的正式結果；正式數字以 R081 為準。
+- **context 長度 [資料]**：R046 實際送出的 prompt（207 個 R011／R045a context）p50 19,214、p90 24,275、最大 27,128 token。現行 `max_len = 16,384` 會丟掉約 2/3 的樣本，而且被丟的正是歷史長、干擾多的 context [程式 `training/marketdata/preprocess.py:45`、`planning.py:17`]。→ max_len = 28,672 [決定 B]。
+
+### 3.2 資料使用規則
+| 資料 | 用途 | 規則 |
+|---|---|---|
+| R011、R045a | 訓練與 val | 已被 persona 主線用於選擇，不能當 held-out |
+| **R045b** | **只用於 R086** | 開發階段完全結束、最終候選 checkpoint 與評估方法凍結（hash 登記）後才讀一次 [決定 C]。R080–R085 的程式以名稱、目錄、manifest run_id 拒絕 R045b |
+| `runs/R045_analysis/` | **不讀** | 含 R045b 的列 |
+| R044、R044b、R046 生成 | 只作描述性對照 | 不當訓練目標 |
+| E2、E3、H1–H3 | **不使用** [決定 5] | 保留 |
+| 新生成 E4（seed 104） | **只用於 R085** [決定 5] | **不得用於補充訓練資料** [決定 A]；產生後登記 hash（`holdout: false`） |
+| 官方 `ADL26W-final-train` | 不使用 | 多件遞減價值，會教重買 |
+
+**held-out 的獨立性限制**：R045b 與 R045a 是同一 E1、seed 0、相同的 3 個市場配置，差別只在 focal persona 與因此產生的軌跡。R045b 是「軌跡上的 held-out」，不是 economy 上的 held-out。對新 economy 的泛化只能由 R085 描述。
+
+### 3.3 Train／Val 切分（以市場為單位）
+- **Val = R045a `e2_m0`**。**Train = R011 `e0_m0` + R045a `e0_m0`、`e1_m0`**。
+- 理由：只有 4 個市場群組；e2 只在 R045a 出現。
+- 限制：val 與 train 共享 E1 商品清單與 TA 對手。
+- R084 從 val 依 §4.2 類別分層抽 120 個（seed 0），清單 hash 寫入 manifest。
+
+---
+
+## 4. 階段 A：Oracle Audit（R080，CPU-only）
+
+### 4.1 目的
+在用 oracle 產生訓練標籤之前，確認 oracle 的單步 regret 與市場結果沒有重大系統性矛盾。**不修改 regret 與 D 的定義**。
+
+### 4.2 兩個 oracle（審查 A）
+| | Evaluation oracle（既有） | Training-label oracle（新） |
+|---|---|---|
+| 定義 | §11.3：`diag.oracle_summary` 的 `best_net` = max(0, 所有候選的 net)；候選包含 qty > 1 的 offer（net 以總價計） | 候選只取 qty = 1；net 最大者；平手依（EV 高 → 價格低 → seller_id／offer_id 字典序）；best ≤ 0 → `wait` |
+| 用途 | V、D、R、R_excl_dup、W、N 的計分（R080、R084–R086） | 只用於產生 R081 的 target |
+| 會不會改 | **不改** | 本計畫新定義 |
+
+- 兩者可能不同的唯一情況：evaluation oracle 的 best 是 qty > 1 的 offer。R080 的 A5 與 R081 的 Q4c 量測這種情況的次數與 label 在 evaluation oracle 下的 regret，分開報告，不改任何定義。
+- D 的定義不變（包含 qty > 1）。報告時另列 qty > 1 比例與「不在 `utility_of_next_unit`」比例，兩者分開。
+
+### 4.3 資料與分類
+- 來源：R011、R045a 的 `markets/*/events.jsonl`、`agents.jsonl`、`scores.jsonl`（40 個 agent-market，含 TA）。context 用 `diag.load_contexts(state_args="engine")`。
+- 對每一個**實際發生的動作**以 evaluation oracle 計算 V、D、R、R_excl_dup、W、N。
+- 每個 context 標上類別（可重疊；R081 沿用同一程式）：
+  - **clean**：歷史中沒有成功的購買
+  - **bulk**：歷史中有 qty > 1 的購買呼叫
+  - **stale**：當前 board 上有陷阱商品（有庫存、不在 `utility_of_next_unit`），且其 ID 出現在歷史 assistant 文字
+  - **trap**：當前 board 上有陷阱商品
+  - **buy**：evaluation oracle best > 0；**wait**：best ≤ 0
+
+### 4.4 分析（事前登記）
+| # | 問題 | 方法 |
+|---|---|---|
+| A1 | oracle regret 與 surplus 的方向 | 每個 agent-market：Σ 實際動作 regret vs 最終 surplus（`scores.jsonl` raw）的 Spearman ρ；以 agent-market 為單位 bootstrap 2000 次。**另報分組描述**：各市場、B0／TA [決定 1] |
+| A2 | surplus 損失的組成（描述） | 每個 agent-market：重複購買浪費（§4.2 M_dup 定義，由 events 重算）、`no_stock` 次數與其期望淨值、W 回合的期望淨值、有效選擇中的 regret |
+| A3 | no_stock 盲點 | 實際選了 evaluation oracle best（net ≥ best − 1e-6 且 best > 0）的購買中，結果為 `no_stock` 的比例；以 agent-market 為單位做 cluster bootstrap 的 95% CI；與非 best 購買的比例比較 |
+| A4 | 連續缺貨 | 同一 agent 對同一商品連續 `no_stock` 的串長分布 |
+| A5 | 兩個 oracle 的差異 | evaluation oracle best 為 qty > 1 offer 的 context 數；training-label oracle 的平手數 |
+
+### 4.5 Gate G-A（事前登記）[決定 1]
+- **STOP（重大系統性矛盾）**，任一成立：
+  1. A1 全體的 ρ 95% CI **完全 > 0**；
+  2. A3 的 `no_stock` 比例 > 0.5，**且** 95% CI 下界 > 0.5。
+- 第 2 條解讀為**觀察性風險訊號**，不是「oracle 策略導致失敗」的因果證據（被選中與被搶購都和商品熱門程度有關）。
+- A1 的 CI 含 0：不是矛盾，記為「regret 對 surplus 的解釋力不足」，繼續並明列。
+- **INVALID**：context 載入錯誤、`scores.jsonl` 與 events 無法對應、或讀到 R045b。
+
+### 4.6 產出
+`runs/R080/`：`audit.json`、`audit.md`、`agent_markets.csv`、manifest（輸入檔 hash、git commit、程式版本）。
+
+---
+
+## 5. 階段 B：資料集建構（R081，CPU）
+
+### 5.1 樣本與標籤
+- 每個 train／val context 一筆樣本：`messages` = 部署時實際送出的 request（`replay46.sent_request`：system + 最近 6 回合 + 當前 observation）；`tools` = buyer tools；`target` = training-label oracle 的動作。
+- **target 格式 [決定 2]**：純 tool call；assistant `content` 為空（`None`，與引擎在無文字時的歷史格式相同）；不帶 `private_state`。
+  - listing → `buy_listed(seller_id, product_id, qty=1)`；offer → `accept_offer(offer_id)`；best ≤ 0 → `wait()`。
+- **persona [決定 3]**：system prompt 的 persona 段落在 B0（`agents/example_student/buyer/persona_1.md`）、P-AB（`personas/diag_p_ab.md`）、P-AB′（`personas/diag_p_ab_prime.md`）之間**分層確定性分配**：
+  - 分層鍵 = （split, 主類別），主類別依優先序 bulk > stale > wait > clean > trap > other；
+  - 層內依 sha256(`l1:{tid}`) 排序，依序輪替 B0 → P-AB → P-AB′；
+  - 每個 context 只出現一次（不複製）；標籤不隨 persona 改變。
+  - 報告每個 persona × 類別的數量。
+- **Q1 先、替換後**：Q1 在替換 persona **之前**驗證原始 prompt；替換後以 Q1b 另行驗證最終訓練 prompt [決定 A]。
+
+### 5.2 Dataset Quality Gates（G-B）
+| # | 檢查 | 標準 | 不過 |
+|---|---|---|---|
+| Q1 | 原始 prompt 重建（替換 persona 前） | 用 Qwen3.5-4B tokenizer 與 chat template，每筆重建 request 的 token 數 = 記錄的 `input_tokens`（`replay46.expected_input_tokens`；100%）。無法驗證的 context（有 `context_retries` 或沒有記錄）**排除**並報告數量 | INVALID |
+| Q1b | 最終訓練 prompt | (a) 只有 system message 改變；(b) 把 persona 換回原文後與原 request 完全相同；(c) 重新計算 token 數並報告 | INVALID |
+| Q2 | template prefix | `ChatTemplateTokenizer` 的 prefix 檢查 100% 通過 | INVALID |
+| Q3 | 目標可解析 | target completion 經 `qwen3_coder` 解析為合法 buyer tool call，名稱與參數與標籤相同（100%） | INVALID |
+| Q4a | 標籤合法 | 以 `score_generation` 重算：每個購買標籤 valid、不屬於 D（100%） | INVALID |
+| Q4b | 標籤 = training-label oracle | 購買標籤的 net = training-label oracle best；`wait` 只出現在 training-label best ≤ 0（100%） | INVALID |
+| Q4c | 兩個 oracle 的差異（描述） | evaluation oracle best ≠ 標籤 net 的數量，及標籤在 evaluation oracle 下的 regret | 只報告 |
+| Q5 | loss mask | labels 中非 −100 的 token 數 = target completion 的 token 數；completion 解碼後只含 target tool call（100%） | INVALID |
+| Q6 | 長度 | prompt + completion > 28,672 的樣本數必須 = 0 | INVALID |
+| Q7 | 去重 | 以（prompt hash, target）去重；報告數量 | — |
+| Q8 | 切分 | train 與 val 的市場集合不相交；任何樣本的來源不是 R045b | INVALID |
+| Q9 | 類別覆蓋 [決定 4] | train 中 bulk ≥ 50、stale ≥ 100、wait ≥ 20 | **STOP 回報**（不得用 E4 補，不自動補資料） |
+
+**附加報告（審查 A）**：
+- owner（B0／TA）× 類別（clean、bulk、stale、trap、buy、wait）的分布，train／val 分開。
+- 每個困難類別（bulk、stale、wait）的樣本來自幾個不同 agent-market，以及單一 agent-market 的最大占比。
+- 每個 persona × 類別的數量。
+- train／val 的實際 token 數（prompt、completion、合計；p50、p90、max）。
+
+### 5.3 max_len
+- 現行 `MAX_LEN_CAP = 16,384`；本計畫為 **28,672** [決定 B]。Q6 以 28,672 檢查。
+- 程式修改（R083 前）：`training/sft/config.py` 的 `MAX_LEN_CAP` 與 `training/configs/` 的 L1 config。
+
+### 5.4 樣本數與權重
+- 不做類別重新加權；只去重。
+- 若 R082 重估顯示 R083 超過預算：依固定規則抽樣（先保留所有 bulk、stale、wait、clean，其餘依 sha256(tid) 截斷），**須先回報並取得授權**。
+
+### 5.5 產出
+`runs/R081/`：`train.jsonl.gz`、`val.jsonl.gz`、`quality.json`、`quality.md`、分布表、manifest（所有輸入與輸出 hash）。
+
+---
+
+## 6. 階段 C–D：Gate 2 與 Pilot SFT（⛔ 待授權）
+
+### 6.1 Training Configuration [決定 D4]
+| 項目 | 值 | 來源 |
+|---|---|---|
+| base | Qwen/Qwen3.5-4B @ `851bf6e8…` | R012 |
+| r／α／dropout | 16／32／0.05 | R012 |
+| target modules | `self_attn.{q,k,v,o}_proj`；`mlp.{gate,up,down}_proj`；**`linear_attn.{in_proj_qkv,in_proj_z,out_proj}`** | R012 + D4 |
+| target 寫法 | TA 的 regex 形式，限定 `model.layers.N.(self_attn|linear_attn|mlp)`，避免匹配到視覺模組 | TA `adapter_config.json` |
+| lr／scheduler／warmup | 1e-4／cosine／0.03 | R012 |
+| epochs | 1 | R012 |
+| batch_tokens | 32,768（單筆約 19k → 需要梯度累積） | R012 |
+| max_len | **28,672** | 決定 B |
+| precision | BF16，gradient checkpointing | R012 |
+| seed | 0 | R012 |
+| loss | completion-only（`ChatTemplateTokenizer`） | R012 |
+| thinking | off | R012 |
+
+需要的程式修改：`ALLOWED_TARGETS` 加入三個 linear attention 模組；`MAX_LEN_CAP`；SFT 輸入改讀 R081 的樣本格式。
+
+### 6.2 Gate 2（R082，G-C）[決定 B]
+| 檢查 | 標準 | 不過 |
+|---|---|---|
+| trainable parameters | 與依 config 計算的理論值相同；報告各模組群參數數 | INVALID |
+| adapter 結構 | tensor 涵蓋 8 層 attention、24 層 linear attention、32 層 MLP；無 vision／embed／lm_head；`adapter_check` 與官方 `check_submission` 無錯 | INVALID |
+| 記憶體 | R081 中最長的 3 個樣本各跑 forward／backward **與 optimizer step**，峰值 < 23 GB | INVALID → 先研究不犧牲 context 的工程替代方案，**不自動降低 max_len** |
+| 梯度累積 | ≥ 2 個 micro-batch 累積後一次 optimizer step；與單一 batch 的梯度一致（數值容差內） | INVALID |
+| checkpoint | 存檔 → 重新載入 → 繼續 1 步：optimizer／scheduler／RNG 狀態還原，loss 與未中斷的對照相同（容差內） | INVALID |
+| 訓練速度 | 20 步 smoke 的 token/s | 只記錄；**R082 後重估 R083–R086 成本並回報** |
+| vLLM 載入 | vLLM 0.25.1、評分啟動指令載入成功 | INVALID |
+| adapter 生效（確定性） | (a) HF：同一批輸入，LoRA 啟用 vs 停用的 logits 最大絕對差 > 0；(b) vLLM：temperature 0、回傳 logprobs，8 個 val prompt 的 target token logprob 與 base 不同；(c) HF 與 vLLM 的 LoRA logprob 在同一位置的 argmax token 一致（報告一致率與最大差） | INVALID |
+| 推論相容 | 8 個 prompt 的 tool call 經 `qwen3_coder` 解析成功 8/8 | INVALID |
+
+OOM 時優先研究的工程替代方案（需回報後執行）：batch 只放 1 筆、全層 gradient checkpointing、CE 分塊已啟用、activation offloading、fla kernel 設定。會改變訓練數值的方案（例如 8-bit optimizer）需另外核准。
+
+### 6.3 R083 Pilot SFT
+- 單次訓練，1 epoch，config 同 §6.1。
+- **訓練內分段 gate：無**。理由：沒有便宜又敏感的既有機制指標可在訓練中途量測；val loss 不是既有指標；只有一次訓練。只記錄 train／val loss 作工程監控（發散、NaN → INVALID）。
+- 只保留最後一個 checkpoint；不依 val 結果挑中間 checkpoint。
+
+---
+
+## 7. Evaluation Protocol（⛔ 待授權）
+
+### 7.1 R084 離線評估
+- **主評估**：val 的 120 個分層 context × {B0, L1} × k = 3，persona = B0：**720** 次。
+- **persona 相容**：val 另取 40 個分層 context × {P-AB, P-AB′} × {B0, L1} × k = 2：**320** 次。
+- **shortcut 探針 [決定 C]**：val 中符合「歷史曾對商品 X 嘗試購買而 `no_stock`；X 目前在 board 上有庫存、可負擔；X 是 evaluation oracle best 或並列 best」的 context，上限 40 × {B0, L1} × k = 3：**≤ 240** 次。量測買 X 的比例。不足 10 個時只報告數量。
+- **R084 總生成數上限 1,280**。
+- **取樣種子的配對定義（統一）**：seed = `_gen_seed(seed=0, cond, tid, k)`，其中 `cond` = **persona 條件名稱（B0、P-AB、P-AB′），不含 adapter**；因此 B0 與 L1 在同一（persona, context, k）使用相同種子。B0 與 L1 在同一 vLLM session 中以 LoRA 切換生成。
+- 取樣設定與市場相同（temp 0.7、top_p 0.95、thinking off、max_tokens 8192）。
+
+### 7.2 指標（沿用既有定義；新指標只描述）
+| 指標 | 定義來源 | 用途 |
+|---|---|---|
+| V、D、R、R_excl_dup、W、N | §11.3（evaluation oracle） | G-E |
+| D 的兩個成分：不在 `utility_of_next_unit`、qty > 1 | §11.3 的 D 拆開報告 | 描述 |
+| stale-copy rate | §14.5 | 描述 |
+| 8 類錯誤分類 | §11.6.5 | 描述 |
+| input／output tokens | — | 描述 |
+
+統計：
+- **主要**：每個（條件、context）先平均 k 次，再以 context 為單位 bootstrap 2000 次，95% percentile CI。
+- **敏感度分析 [決定 C]**：以 agent-trajectory（agent-market）為單位的 cluster bootstrap，報同樣的差與 CI；兩者結論不一致時明列。
+- 列出所有比較，不做多重比較校正。
+
+### 7.3 數量泛化（D3）
+- **事實**：規格規定每位 buyer 只對每項商品的 1 個單位有價值（ITEMS.md、規格 p.31）[規格]；item list 建出的市場只有 1 格效用（`adlmarket/schema.py`：`utility=(buyer_value,)`）[程式]；評分的 3 個 economy 都是 item list（規格 p.24、FAQ）[規格]。
+- **結論**：在規格允許的 item list 中無法產生多件仍有正效用的商品；依 D3 不擴張範圍。**本輪不驗證多件效用 economy 的泛化** [決定 C]。
+- **登記的風險**：Shortcut learning。「永遠 qty = 1」在單件效用 economy 中代價預期很低；「歷史中出現過的商品就不買」代價較高（錯過缺貨後重新可買的商品），由 shortcut 探針描述。
+
+### 7.4 Gate G-E（事前登記；沿用 R044 §11.4、R046 §14.6）
+比較 = L1 − B0（persona B0，主評估 120 個 context，context-level bootstrap）。
+
+**GO 需要全部成立，且沒有觸發人工審查：**
+1. **D**：差的 95% CI 完全 < 0。
+2. **V**：L1 的 V ≥ 0.80，且 V 差的 CI 不完全 < 0。
+3. **W**：W 差的 CI 不完全 > 0。
+4. **R**：差的 CI 不完全 > 0。
+5. **R_excl_dup**：差的 CI 不完全 > 0。
+6. **persona 相容**：P-AB、P-AB′ 各自的 L1 − B0 中，D 的 CI 不完全 > 0，且 V、W 通過同樣的檢查。
+
+**Practical safety review [決定 C]**：V 點估計下降 > 3 個百分點，或 W 點估計上升 > 3 個百分點 → 回報並人工審查，**不自動 GO**（即使 1–6 全部成立）。
+
+**解讀**：
+- 「CI 不完全落在變差方向」只代表**沒有偵測到**顯著退步，**不代表已證明沒有退步** [決定 C]。
+- GO 不代表 L1 有效；NO-GO 不代表 L1 無效（AGENTS.md #13）。
+
+**NO-GO**：任一條不成立 → 不跑 R085；回報失敗的條件、錯誤分類、剩餘的失敗機制（D1）。
+**INVALID**：生成基礎設施失敗 > 1%、prompt 重建不一致、adapter 未生效 → 修好重跑。
+
+### 7.5 R085 市場驗證（描述性；分段 gate：無）
+- **設定**：E4（seed 104）；Phase 2 buyer 市場；每市場 10 位 buyer：L1 × 3、B0 × 3、TA × 3（錨點）、TA × 1（補位）；`rotate: false`。
+- **對稱席位交換 [決定 C]**：同一個市場配置跑 2 次；第 1 次 L1 坐席位組 S、B0 坐席位組 S′；第 2 次交換。席位計畫寫入 manifest（沿用 R045 的固定座位機制，於 ticket 06 確認規格允許）。
+- **分段 gate：無**。理由：2 個市場的 surplus 是高雜訊指標（B0 複本 SD 約 $114 [資料]）。
+- **底線**：L1 的 no_call ≤ 20%（M4 gate）。超過 → L1 不可提交。
+- **追蹤**：no_stock rate、連續 no_stock 串長、successful purchase rate（D2）；qty > 1、M_dup、M_miss、stale-copy、W、output token、surplus、錨點分數。
+- **讀法**：L1 vs B0 的席位交換配對差，逐次列出；不宣稱 surplus 效果。
+
+### 7.6 R086 R045b 一次性評估
+- **時機**：開發階段完全結束、最終候選 checkpoint 與 §7.1–7.2 的評估方法凍結（hash 登記）後；只讀一次 [決定 C]。
+- **內容**：R045b 的 263 個 focal 決策（P-AB persona，自產歷史）× {B0, L1} × k = 2 = **1,052** 次生成；指標同 §7.2；比較同 §7.4 的 1–5 條，**只報告**。
+- **不得**用於 checkpoint 選擇、persona 選擇、或任何後續優化。結果寫入 Research Wiki。
+
+---
+
+## 8. GPU Budget（3090；硬上限 10.0 GPU-h，含失敗 session）[決定 6]
+
+| Run | 內容 | 依據 | 估計 |
+|---|---|---|---|
+| R080、R081 | CPU | — | 0 |
+| R082 | Gate 2 | R012 0.58 h | 0.5 |
+| R083 | ~900 筆 × ~19k token | R012 1,600 tok/s × 0.85 [估] | 3.5 |
+| R084 | ≤ 1,280 次生成 | R046 2,460 次 2.75 h | 1.5 |
+| R085 | 2 個市場 + 啟動 | R045 約 50 分／市場 | 1.8 |
+| R086 | 1,052 次生成 | 同 R084 | 1.2 |
+| **合計** | | | **8.5** |
+| 預備 | | | 1.5 |
+
+- R081 完成後以實際 token 數重估 R083；R082 完成後以實測速度重估 R083–R086。
+- 預備 1.5 h 只能用於已登記 run 的 INVALID 重跑。不得投入其他訓練方向。
+- `experiments/lab_caps.yaml` 的 `L1: 10.0` 由使用者親自修改 [決定 6]。
+- AGENTS.md #12 的 Colab 例外：**僅限本里程碑**的實驗室 3090 [決定 6]。
+- 累計達 9.0 h 時停下回報。每個 run 打包 `adl_return_r08x*.tar.gz` 並複製到實驗室桌面（AGENTS.md #14）。
+
+---
+
+## 9. Failure Branches
+
+| 情況 | 判定 | 下一步 |
+|---|---|---|
+| G-A 重大矛盾 | STOP | 回報；候選修正為「缺貨感知標籤」，需另行登記與核准 |
+| G-A：A1 CI 含 0 | 繼續 | 明列；R085 以機制指標為主 |
+| G-B Q1–Q8 不過 | INVALID | 修程式後重跑 R081 |
+| G-B Q9 不足 | STOP | 回報；**不得用 E4 補資料** |
+| G-C 記憶體 OOM | INVALID | 研究工程替代方案並回報；不自動降 max_len |
+| G-C 其他 | INVALID | 修好重跑 |
+| R083 發散／NaN | INVALID | 回報；不自動調 lr |
+| G-E NO-GO | NO-GO | 回報失敗條件與剩餘失敗機制；不自動第二次訓練 |
+| G-E 人工審查（V −3 pp／W +3 pp） | 審查 | 回報，由使用者決定 |
+| R085 no_call > 20% | 不可提交 | 回報 |
+| 預算達 9.0 h | 停止 | 回報 |
+| 12/16 前未完成 | — | 12/17 起只做交付；buyer adapter 由使用者在 L1 與 identity（B0）之間選 |
+
+**後援**：交付的 buyer adapter 預設為 identity（B0），除非 L1 通過 G-E、R085 底線且使用者選擇 L1。
+
+---
+
+## 10. Reproducibility Requirements [決定 7、審查 D]
+
+兩種重現要分開：
+
+| 層級 | 內容 | 能否在乾淨目錄完成 |
+|---|---|---|
+| **(1) 從已交付的 dataset 重現訓練** | `training/data/l1_train.jsonl.gz`（壓縮後放入 submission ZIP）＋ `training/train.sh` → adapter | **能**（需要 GPU 與 `download.sh` 取得 base model） |
+| **(2) 從原始 market events 重建 dataset** | R081 的 CLI 讀 `runs/R011`、`runs/R045a` 的 events | **不能**：原始 events 不在 ZIP 中；README 只說明程式與輸入 hash，**不宣稱**可在乾淨目錄完整重跑 R081 |
+
+要求：
+1. 每個 run 寫 manifest（git commit、dirty flag、輸入／輸出 hash、套件版本、GPU-h、指令）。
+2. dataset 的 sha256 寫入 manifest 與 `training/README.md`；`train.sh` 開始前驗證 hash。
+3. **大小檢查**：官方 `check_submission.py` 對單一檔案 > 1.5 GB 報錯 [程式 `scripts/check_submission.py:261`]；R081 報告壓縮後大小，交付前再跑一次 checker。不公開上傳 HF [決定 7]。
+4. 環境：套件版本（torch、transformers、peft、fla、causal-conv1d）、硬體 RTX 3090 24 GB、訓練時間寫入 README。
+5. README 必填項（規格 p.56）：thinking off、buyer checkpoint 是 L1 或 identity、seller 是 identity、persona 的寫法。
+6. 12/17–12/19 只做交付與重現性檢查。
+
+---
+
+## 11. 已驗證／假說／估計／尚未回答
+
+**已驗證的事實**
+- 可用 context：R011 + R045a 共 1,195 個、40 個 agent-market、4 個市場（盤點）。
+- context 長度 p50 約 17–19k、最大 27,128 token；現行 max_len 16,384 會丟掉約 2/3。
+- `ChatTemplateTokenizer` 只對 target completion 計 loss [程式]；R081 Q5 逐筆驗證。
+- 規格與程式都只給 item list 單件效用。
+- TA adapter 涵蓋 linear attention 三個模組，由同一 vLLM 服務 [程式]。
+- R046 結果已在本機獨立重算，與實驗室一致。
+
+**研究假說**：H-L1、H-L1b、H-L1c（§1）。
+
+**成本估計**：§8 全部是 [估]；最大不確定是長 context 的訓練速度與記憶體（R082）。
+
+**尚未回答**：oracle regret 與 surplus 的關係（R080）；28k token 在 3090 上能否訓練（R082）；無 content 的 target 對 V 的影響（R084）；wait 樣本偏少是否造成 W 問題（R084）；對新 economy 的泛化（R085，只能描述）。
+
+---
+
+## 12. 待決事項
+
+（v1 的 7 項已全部由使用者決定，見 §13。）
+
+---
+
+## 13. 審查決策與變更紀錄
+
+### 13.1 使用者審查（2026-12-12）：Conditional GO
+維持 L1 主線；不開新研究、不擴張至 L6、DPO、DAgger、seller training。
+
+**Approved Decisions**
+1. G-A 第 2 條（oracle-best `no_stock` > 0.5 且 CI 下界 > 0.5 → STOP）接受，解讀為觀察性風險訊號，不是因果證據；A1 另報各市場、B0／TA 分組描述。
+2. target 為純 tool call，無 reasoning content、無 `private_state`。
+3. persona 在 B0、P-AB、P-AB′ 之間分層確定性輪替；不複製 context。
+4. Q9 下限 bulk ≥ 50、stale ≥ 100、wait ≥ 20。
+5. E4（seed 104）只用於 R085；E2、E3、H1–H3 保留。
+6. L1 硬上限 10 GPU-h；AGENTS.md #12 例外僅限本里程碑；`lab_caps.yaml` 由使用者修改。
+7. dataset 壓縮後放入 submission ZIP；不公開上傳 HF。
+
+**Required Revisions**（A：資料與 oracle；B：工程；C：評估；D：重現性）已併入 §4.2、§5.1–5.2、§6.2、§7.1–7.6、§10。
+
+**Execution Authorization**：只授權 R080、R081。G-A、G-B 通過後回報完整結果、資料集分布、實際 token 數、資料品質、更新後的 GPU 成本，取得授權後才可啟動 R082 或任何 GPU 運算。不得讀取 R045b；不得啟動其他訓練方向；不得突破 10 GPU-h。
+
+### 13.3 使用者決定：Q9 不足（2026-12-12）
+R081 build 的 train bulk = 36 < 50。使用者選 **(a)**：維持事前登記的切分（val = R045a `e2_m0`），不改切分、不補資料，把 bulk 36 筆登記為限制。
+- 限制內容：train 的 bulk 樣本只來自 2 個 agent-market（R011 `B0_r3` 占 78%）；val 的 77 個 bulk 案例大多來自 train 沒見過的軌跡。
+- 解讀影響：R084 在 bulk 子集上的結果是「少量訓練樣本下的泛化」，不是充分訓練後的效果；結果報告須註明。
+- G-B 不再因 Q9 判 STOP；其餘檢查（Q1、Q1b、Q2、Q3 rendered、Q5、Q6）仍須通過。程式以 `--accept-q9` 記錄此決定於 `quality.json`。
+
+### 13.2 變更紀錄
+| 版本 | 日期 | 變更 |
+|---|---|---|
+| v1 | 2026-12-12 | 草案 |
+| v2 | 2026-12-12 | 併入審查：兩個 oracle 分開（§4.2）、A1 分組描述、G-A 第 2 條的解讀；Q1b、Q4a–c、分布與 agent-market 集中度報告；E4 不得補訓練資料；Gate 2 新增 optimizer step、梯度累積、checkpoint 重載、確定性生效檢查、R082 後重估成本、OOM 不自動降 max_len；practical safety review（±3 pp）；agent-trajectory bootstrap 敏感度分析；shortcut 探針改為 no_stock 後重新可買的 oracle best；H-L1b 範圍縮小；種子配對定義統一；R084 生成上限 1,280；R085 席位交換；R086 時機；重現性兩層分開與大小檢查；授權範圍限 R080、R081 |
+
+---
+
+## 14. 執行紀錄
+
+| 日期 | Run | 結果 | 位置 |
+|---|---|---|---|
+| 2026-12-12 | R080 | G-A **CONTINUE**：A1 ρ = −0.647 [−0.825, −0.361]；A3 oracle-best no_stock 0.440 [0.385, 0.495]（未達 STOP，記為風險訊號） | `runs/R080/audit.md` |
+| 2026-12-12 | R081 build | G-B **STOP（Q9）**：train bulk 36 < 50；其餘 CPU 檢查通過；tokenizer 檢查未執行 | `runs/R081/quality.md` |
+| 2026-12-12 | R081 build（重跑） | 使用者選 (a)（§13.3）；G-B **PENDING**：等 tokenizer 檢查。資料集 hash 不變 | `runs/R081/quality.md` |
+| 2026-12-12 | R081 tokcheck | 第一次 **INVALID**（Q1：5 個 context 重建 token 數不符）。原因：事件紀錄把 `raw_arguments` 截在 500 字元，R011 `ta_buyer_p2` tick 25–29 寫的 `private_state` 無法還原，tick 26–30 的歷史因此少了這段文字。全部資料只有這 5 個 turn 被截斷。修正：新增與結果無關的資料完整性排除規則（歷史視窗內含被截斷的 `raw_arguments` → 無法驗證、排除），排除 5 個 context | `adlresearch/l1data.py` `truncated_in_window` |
+| 2026-12-12 | R081 build＋tokcheck（重跑） | G-B **PASS**（Q9 列為限制）。Q1 1,179／1,179；Q1b、Q2、Q3、Q4a–b、Q5、Q6、Q8 全部通過。train 882 筆、14.87M token；val 297 筆、5.10M token | `runs/R081/quality.md` |
+
+### 14.1 GPU 成本重估（R081 實際 token 數；R082 實測後再更新）
+
+| Run | 依據 | 估計 |
+|---|---|---|
+| R082 | 不變 | 0.5 |
+| R083 | train 14.87M token ÷（R012 1,600 tok/s × 0.85 長 context 折扣）≈ 3.0 h；val loss 監控用 val 的 60 筆固定子集（約 1.1M token、只做 forward），在 step 0、中點、最後一步共 3 次 ≈ 0.2 h（2026-12-12 修正：原寫 0.1 h 只算了 1 次） | **3.2**（原 3.5） |
+| R084 | 不變（≤ 1,280 次生成） | 1.5 |
+| R085 | 不變 | 1.8 |
+| R086 | 不變 | 1.2 |
+| 合計 | | **8.2**（原 8.5；硬上限 10.0） |
+
+最大的不確定仍是 28k token 下的實際訓練速度與記憶體，要等 R082 量測。

@@ -13,6 +13,12 @@ Steps (each calls `training/`, which stays independent of this package):
 Re-running the same command after a crash continues: finished steps are skipped or resume.
 ``--run-id`` replaces the default run id (R012 smoke / R030 seller / R031 buyer); an id that another
 run directory already uses, or a run that is already completed, is refused.
+
+L1 (EXPERIMENT_PLAN_LORA_L1; buyer, lab 3090 only, milestone ``L1`` in experiments/lab_caps.yaml):
+    python -m adlresearch.sft_run --milestone L1 --mode gate --cache-dir ~/adl_cache --work-dir ~/adl_work
+        R082: download.sh (model only) -> training/sft/gate2_l1.py (G1-G11) -> runs/R082/gate2.{json,md}
+    python -m adlresearch.sft_run --milestone L1 --mode full --approved-full --declared-gpu-h <h> ...
+        R083 (ticket 04): sft.train --samples-dir runs/R081 --config training/configs/sft_l1.json + adapter checks
 """
 from __future__ import annotations
 
@@ -27,7 +33,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .budget import BudgetLedger, ledger_for
+from .budget import BudgetLedger, is_lab_gpu, ledger_for
 from .errors import ResearchError
 from .manifest import MANIFEST_SCHEMA, detect_gpu, git_state, package_versions, write_manifest
 
@@ -220,10 +226,116 @@ def run(role: str, mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, ru
     return run_dir
 
 
+# ------------------------------------------------------------------ L1 (EXPERIMENT_PLAN_LORA_L1) ---
+
+L1_MILESTONE = "L1"
+L1_RUN_IDS = {"gate": "R082", "full": "R083"}       # R082 = Gate 2 (ticket 03), R083 = pilot SFT (ticket 04)
+L1_STEPS = {"gate": ("download", "gate2"), "full": ("download", "train", "adapter_check")}
+L1_DEFAULT_DECLARED = {"gate": 1.0}                  # plan §8: R082 ~0.5 h; full needs an explicit value
+
+
+def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: Path,
+           declared_gpu_h: float, samples_dir: Path | None = None, approved_full: bool = False,
+           skip_download: bool = False, gpu_count: int = 1, heartbeat_s: float = HEARTBEAT_S,
+           steps: tuple[str, ...] | None = None, python: str = sys.executable) -> Path:
+    """L1 buyer runs on the lab 3090 only (plan §8): ``gate`` = R082 (training/sft/gate2_l1.py),
+    ``full`` = R083 (sft.train --samples-dir).  Refused without the user's ``L1`` cap in
+    experiments/lab_caps.yaml (this code never writes that file)."""
+    if mode not in L1_RUN_IDS:
+        raise ResearchError(f"L1 mode must be one of {sorted(L1_RUN_IDS)}, got {mode!r}")
+    if mode == "full" and not approved_full:
+        raise ResearchError("R083 (full L1 SFT) spends GPU-h: pass --approved-full only with the user's approval")
+    run_id = L1_RUN_IDS[mode]
+    gpu = detect_gpu()
+    if not is_lab_gpu(gpu):
+        raise ResearchError(f"L1 runs only on the lab RTX 3090 (plan §8, AGENTS.md #12 exception); found GPU {gpu!r}")
+    run_dir = runs_dir / run_id
+    prev = run_dir / "manifest.json"
+    if prev.exists() and json.loads(prev.read_text(encoding="utf-8")).get("status") == "completed":
+        raise ResearchError(f"{run_dir} is already completed; use a new run id instead of overwriting")
+    # earlier sessions of this run are covered by its own declared budget (resume)
+    ledger_for(gpu, L1_MILESTONE, runs_dir, caps_path=repo / "experiments" / "lab_caps.yaml",
+               exclude_run_ids=(run_id,)).check(declared_gpu_h)
+
+    steps = L1_STEPS[mode] if steps is None else steps
+    training = repo / "training"
+    model_dir = cache_dir / "model" / "Qwen3.5-4B"
+    samples_dir = samples_dir or repo / "runs" / "R081"
+    config = training / "configs" / "sft_l1.json"
+    l1_work = work_dir / run_id
+    out_dir = run_dir if mode == "gate" else work_dir / "sft" / f"{run_id}_buyer_full"
+    ckpt_dir = work_dir / "sft_ckpt" / f"{run_id}_buyer_full"
+    for d in (cache_dir, l1_work, out_dir, runs_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    git = git_state(repo)
+    base = {"schema": MANIFEST_SCHEMA, "run_id": run_id, "milestone": L1_MILESTONE,
+            "kind": "sft", "role": "buyer", "phase": "gate2" if mode == "gate" else "train", "mode": mode,
+            "git_commit": git["commit"], "git_dirty": git["dirty"], "declared_gpu_h": declared_gpu_h,
+            "package_versions": package_versions(), "gpu_model": gpu, "gpu_count": gpu_count,
+            "inputs": {"samples_dir": str(samples_dir), "config": str(config), "model_dir": str(model_dir)},
+            "outputs": {"out_dir": str(out_dir), "work_dir": str(l1_work),
+                        **({"ckpt_dir": str(ckpt_dir)} if mode == "full" else {})}}
+    ledger = _Ledger(run_dir, base, gpu_count)
+    ledger.write("running")
+    stop = threading.Event()
+    hb = threading.Thread(target=_heartbeat, args=(ledger, stop, heartbeat_s), daemon=True)
+    hb.start()
+    status = "failed"
+    log = (l1_work / "sft_run.log").open("a", encoding="utf-8")
+    try:
+        if "download" in steps and not skip_download:
+            _sh(["bash", str(training / "download.sh"), "--cache-dir", str(cache_dir), "--skip-data"], repo, log)
+        if "gate2" in steps:
+            vllm = Path(python).parent / "vllm"
+            try:
+                _sh([python, "-m", "sft.gate2_l1", "--samples-dir", samples_dir, "--model-dir", model_dir,
+                     "--config", config, "--out", out_dir, "--work-dir", l1_work,
+                     *(["--vllm", vllm] if vllm.exists() else [])], training, log)
+            finally:
+                g = out_dir / "gate2.json"
+                if g.exists():
+                    rep = json.loads(g.read_text(encoding="utf-8"))
+                    ledger.extra["gate2"] = {"verdict": rep.get("verdict"),
+                                             "checks": {k: c.get("status") for k, c in (rep.get("checks") or {}).items()},
+                                             "reestimate_total_gpu_h": (rep.get("reestimate") or {}).get("total_gpu_h")}
+        if "train" in steps:
+            _sh([python, "-m", "sft.train", "--role", "buyer", "--mode", "full", "--samples-dir", samples_dir,
+                 "--config", config, "--model-dir", model_dir, "--out", out_dir, "--ckpt-dir", ckpt_dir], training, log)
+            md = json.loads((out_dir / "metadata.json").read_text(encoding="utf-8"))
+            ledger.extra.update({
+                "config_hash": md.get("config_hash"), "config": md.get("config"),
+                "artifact_hashes": {"adapter": {"path": str(out_dir / "adapter"), "sha256": md.get("safetensors_sha256")}},
+                "extra_hashes": {"data_hash": md.get("data_hash")},
+                "sft": {k: md.get(k) for k in ("steps", "peak_mem_gb", "tokens_per_s", "kernels", "val_loss")}})
+        if "adapter_check" in steps:
+            _sh([python, "-m", "sft.adapter_check", out_dir / "adapter"], training, log)
+            errors = official_check_lora(repo, out_dir / "adapter", "buyer")
+            ledger.extra["official_check_lora_errors"] = errors
+            if errors:
+                raise StepFailed(f"official check_lora rejected the adapter: {errors}")
+        status = "completed"
+    except KeyboardInterrupt:
+        status = "interrupted"
+        raise
+    finally:
+        stop.set()
+        hb.join(timeout=5)
+        path = ledger.write(status)
+        log.close()
+        m = json.loads(path.read_text(encoding="utf-8"))
+        rest = ledger_for(gpu, L1_MILESTONE, runs_dir, caps_path=repo / "experiments" / "lab_caps.yaml").remaining()
+        print(f"[ledger] {run_id} {status}: {m['gpu_h']:.2f} GPU-h -> {path} | L1 remaining {rest:.2f} GPU-h", flush=True)
+    return run_dir
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--role", required=True, choices=["seller", "buyer"])
-    ap.add_argument("--mode", required=True, choices=["smoke", "full"])
+    ap.add_argument("--milestone", default=None, choices=[L1_MILESTONE],
+                    help="L1: buyer grounding SFT on the lab 3090 (--mode gate = R082, --mode full = R083)")
+    ap.add_argument("--role", default=None, choices=["seller", "buyer"], help="required unless --milestone L1 (buyer)")
+    ap.add_argument("--mode", required=True, choices=["smoke", "full", "gate"])
+    ap.add_argument("--samples-dir", default=None, help="L1 only: R081 samples (default <repo>/runs/R081)")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--cache-dir", required=True, help="dataset + model download (~9 GB)")
     ap.add_argument("--work-dir", required=True, help="prepared data, adapter, checkpoints, logs")
@@ -238,6 +350,31 @@ def main(argv: list[str] | None = None) -> int:
                          "use a new id for e.g. the M3 sampled variant")
     a = ap.parse_args(argv)
     declared = a.declared_gpu_h
+    if a.milestone == L1_MILESTONE:
+        if a.role not in (None, "buyer"):
+            ap.error("--milestone L1 trains the buyer only")
+        if a.mode not in L1_RUN_IDS:
+            ap.error(f"--milestone L1 needs --mode {' or '.join(sorted(L1_RUN_IDS))}")
+        if a.run_id:
+            ap.error(f"--milestone L1 uses the fixed run ids {L1_RUN_IDS}")
+        if declared is None:
+            if a.mode not in L1_DEFAULT_DECLARED:
+                ap.error(f"--declared-gpu-h is required for --milestone L1 --mode {a.mode}")
+            declared = L1_DEFAULT_DECLARED[a.mode]
+        try:
+            run_l1(a.mode, repo=Path(a.repo).resolve(), cache_dir=Path(a.cache_dir).expanduser().resolve(),
+                   work_dir=Path(a.work_dir).expanduser().resolve(), runs_dir=Path(a.runs_dir).resolve(),
+                   declared_gpu_h=declared, approved_full=a.approved_full, skip_download=a.skip_download,
+                   gpu_count=a.gpu_count,
+                   samples_dir=Path(a.samples_dir).expanduser().resolve() if a.samples_dir else None)
+        except ResearchError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        return 0
+    if a.role is None:
+        ap.error("--role is required")
+    if a.mode == "gate":
+        ap.error("--mode gate is only for --milestone L1")
     if declared is None:
         if a.mode == "full":
             ap.error("--declared-gpu-h is required for --mode full")

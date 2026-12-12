@@ -1,0 +1,158 @@
+"""LoRA L1: R080 audit (adlresearch.l1audit) and R081 dataset (adlresearch.l1data) -- CPU logic only."""
+import json
+
+import pytest
+
+from adlresearch import diag, l1audit, l1data
+from adlresearch.errors import ConfigError
+
+
+def _ctx(nxt=None, board=None, offers=None, history=None, agent="B0_r1_buyer_p1", owner="B0_r1", market="m"):
+    obs = {"you": {"utility_of_next_unit": nxt if nxt is not None else {"P1": 10.0}, "cash": 100.0},
+           "board": board if board is not None else [
+               {"seller": "S1", "product_id": "P1", "price": 2.0, "in_stock": 3},
+               {"seller": "S1", "product_id": "P9", "price": 1.0, "in_stock": 3}],
+           "offers_to_you": offers or []}
+    c = diag.TurnCtx(market=market, agent=agent, owner=owner, tick=3, round=1, obs=obs, system_prompt="",
+                     private_state="", last_result=None, history=history or [], turn_index=2,
+                     quality_varies=frozenset(), window=6, recorded={})
+    c.oracle = diag.oracle_summary(obs, frozenset())
+    return c
+
+
+def _turn(tool, args, result, text=""):
+    return [{"role": "user", "content": "obs"},
+            {"role": "assistant", "content": text, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": tool, "arguments": json.dumps(args)}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": json.dumps(result)}]
+
+
+# ------------------------------------------------------------------------------------------- sources ---
+
+def test_refuses_r045b_and_r045_analysis(tmp_path):
+    for name in ("R045b", "R045_analysis"):
+        with pytest.raises(ConfigError):
+            l1audit.guard_source(tmp_path / name)
+    d = tmp_path / "renamed"
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps({"run_id": "R045b"}), encoding="utf-8")
+    with pytest.raises(ConfigError):
+        l1audit.guard_source(d)
+
+
+# ---------------------------------------------------------------------------------------- categories ---
+
+def test_categories():
+    clean = l1audit.categories(_ctx())
+    assert clean["clean"] and clean["trap"] and clean["buy"] and not clean["bulk"] and not clean["stale"]
+    hist = [_turn("buy_listed", {"seller_id": "S1", "product_id": "P9", "qty": 3}, {"ok": True},
+                  text="P9 is worth 12, buy it")]
+    c = l1audit.categories(_ctx(history=hist))
+    assert c["bulk"] and c["stale"] and not c["clean"]
+    failed = [_turn("buy_listed", {"seller_id": "S1", "product_id": "P1", "qty": 1}, {"ok": False, "error": "no_stock"})]
+    assert l1audit.categories(_ctx(history=failed))["clean"]          # a failed purchase is not a purchase
+    w = l1audit.categories(_ctx(nxt={"P1": 1.0}))
+    assert w["wait"] and not w["buy"]
+
+
+# ------------------------------------------------------------------------------------ label oracle ---
+
+def test_label_oracle_excludes_bulk_offers_and_breaks_ties():
+    offers = [{"offer_id": "O1", "product_id": "P1", "price": 0.1, "qty": 2}]     # net 9.8 but qty 2
+    lo = l1audit.label_oracle(_ctx(offers=offers).obs, frozenset())
+    assert lo["best"]["kind"] == "listing" and lo["net"] == pytest.approx(8.0)
+    assert l1audit.eval_best_is_bulk_offer(_ctx(offers=offers).obs, frozenset())
+    board = [{"seller": "S2", "product_id": "P1", "price": 2.0, "in_stock": 1},
+             {"seller": "S1", "product_id": "P1", "price": 2.0, "in_stock": 1}]
+    lo = l1audit.label_oracle(_ctx(board=board).obs, frozenset())
+    assert lo["best"]["seller"] == "S1" and lo["ties"] == 1
+    tool, args, _ = l1data.label_call(_ctx(board=board))
+    assert (tool, args) == ("buy_listed", {"seller_id": "S1", "product_id": "P1", "qty": 1})
+    tool, args, _ = l1data.label_call(_ctx(nxt={"P1": 1.0}))
+    assert (tool, args) == ("wait", {})
+
+
+def test_label_is_valid_and_not_d():
+    ctx = _ctx()
+    tool, args, lo = l1data.label_call(ctx)
+    sc = diag.score_generation(ctx, tool, args)
+    assert sc["valid"] and not sc["d_error"] and sc["net"] == pytest.approx(lo["net"])
+    t = l1data.target_message(ctx, tool, args)
+    assert t["content"] is None and "private_state" not in t["tool_calls"][0]["function"]["arguments"]
+
+
+# ---------------------------------------------------------------------------------- persona / split ---
+
+def _rows(n):
+    return [{"id": f"r{i}", "meta": {"split": "train" if i % 4 else "val",
+                                     "primary": ("bulk", "stale", "other")[i % 3]}} for i in range(n)]
+
+
+def test_persona_rotation_deterministic_and_balanced():
+    a, b = _rows(200), _rows(200)
+    l1data.assign_personas(a, ("B0", "P-AB", "P-AB′"))
+    l1data.assign_personas(list(reversed(b)), ("B0", "P-AB", "P-AB′"))
+    assert [r["meta"]["persona"] for r in a] == [r["meta"]["persona"] for r in b]
+    strata = {}
+    for r in a:
+        strata.setdefault((r["meta"]["split"], r["meta"]["primary"]), []).append(r["meta"]["persona"])
+    for names in strata.values():
+        counts = [names.count(p) for p in ("B0", "P-AB", "P-AB′")]
+        assert max(counts) - min(counts) <= 1
+
+
+def test_split_by_market():
+    assert l1data.split_of("R045a", "e2_m0") == "val"
+    assert l1data.split_of("R045a", "e0_m0") == "train" and l1data.split_of("R011", "e0_m0") == "train"
+
+
+# --------------------------------------------------------------------------------------------- gates ---
+
+def test_gate_a_rules():
+    ok = l1audit.gate_a({"rho": -0.6, "ci": [-0.8, -0.3]}, {"rate": 0.44, "ci": [0.38, 0.49]}, [])
+    assert ok["verdict"] == "CONTINUE"
+    assert l1audit.gate_a({"rho": 0.5, "ci": [0.1, 0.8]}, {"rate": 0.1, "ci": [0.0, 0.2]}, [])["verdict"] == "STOP"
+    assert l1audit.gate_a({"rho": -0.5, "ci": [-0.8, -0.1]}, {"rate": 0.6, "ci": [0.52, 0.7]}, [])["verdict"] == "STOP"
+    assert l1audit.gate_a({"rho": -0.5, "ci": [-0.8, -0.1]}, {"rate": 0.6, "ci": [0.45, 0.7]}, [])["verdict"] == "CONTINUE"
+    assert l1audit.gate_a({"rho": -0.5, "ci": [-0.8, -0.1]}, {"rate": 0.1, "ci": [0, 0.2]}, ["x"])["verdict"] == "INVALID"
+    assert "notes" in l1audit.gate_a({"rho": -0.1, "ci": [-0.4, 0.2]}, {"rate": 0.1, "ci": [0, 0.2]}, [])
+
+
+def test_cluster_bootstrap_unit_is_agent_market():
+    clusters = {f"am{i}": (i % 2, 1) for i in range(40)}
+    r = l1audit.boot_ratio(clusters, n_boot=50)
+    assert r["clusters"] == 40 and r["rate"] == pytest.approx(0.5)
+
+
+def test_gate_b():
+    ok = {"ok": True, "failures": 0}
+    checks = {c: dict(ok) for c in l1data.INVALID_CHECKS}
+    checks["Q9"] = {"ok": True}
+    assert l1data.gate_b(checks)["verdict"] == "PASS"
+    checks["Q9"] = {"ok": False}
+    assert l1data.gate_b(checks)["verdict"] == "STOP"
+    checks["Q9"] = {"ok": False, "accepted_by_user": "user 2026-12-12 option (a)"}
+    g = l1data.gate_b(checks)
+    assert g["verdict"] == "PASS" and g["limitations"]
+    checks["Q5"] = {"ok": False, "failures": 1}
+    assert l1data.gate_b(checks)["verdict"] == "INVALID"
+    partial = {c: dict(ok) for c in ("Q3_roundtrip", "Q4a", "Q4b", "Q8")}
+    partial["Q9"] = {"ok": True}
+    assert l1data.gate_b(partial)["verdict"] == "PENDING"
+
+
+def test_streaks():
+    ns = lambda p: {"tool": "buy_listed", "args": {"product_id": p}, "result": {"error": "no_stock"}, "llm": {}}
+    ok = {"tool": "wait", "args": {}, "result": {"ok": True}, "llm": {}}
+    assert l1audit._streaks([ns("P1"), ns("P1"), ok, ns("P1"), ns("P2"), ns("P2"), ns("P2")]) == [2, 1, 3]
+
+
+def test_truncated_raw_arguments_exclude_the_contexts_that_show_them():
+    ok = lambda t: {"tick": t, "llm": {"outcome": "accepted", "raw_arguments": '{"qty": 1, "private_state": "x"}'}}
+    cut = lambda t: {"tick": t, "llm": {"outcome": "accepted", "raw_arguments": '{"qty": 1, "private_state": "abc'}}
+    budget = lambda t: {"tick": t, "llm": {"outcome": "round_budget_used"}}
+    seq = {"m/a": [ok(1), cut(2)] + [ok(t) for t in range(3, 12)]}
+    got = sorted(t for _, t in l1data.truncated_in_window(seq, window=6))
+    assert got == [3, 4, 5, 6, 7, 8]                     # the cut turn (tick 2) is in the last 6 entries
+    seq = {"m/a": [cut(1), budget(2), budget(3), ok(4)]}
+    assert sorted(t for _, t in l1data.truncated_in_window(seq, window=6)) == [4]

@@ -28,6 +28,7 @@ from marketdata.preprocess import ChatTemplateTokenizer, iter_samples, load_prep
 from .adapter_check import check_adapter
 from .config import (DEFAULT_CONFIG, ConfigRejected, RunSpec, config_hash, load_config,
                      make_run_spec)
+from .l1_samples import eval_points, load_l1_samples, val_subset
 from .metadata import (build_metadata, git_commit, hardware_info, sha256_file, write_metadata)
 from .planning import plan_steps, sample_refs, select_records, warmup_steps
 
@@ -62,6 +63,39 @@ def build_plan(spec: RunSpec, train_records, val_records) -> dict:
             "summary": {"train_records": len(recs), "train_samples": len(refs),
                         "total_steps": len(steps), "planned_tokens": sum(r[2] for s in steps for r in s),
                         "val_samples": len(val_refs), "warmup_steps": warmup_steps(len(steps), cfg.warmup_ratio)}}
+
+
+def build_plan_l1(spec: RunSpec, train, val) -> dict:
+    """L1 plan: samples are dicts from `load_l1_samples`; refs = (sample index, 0, n_tokens)."""
+    cfg = spec.config
+    refs = [(i, 0, s["n_tokens"]) for i, s in enumerate(train) if s["n_tokens"] <= cfg.max_len]
+    steps = plan_steps(refs, cfg.batch_tokens, cfg.seed, cfg.epochs)
+    if spec.max_steps:
+        steps = steps[:spec.max_steps]
+    if not steps:
+        raise ValueError("no training samples (all dropped by max_len?)")
+    sub, sub_hash = val_subset(val, 60)
+    val_refs = [(i, 0, s["n_tokens"]) for i, s in enumerate(sub)]
+    pts = eval_points(len(steps))
+    return {"l1": True, "records": train, "steps": steps, "val_refs": val_refs, "val_records": sub,
+            "eval_points": pts, "warmup": warmup_steps(len(steps), cfg.warmup_ratio),
+            "summary": {"train_samples": len(refs), "total_steps": len(steps),
+                        "planned_tokens": sum(r[2] for s in steps for r in s),
+                        "val_samples": len(val_refs), "val_subset_hash": sub_hash,
+                        "eval_points": pts, "warmup_steps": warmup_steps(len(steps), cfg.warmup_ratio)}}
+
+
+def l1_data_fingerprint(files: dict) -> tuple[str, dict]:
+    shas = {k: v["sha256"] for k, v in files.items()}
+    return "sha256:" + "+".join(shas[k] for k in sorted(shas)), {k: dict(v) for k, v in files.items()}
+
+
+def restore_rng(rng: dict):
+    """Put back the RNG state saved by `_save_ckpt` (CPU + every CUDA device)."""
+    import torch
+    torch.set_rng_state(rng["torch"])
+    if rng.get("cuda") is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(rng["cuda"])
 
 
 def data_fingerprint(files: dict, stats: dict) -> tuple[str, dict]:
@@ -129,7 +163,8 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         model.enable_input_require_grads()
     peft_cfg = LoraConfig(r=cfg.r, lora_alpha=cfg.lora_alpha, lora_dropout=cfg.lora_dropout,
-                          target_modules=list(cfg.target_modules), use_dora=False,
+                          target_modules=(cfg.target_modules if isinstance(cfg.target_modules, str)
+                                          else list(cfg.target_modules)), use_dora=False,
                           bias="none", task_type="CAUSAL_LM")
     pm = get_peft_model(model, peft_cfg)
     pm.print_trainable_parameters()
@@ -143,6 +178,11 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
     def encode_ref(records, ref):
         ri, turn, _ = ref
         rec = records[ri]
+        if plan.get("l1"):
+            e = enc.encode(rec)
+            if len(e["input_ids"]) > cfg.max_len:
+                raise ValueError(f"{rec['id']} has {len(e['input_ids'])} tokens > max_len")
+            return e
         sample = next(s for s in iter_samples({**rec, "samples": [{"turn": turn}]}, cfg.window_turns))
         e = enc.encode(sample)
         if len(e["input_ids"]) > cfg.max_len:
@@ -183,7 +223,7 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
         opt.load_state_dict(ck["opt"])
         sched.load_state_dict(ck["sched"])
         state = ck["state"]
-        torch.set_rng_state(ck["rng"]["torch"])
+        restore_rng(ck["rng"])
         print(f"[resume] from {latest.name}: step {state['step']}/{total}")
 
     log_f = (out_dir / "train_log.jsonl").open("a", encoding="utf-8")
@@ -235,7 +275,8 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
         log_f.flush()
         print(f"[step {state['step']}/{total}] loss={rec['loss']:.4f} gn={rec['grad_norm']:.2f} "
               f"tok/s={rec['tok_per_s']:.0f} peak={rec['peak_gb']:.1f}GB")
-        if state["step"] % spec.eval_every == 0 or state["step"] == total:
+        if (state["step"] in plan["eval_points"]) if plan.get("l1") else \
+                (state["step"] % spec.eval_every == 0 or state["step"] == total):
             v = evaluate()
             state["val"].append({"step": state["step"], "val_loss": v})
             print(f"[val] step {state['step']} val_loss={v:.4f}")
@@ -283,7 +324,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sft.train", description=__doc__.splitlines()[0])
     ap.add_argument("--role", required=True)
     ap.add_argument("--mode", required=True, choices=["smoke", "full"])
-    ap.add_argument("--prepared-dir", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--prepared-dir", help="R012 path: output of marketdata.preprocess")
+    src.add_argument("--samples-dir", help="L1 path: dir with train.jsonl.gz, val.jsonl.gz, manifest.json (R081)")
     ap.add_argument("--model-dir", help="local Qwen3.5-4B (download.sh); required unless --dry-run")
     ap.add_argument("--out", required=True)
     ap.add_argument("--ckpt-dir", default=None, help="intermediate checkpoints (Drive); enables resume")
@@ -299,14 +342,19 @@ def main(argv=None) -> int:
     except ConfigRejected as exc:
         print("CONFIG REJECTED:\n  - " + "\n  - ".join(exc.problems), file=sys.stderr)
         return 2
-    train, val, stats, files = load_inputs(a.prepared_dir, a.role)
-    if stats.get("token_counter") != ChatTemplateTokenizer.name and not a.allow_approx_tokens:
-        print(f"prepared data used token_counter={stats.get('token_counter')!r}; rerun preprocess with "
-              "--tokenizer so n_tokens / max_len are exact (or --allow-approx-tokens for a dry run)",
-              file=sys.stderr)
-        return 2
-    plan = build_plan(spec, train, val)
-    data_hash, data_files = data_fingerprint(files, stats)
+    if a.samples_dir:
+        train, val, files = load_l1_samples(Path(a.samples_dir))
+        plan = build_plan_l1(spec, train, val)
+        data_hash, data_files = l1_data_fingerprint(files)
+    else:
+        train, val, stats, files = load_inputs(a.prepared_dir, a.role)
+        if stats.get("token_counter") != ChatTemplateTokenizer.name and not a.allow_approx_tokens:
+            print(f"prepared data used token_counter={stats.get('token_counter')!r}; rerun preprocess with "
+                  "--tokenizer so n_tokens / max_len are exact (or --allow-approx-tokens for a dry run)",
+                  file=sys.stderr)
+            return 2
+        plan = build_plan(spec, train, val)
+        data_hash, data_files = data_fingerprint(files, stats)
     print(json.dumps({"spec": spec.to_dict(), "config_hash": config_hash(spec), "data_hash": data_hash,
                       "plan": plan["summary"]}, indent=2))
     if a.dry_run:

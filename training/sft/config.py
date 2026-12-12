@@ -10,11 +10,21 @@ from pathlib import Path
 BASE_MODEL = "Qwen/Qwen3.5-4B"
 MAX_RANK = 32
 # LM linear layers a LoRA may touch.  Vision / embedding / output head are never allowed.
-ALLOWED_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+ROUND1_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+# Every LM module name that may appear in an adapter (L1 adds the linear-attention projections).
+ALLOWED_TARGETS = ROUND1_TARGETS + ("in_proj_qkv", "in_proj_z", "out_proj")
+# A plain name list must not contain `out_proj`: the name is too generic and could also match a
+# vision module.  Linear attention is only reachable through L1_TARGET_REGEX.
+NAME_LIST_TARGETS = tuple(t for t in ALLOWED_TARGETS if t != "out_proj")
+# The TA's fixed regex (identical to agents/_ta/*/checkpoint/adapter_config.json).  It is the only
+# regex accepted; scripts/target_check verifies on the real architecture that it never touches
+# visual / embed / lm_head.
+L1_TARGET_REGEX = (r"model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)"
+                   r"|linear_attn\.(in_proj_qkv|in_proj_z|out_proj)|mlp\.(gate_proj|up_proj|down_proj))")
 FORBIDDEN_FRAGMENTS = ("visual", "vision", "embed", "lm_head")
 ROLES = ("seller", "buyer")
 MODES = ("smoke", "full")
-MAX_LEN_CAP = 16384
+MAX_LEN_CAP = 28672
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "sft_round1.json"
 
 
@@ -33,7 +43,7 @@ class SFTConfig:
     r: int = 16
     lora_alpha: int = 32
     lora_dropout: float = 0.05
-    target_modules: tuple = ALLOWED_TARGETS
+    target_modules: "tuple | str" = ROUND1_TARGETS
     use_dora: bool = False
     lr: float = 1e-4
     lr_scheduler: str = "cosine"
@@ -50,7 +60,8 @@ class SFTConfig:
 
     def to_dict(self) -> dict:
         d = asdict(self)
-        d["target_modules"] = list(self.target_modules)
+        if not isinstance(self.target_modules, str):
+            d["target_modules"] = list(self.target_modules)
         return d
 
 
@@ -84,16 +95,25 @@ def validate(cfg: SFTConfig) -> list[str]:
         p.append(f"rank r={cfg.r!r}: must be an integer in 1..{MAX_RANK} (submission rule)")
     if cfg.use_dora:
         p.append("use_dora=true: DoRA cannot be served by vLLM (submission rule)")
-    targets = list(cfg.target_modules or [])
-    if not targets:
-        p.append("target_modules is empty")
+    if isinstance(cfg.target_modules, str):
+        if cfg.target_modules != L1_TARGET_REGEX:
+            p.append(f"target_modules regex {cfg.target_modules!r}: only the fixed TA regex "
+                     f"{L1_TARGET_REGEX!r} is accepted")
+        targets = []
+    else:
+        targets = list(cfg.target_modules or [])
+        if not targets:
+            p.append("target_modules is empty")
     for t in targets:
         low = str(t).lower()
         if any(f in low for f in FORBIDDEN_FRAGMENTS):
             p.append(f"target {t!r}: vision / embedding / lm_head layers are forbidden "
                      "(language-model layers only)")
-        elif t not in ALLOWED_TARGETS:
-            p.append(f"target {t!r} is not one of the LM attention / MLP projections {ALLOWED_TARGETS}")
+        elif t == "out_proj":
+            p.append("target 'out_proj' is too generic for a name list (may match vision modules); "
+                     "use the fixed L1 regex form to train linear attention")
+        elif t not in NAME_LIST_TARGETS:
+            p.append(f"target {t!r} is not one of the LM attention / MLP projections {NAME_LIST_TARGETS}")
     if cfg.base_model != BASE_MODEL:
         p.append(f"base_model={cfg.base_model!r}: must be {BASE_MODEL}")
     if not 0 <= cfg.lora_dropout < 1:
@@ -123,7 +143,7 @@ def config_from_dict(d: dict) -> SFTConfig:
     d = dict(d)
     if "target_modules" in d:
         tm = d["target_modules"]
-        d["target_modules"] = tuple(tm) if isinstance(tm, (list, tuple)) else (tm,)
+        d["target_modules"] = tm if isinstance(tm, str) else tuple(tm)
     cfg = SFTConfig(**d)
     problems = validate(cfg)
     if problems:

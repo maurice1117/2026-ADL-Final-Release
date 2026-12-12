@@ -1,0 +1,21 @@
+{
+  "base_model": "Qwen/Qwen3.5-4B",
+  "base_revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+  "r": 16,
+  "lora_alpha": 32,
+  "lora_dropout": 0.05,
+  "target_modules": "model\\.layers\\.\\d+\\.(self_attn\\.(q_proj|k_proj|v_proj|o_proj)|linear_attn\\.(in_proj_qkv|in_proj_z|out_proj)|mlp\\.(gate_proj|up_proj|down_proj))",
+  "use_dora": false,
+  "lr": 0.0001,
+  "lr_scheduler": "cosine",
+  "warmup_ratio": 0.03,
+  "weight_decay": 0.0,
+  "max_grad_norm": 1.0,
+  "epochs": 1,
+  "batch_tokens": 32768,
+  "max_len": 28672,
+  "window_turns": 6,
+  "ce_chunk": 1024,
+  "gradient_checkpointing": true,
+  "seed": 0
+}
