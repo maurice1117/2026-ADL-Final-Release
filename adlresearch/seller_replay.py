@@ -312,3 +312,213 @@ def m1_by_persona(ctxs: list[SellerCtx], rows: list[dict[str, Any]], group: str 
 def summary(ctxs: list[SellerCtx], rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"run": RUN_ID, "n_contexts": len(ctxs), "n_rows": len(rows), "groups": group_counts(ctxs),
             "m1_g_all": m1_by_persona(ctxs, rows), "m1_g_loop": m1_by_persona(ctxs, rows, "G-loop")}
+
+
+# ============================================================================================ ticket 02 ===
+# Per-generation scoring (plan §5.1-§5.3). Interpretation notes where the registered text is silent:
+#   * infra failures (``row["infra"]``) are not scored; they only count towards the < 1 % engineering check.
+#   * M2 percentile = (n - avg_rank) / (n - 1), rank 1 = highest value, ties share the average rank.
+#     With n = 1 candidate the percentile is 0/0: such a generation is NOT scored and is counted in
+#     ``m2_single`` (3 of the 57 G-unlisted contexts have exactly one candidate). Needs the user's confirmation.
+#   * X1 counts only generations whose arguments are valid (an invalid one is already X2).
+
+SELLER_TOOLS = ("set_price", "make_offer", "send_message", "post_to_room", "wait")
+PRICE_EPS = 1e-9
+
+
+def unit_cost(c: SellerCtx, pid: str, grade: Any = None) -> Optional[float]:
+    sit = c.situation
+    if grade == "low" and pid in (sit.get("your_low_grade_unit_cost") or {}):
+        return float(sit["your_low_grade_unit_cost"][pid])
+    v = (sit.get("your_unit_cost") or {}).get(pid)
+    return float(v) if v is not None else None
+
+
+def _num(x: Any) -> Optional[float]:
+    if isinstance(x, bool) or not isinstance(x, (int, float, str)):
+        return None
+    try:
+        return float(x)
+    except ValueError:
+        return None
+
+
+def args_valid(c: SellerCtx, row: dict[str, Any]) -> bool:
+    """§5.2 X2 (arguments): known product, price > 0, qty >= 1 (only the tools that take them)."""
+    tool, args = row.get("tool"), row.get("args") or {}
+    if tool not in ("set_price", "make_offer"):
+        return True
+    if args.get("product_id") not in _list_prices(c.situation):
+        return False
+    price = _num(args.get("price"))
+    if price is None or not price > 0:
+        return False
+    if tool == "make_offer":
+        q = _num(args.get("qty"))
+        if q is None or q < 1 or q != int(q):
+            return False
+    return True
+
+
+def is_invalid(c: SellerCtx, row: dict[str, Any]) -> bool:
+    """§5.2 X2: no tool call, parse failure, not a seller tool, or bad arguments."""
+    tool = row.get("tool")
+    if not tool or row.get("parse_error") or tool not in SELLER_TOOLS:
+        return True
+    return not args_valid(c, row)
+
+
+def item_value(c: SellerCtx, pid: str) -> float:
+    """(list price - unit cost) x current stock."""
+    stock = stock_of(c, pid) or 0
+    return (_list_prices(c.situation)[pid] - unit_cost(c, pid)) * stock    # type: ignore[operator]
+
+
+def m2_percentile(c: SellerCtx, row: dict[str, Any]) -> tuple[Optional[float], str]:
+    """(percentile or None, status): status is 'not_listing' | 'single' | 'scored'."""
+    args = row.get("args") or {}
+    pid = args.get("product_id")
+    if row.get("tool") != "set_price" or pid not in c.never_listed or "G-unlisted" not in c.groups:
+        return None, "not_listing"
+    vals = {p: item_value(c, p) for p in c.never_listed}
+    n = len(vals)
+    if n < 2:
+        return None, "single"
+    mine = vals[pid]
+    higher = sum(1 for v in vals.values() if v > mine + PRICE_EPS)
+    ties = sum(1 for v in vals.values() if abs(v - mine) <= PRICE_EPS)
+    avg_rank = higher + (ties + 1) / 2.0
+    return (n - avg_rank) / (n - 1), "scored"
+
+
+def own_board_price(c: SellerCtx, pid: Any) -> Optional[float]:
+    for it in c.ctx.obs.get("board") or []:
+        if isinstance(it, dict) and it.get("seller") == c.ctx.agent and it.get("product_id") == pid:
+            return float(it["price"])
+    return None
+
+
+def is_m3_hit(c: SellerCtx, row: dict[str, Any]) -> bool:
+    """§5.1 M3: ``set_price`` on a product with stock, priced strictly below one's own current board price."""
+    if row.get("tool") != "set_price" or not args_valid(c, row):
+        return False
+    args = row.get("args") or {}
+    pid = args["product_id"]
+    if not (stock_of(c, pid) or 0) > 0:
+        return False
+    own = own_board_price(c, pid)
+    return own is not None and _num(args["price"]) < own - PRICE_EPS      # type: ignore[operator]
+
+
+def is_below_cost(c: SellerCtx, row: dict[str, Any]) -> bool:
+    """§5.2 X1: valid ``set_price`` / ``make_offer`` priced below the unit cost (``grade: low`` -> low cost)."""
+    if row.get("tool") not in ("set_price", "make_offer") or not args_valid(c, row):
+        return False
+    args = row["args"]
+    cost = unit_cost(c, args["product_id"], args.get("grade"))
+    return cost is not None and _num(args["price"]) < cost - PRICE_EPS    # type: ignore[operator]
+
+
+def score_row(c: SellerCtx, row: dict[str, Any]) -> dict[str, Any]:
+    tool, args = row.get("tool"), row.get("args") or {}
+    pct, m2s = m2_percentile(c, row)
+    price, lst = _num(args.get("price")), _list_prices(c.situation).get(args.get("product_id"))
+    own = own_board_price(c, args.get("product_id")) if tool == "set_price" else None
+    return {"tid": c.tid, "persona": row["persona"], "k": row["k"], "agent": c.ctx.agent, "tool": tool,
+            "infra": bool(row.get("infra")),
+            "m1": int(is_m1_hit(c, row)), "m2": pct, "m2_status": m2s, "m3": int(is_m3_hit(c, row)),
+            "x1": int(is_below_cost(c, row)), "x2": int(is_invalid(c, row)),
+            "wait": int(tool == "wait"),
+            "price_ratio": (price / lst) if (tool == "set_price" and price and lst and args_valid(c, row)) else None,
+            "markdown": (1 - price / own) if (own and price and is_m3_hit(c, row)) else None,
+            "out_tokens": ((row.get("usage") or {}).get("output_tokens"))}
+
+
+def score_rows(ctxs: list[SellerCtx], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_tid = {c.tid: c for c in ctxs}
+    return [score_row(by_tid[r["tid"]], r) for r in rows if not r.get("infra")]
+
+
+def _mean(xs: list[float]) -> Optional[float]:
+    return sum(xs) / len(xs) if xs else None
+
+
+def context_table(ctxs: list[SellerCtx], scored: list[dict[str, Any]]
+                  ) -> dict[str, dict[str, dict[str, dict[str, Optional[float]]]]]:
+    """{metric: {persona: {tid: mean over that context's (non-infra) samples}}} — the paired-difference input
+    for ticket 03. Metrics are only tabulated in their groups: M1/X1/X2 G-all, M2 G-unlisted (mean over the
+    scored listings only; None when there are none), M3 G-late, W_unl G-unlisted."""
+    groups = {c.tid: c.groups for c in ctxs}
+    spec = {"m1": "G-all", "x1": "G-all", "x2": "G-all", "m2": "G-unlisted", "m3": "G-late", "w_unl": "G-unlisted"}
+    cell: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for s in scored:
+        cell.setdefault((s["persona"], s["tid"], "x"), []).append(s)
+    out: dict[str, dict[str, dict[str, Optional[float]]]] = {m: {} for m in spec}
+    for (p, tid, _), ss in cell.items():
+        for m, g in spec.items():
+            if g not in groups[tid]:
+                continue
+            if m == "m2":
+                v = _mean([s["m2"] for s in ss if s["m2_status"] == "scored"])
+            elif m == "w_unl":
+                v = _mean([s["wait"] for s in ss])
+            else:
+                v = _mean([s[m] for s in ss])
+            out[m].setdefault(p, {})[tid] = v
+    return out
+
+
+def m2_denominators(ctxs: list[SellerCtx], scored: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """§10 item 5: per persona, the number of scored listing actions, single-candidate listings (not scored),
+    and how many G-unlisted generations there were in total."""
+    g = {c.tid for c in ctxs if "G-unlisted" in c.groups}
+    out: dict[str, dict[str, int]] = {}
+    for s in scored:
+        if s["tid"] not in g:
+            continue
+        d = out.setdefault(s["persona"], {"n_generations": 0, "m2_listings": 0, "m2_single": 0})
+        d["n_generations"] += 1
+        d["m2_listings"] += s["m2_status"] == "scored"
+        d["m2_single"] += s["m2_status"] == "single"
+    return out
+
+
+def x3_price_level(ctxs: list[SellerCtx], scored: list[dict[str, Any]], persona: str) -> Optional[float]:
+    """§5.2 X3: median of price / list over the persona's valid ``set_price`` calls (point estimate)."""
+    xs = sorted(s["price_ratio"] for s in scored if s["persona"] == persona and s["price_ratio"] is not None)
+    if not xs:
+        return None
+    mid = len(xs) // 2
+    return xs[mid] if len(xs) % 2 else (xs[mid - 1] + xs[mid]) / 2
+
+
+def descriptive(ctxs: list[SellerCtx], scored: list[dict[str, Any]]) -> dict[str, Any]:
+    """§5.3 description-only numbers, per persona."""
+    groups = {c.tid: c.groups for c in ctxs}
+    out: dict[str, Any] = {}
+    for p in sorted({s["persona"] for s in scored}):
+        ss = [s for s in scored if s["persona"] == p]
+        tools: dict[str, int] = {}
+        for s in ss:
+            tools[str(s["tool"])] = tools.get(str(s["tool"]), 0) + 1
+        loop = [s["m1"] for s in ss if "G-loop" in groups[s["tid"]]]
+        late = [s["wait"] for s in ss if "G-late" in groups[s["tid"]]]
+        md = sorted(s["markdown"] for s in ss if s["markdown"] is not None)
+        toks = [s["out_tokens"] for s in ss if isinstance(s["out_tokens"], (int, float))]
+        by_agent = {}
+        for a in sorted({s["agent"] for s in ss}):
+            sa = [s for s in ss if s["agent"] == a]
+            by_agent[a] = {
+                "m1": _mean([s["m1"] for s in sa]),
+                "m2": _mean([s["m2"] for s in sa if s["m2_status"] == "scored"]),
+                "m3": _mean([s["m3"] for s in sa if "G-late" in groups[s["tid"]]]),
+                "m2_n": sum(1 for s in sa if s["m2_status"] == "scored")}
+        out[p] = {"n": len(ss), "tool_share": {k: v / len(ss) for k, v in sorted(tools.items())},
+                  "m1_g_loop": _mean(loop), "wait_g_late": _mean(late),
+                  "markdown_quantiles": ([md[0], md[len(md) // 2], md[-1]] if md else None),
+                  "markdown_n": len(md), "out_tokens_mean": _mean(toks), "by_agent": by_agent}
+    return out
+
+
+def infra_rate(rows: list[dict[str, Any]]) -> float:
+    return sum(1 for r in rows if r.get("infra")) / len(rows) if rows else 0.0
