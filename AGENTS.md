@@ -18,3 +18,16 @@
     - 只適用於「前段資料之後可接續使用」且「有便宜又敏感的機制指標可對照」的實驗；只能靠高雜訊指標（如 surplus）判斷、或預期效果小的實驗，寫「無」並說明。
     - gate 只決定是否繼續投入資源：GO 不代表有效，NO-GO 不代表無效，都不能寫成研究結論；工程問題判 INVALID，修好後重跑。
     - 確認性實驗不得因「看起來有效」提早停止；最多只能事先登記「無效就停」（futility stop）。
+14. 凡是在助教電腦（實驗室 Ubuntu 機）上跑的流程，打包回傳壓縮檔（`adl_return*.tar.gz` 等）之後，最後一步必須把所有壓縮檔複製到該機桌面，方便使用者從檔案管理員取回：
+    ```bash
+    DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; mkdir -p "$DESK"
+    cp ~/adl_return_<RUN>*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_<RUN>*.tar.gz
+    ```
+    - 用 `xdg-user-dir DESKTOP` 取得桌面路徑，因為中文介面的桌面可能是 `~/桌面` 而不是 `~/Desktop`。
+    - 用 `cp` 不用 `mv`，家目錄保留一份原檔。
+    - 撰寫 runbook 或給使用者的指令清單時，這一步要寫在流程最後，不能省略。
+15. 給使用者到實驗室機（助教電腦）上執行的指令清單，交出去之前必須先確認兩台機器的狀態，避免使用者反覆回貼錯誤輸出：
+    - **先 push：** 指令會用到的 commit 必須先 push 到 fork（本機 remote 名稱是 `fork`，實驗室機的 repo 是從 fork clone 的），確認 push 成功後才給指令，並寫明要用的完整 commit sha。
+    - **不要 pull：** 實驗室機的 checkout 固定在某個 commit（detached HEAD），`git pull` 會失敗；更新一律寫成 `git fetch` 再 `git checkout <完整 sha>`。
+    - **先查 run 狀態：** 給「開始新 run」的指令前，先確認該 run 是否已經存在（例如 `runs/<RUN>/manifest.json`）；已存在就改用 `--resume`，不確定時先請使用者回報狀態。
+    - **標明在哪台機器執行：** 每段指令都要標出執行位置（本機 PowerShell／實驗室 Windows PowerShell／實驗室 WSL bash），不同位置的指令不能放在同一個程式碼區塊。
