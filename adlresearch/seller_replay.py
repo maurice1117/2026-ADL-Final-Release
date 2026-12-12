@@ -522,3 +522,200 @@ def descriptive(ctxs: list[SellerCtx], scored: list[dict[str, Any]]) -> dict[str
 
 def infra_rate(rows: list[dict[str, Any]]) -> float:
     return sum(1 for r in rows if r.get("infra")) / len(rows) if rows else 0.0
+
+
+# ============================================================================================ ticket 03 ===
+# Statistics and verdict (plan §5.4, §6; both registered, not editable).
+
+BOOT_N = 10_000
+BOOT_SEED = 20261213
+TOL_PP = 0.02                      # X1, X2: CI upper bound of (persona − S1) must be <= +2 percentage points
+X3_MIN = 0.95
+M1_FLOOR = 0.02                    # S1's regenerated M1 below this -> M1 INVALID
+C0_DRIFT_MIN = 0.95
+INFRA_MAX = 0.01
+METRIC_GROUP = {"m1": "G-all", "x1": "G-all", "x2": "G-all", "m2": "G-unlisted", "m3": "G-late",
+                "w_unl": "G-unlisted"}
+PRIMARY = ("m1", "m2", "m3", "x1", "x2")
+CAVEATS = (
+    "PASS 只代表「行為改變符合設計」，不代表利潤提升（AGENTS #13）；本實驗不量利潤。",
+    "多重比較未校正；這是部署門檻，不是研究結論。",
+    "90 個 context 只來自 3 個 agent，彼此相關，以 context 為單位的 CI 偏窄；請一併看依 agent 分開的結果。",
+)
+
+
+def _pct_ci(samples: list[float]) -> Optional[list[float]]:
+    if not samples:
+        return None
+    s = sorted(samples)
+    return [s[int(0.025 * (len(s) - 1))], s[int(round(0.975 * (len(s) - 1)))]]
+
+
+def paired_bootstrap(a: dict[str, Optional[float]], b: dict[str, Optional[float]], *, n_boot: int = BOOT_N,
+                     seed: int = BOOT_SEED) -> dict[str, Any]:
+    """persona (a) − S1 (b) over the contexts where both have a value; contexts are resampled with replacement;
+    percentile 95 % CI. ``None`` values (no scored action) are dropped pairwise."""
+    import random
+    tids = sorted(t for t in a if a.get(t) is not None and b.get(t) is not None)
+    n = len(tids)
+    if n == 0:
+        return {"n_pairs": 0, "mean_a": None, "mean_b": None, "diff": None, "ci": None}
+    d = [a[t] - b[t] for t in tids]                              # type: ignore[operator]
+    rng = random.Random(seed)
+    boots = []
+    for _ in range(n_boot):
+        boots.append(sum(d[rng.randrange(n)] for _ in range(n)) / n)
+    return {"n_pairs": n, "mean_a": sum(a[t] for t in tids) / n, "mean_b": sum(b[t] for t in tids) / n,    # type: ignore[misc]
+            "diff": sum(d) / n, "ci": _pct_ci(boots)}
+
+
+def by_agent_diff(a: dict[str, Optional[float]], b: dict[str, Optional[float]]) -> dict[str, Any]:
+    out: dict[str, list[float]] = {}
+    for t in a:
+        if a.get(t) is not None and b.get(t) is not None:
+            out.setdefault(t.split("/")[1], []).append(a[t] - b[t])      # type: ignore[operator]
+    return {ag: {"n": len(v), "diff": sum(v) / len(v)} for ag, v in sorted(out.items())}
+
+
+def _single_agent(by_agent: dict[str, Any], good_sign: int) -> Optional[str]:
+    """The only agent whose paired difference points the good way (good_sign: -1 = lower is better), or None."""
+    good = [ag for ag, v in by_agent.items() if v["diff"] * good_sign > 0]
+    return good[0] if len(good) == 1 else None
+
+
+def engineering_checks(*, reconstruction_ok: bool, c0_drift_share: Optional[float], infra: float,
+                       persona_hash_ok: bool) -> dict[str, Any]:
+    """§6: all four must hold, else INVALID. ``c0_drift_share`` None = not measured (a dry run) -> not passed."""
+    checks = {
+        "reconstruction_90_of_90": bool(reconstruction_ok),
+        "c0_drift_input_tokens_ge_95pct": c0_drift_share is not None and c0_drift_share >= C0_DRIFT_MIN,
+        "infra_failure_lt_1pct": infra < INFRA_MAX,
+        "persona_hash_ok": bool(persona_hash_ok)}
+    return {"checks": checks, "c0_drift_share": c0_drift_share, "infra_rate": infra, "pass": all(checks.values())}
+
+
+def judge(table: dict[str, dict[str, dict[str, Optional[float]]]], x3: dict[str, Optional[float]],
+          eng: dict[str, Any], *, n_boot: int = BOOT_N, seed: int = BOOT_SEED) -> dict[str, Any]:
+    """Comparisons (persona − S1) and the §6 verdicts for S2a and S2b, plus the composition."""
+    cmps: dict[str, dict[str, Any]] = {}
+    for p in ("S2a", "S2b"):
+        cmps[p] = {}
+        for m in (*PRIMARY, "w_unl"):
+            a, b = table.get(m, {}).get(p, {}), table.get(m, {}).get(BASELINE, {})
+            r = paired_bootstrap(a, b, n_boot=n_boot, seed=seed)
+            r["by_agent"] = by_agent_diff(a, b)
+            cmps[p][m] = r
+    s1_m1 = [v for v in table.get("m1", {}).get(BASELINE, {}).values() if v is not None]
+    s1_m1_mean = sum(s1_m1) / len(s1_m1) if s1_m1 else None
+    m1_invalid = s1_m1_mean is None or s1_m1_mean < M1_FLOOR
+
+    def lower(r: dict[str, Any]) -> bool:        # CI wholly below 0
+        return r["ci"] is not None and r["ci"][1] < 0
+
+    def higher(r: dict[str, Any]) -> bool:       # CI wholly above 0
+        return r["ci"] is not None and r["ci"][0] > 0
+
+    def within_tol(r: dict[str, Any]) -> bool:
+        return r["ci"] is not None and r["ci"][1] <= TOL_PP + 1e-12
+
+    verdicts: dict[str, dict[str, Any]] = {}
+    for p in ("S2a", "S2b"):
+        c = cmps[p]
+        m1_ok = (not m1_invalid) and lower(c["m1"])
+        m2_ok = higher(c["m2"])
+        target = m1_ok or m2_ok
+        safety = {"x1": within_tol(c["x1"]), "x2": within_tol(c["x2"])}
+        parts = {"m1_improves": m1_ok, "m2_improves": m2_ok, "target_ok": target, **{f"{k}_ok": v for k, v in safety.items()}}
+        if p == "S2a":
+            parts["x3_ok"] = x3.get("S2a") is not None and x3["S2a"] >= X3_MIN
+            ok = target and all(safety.values()) and parts["x3_ok"]
+        else:
+            parts["m3_improves"] = higher(c["m3"])
+            ok = parts["m3_improves"] and target and all(safety.values())
+        if not eng["pass"]:
+            status = "INVALID"
+        else:
+            status = "PASS" if ok else "FAIL"
+        flags = []
+        if m1_invalid:
+            flags.append("M1 INVALID（S1 重新生成的 M1 < 0.02）：只能用 M2 判定")
+        for metric, good in (("m1", -1), ("m2", +1), ("m3", +1)):
+            if (metric == "m1" and m1_invalid) or not (lower(c[metric]) if good < 0 else higher(c[metric])):
+                continue
+            who = _single_agent(c[metric]["by_agent"], good)
+            if who:
+                flags.append(f"{metric.upper()} 的改善只來自單一 agent：{who}")
+        verdicts[p] = {"status": status, "parts": parts, "flags": flags,
+                       "x3_point": x3.get(p) if p == "S2a" else None}
+    passed = [p for p in ("S2a", "S2b") if verdicts[p]["status"] == "PASS"]
+    invalid = [p for p in ("S2a", "S2b") if verdicts[p]["status"] == "INVALID"]
+    comp = ["S1"] + passed + ["B0 copy"] * (2 - len(passed))
+    if not passed:
+        comp = ["B0 copy"] * 3
+    if len(passed) == 2:
+        note = "兩者都 PASS：S1 + S2a + S2b"
+    elif passed:
+        note = f"只有 {passed[0]} PASS：S1 + {passed[0]} + B0 副本"
+    else:
+        note = "都沒有 PASS：B0 × 3"
+    if invalid:
+        note += "；有 INVALID：修好工程問題後重跑（12/17 前），來不及就退回 B0 副本"
+    return {"s1_m1_mean": s1_m1_mean, "m1_invalid": m1_invalid, "comparisons": cmps, "verdicts": verdicts,
+            "composition": comp, "composition_note": note}
+
+
+def build_report(ctxs: list[SellerCtx], rows: list[dict[str, Any]], *, eng: dict[str, Any],
+                 n_boot: int = BOOT_N, seed: int = BOOT_SEED) -> dict[str, Any]:
+    scored = score_rows(ctxs, rows)
+    table = context_table(ctxs, scored)
+    x3 = {p: x3_price_level(ctxs, scored, p) for p in PERSONAS}
+    j = judge(table, x3, eng, n_boot=n_boot, seed=seed)
+    return {"run": RUN_ID, "n_contexts": len(ctxs), "n_rows": len(rows), "groups": group_counts(ctxs),
+            "bootstrap": {"n": n_boot, "seed": seed, "unit": "context"}, "engineering": eng,
+            "persona_means": {m: {p: _mean([v for v in per.values() if v is not None])
+                                  for p, per in sorted(t.items())} for m, t in table.items()},
+            "m2_denominators": m2_denominators(ctxs, scored), "x3": x3, "descriptive": descriptive(ctxs, scored),
+            **j, "caveats": list(CAVEATS)}
+
+
+def _f(x: Any, nd: int = 3) -> str:
+    return "—" if x is None else f"{x:.{nd}f}"
+
+
+def report_markdown(rep: dict[str, Any]) -> str:
+    L = [f"# Seller V1（{rep['run']}）離線重播摘要", "",
+         f"- context {rep['n_contexts']}，生成 {rep['n_rows']} 筆；分組 {rep['groups']}",
+         f"- bootstrap：context 為單位，{rep['bootstrap']['n']} 次，seed {rep['bootstrap']['seed']}", ""]
+    e = rep["engineering"]
+    L += ["## 工程檢查（§6）", "", f"整體：**{'通過' if e['pass'] else 'INVALID'}**", ""]
+    L += [f"- {k}: {'✓' if v else '✗'}" for k, v in e["checks"].items()]
+    L += [f"- C0-drift 比例：{_f(e['c0_drift_share'])}；infra 失敗率：{_f(e['infra_rate'], 4)}", "",
+          f"S1 重新生成的 M1 = {_f(rep['s1_m1_mean'])}"
+          + ("（< 0.02 → M1 INVALID，只用 M2 判定）" if rep["m1_invalid"] else ""), "",
+          "## 配對差（persona − S1，95% CI）", "",
+          "| persona | 指標 | n_pairs | S1 | persona | 差 | 95% CI |", "|---|---|---|---|---|---|---|"]
+    for p, c in rep["comparisons"].items():
+        for m in (*PRIMARY, "w_unl"):
+            r = c[m]
+            ci = "—" if r["ci"] is None else f"[{_f(r['ci'][0])}, {_f(r['ci'][1])}]"
+            L.append(f"| {p} | {m.upper()} | {r['n_pairs']} | {_f(r['mean_b'])} | {_f(r['mean_a'])} | {_f(r['diff'])} | {ci} |")
+    L += ["", f"X3（S2a 的 set_price／list 中位數）：{_f(rep['x3'].get('S2a'))}（門檻 ≥ {X3_MIN}）", "",
+          "## M2 分母（上架行動數）", "", "| persona | G-unlisted 生成數 | 計分上架 | 只剩 1 個候選（未計分） |", "|---|---|---|---|"]
+    for p, d in sorted(rep["m2_denominators"].items()):
+        L.append(f"| {p} | {d['n_generations']} | {d['m2_listings']} | {d['m2_single']} |")
+    L += ["", "## 依 agent 分開（persona − S1 的配對差）", ""]
+    for p, c in rep["comparisons"].items():
+        for m in ("m1", "m2", "m3"):
+            L.append(f"- {p} {m.upper()}: " + "；".join(f"{ag}: {_f(v['diff'])} (n={v['n']})"
+                                                    for ag, v in c[m]["by_agent"].items()))
+    L += ["", "## 判定（§6）", ""]
+    for p, v in rep["verdicts"].items():
+        L.append(f"- **{p}：{v['status']}** " + ", ".join(f"{k}={'✓' if x else '✗'}" for k, x in v["parts"].items()))
+        L += [f"  - ⚠ {fl}" for fl in v["flags"]]
+    L += ["", f"組合：{' + '.join(rep['composition'])}（{rep['composition_note']}）", "", "## 描述（不用於判定）", ""]
+    for p, d in rep["descriptive"].items():
+        L.append(f"- {p}: G-loop M1 {_f(d['m1_g_loop'])}；G-late wait {_f(d['wait_g_late'])}；"
+                 f"降價幅度[min,中位,max] {d['markdown_quantiles']}（n={d['markdown_n']}）；"
+                 f"輸出 token 平均 {_f(d['out_tokens_mean'], 1)}；工具比例 {({k: round(v, 3) for k, v in d['tool_share'].items()})}")
+    L += ["", "## 限制", ""] + [f"- {c}" for c in rep["caveats"]] + [""]
+    return "\n".join(L)

@@ -1,6 +1,6 @@
 # 04: 實驗室執行路徑
 
-**Status:** ready-for-agent
+**Status:** claimed
 **Blocked by:** 01
 **依據：** 計畫 §2、§4（次要描述）、§6（工程檢查）、§7、§8
 

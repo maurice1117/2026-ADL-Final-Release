@@ -238,3 +238,118 @@ def test_score_mock_run_on_r010(ctxs):
     d = sr.descriptive(ctxs, sc)
     assert set(d["S1"]["by_agent"]) == {"B0_r1_seller_p1", "B0_r2_seller_p1", "B0_r3_seller_p1"}
     assert d["S1"]["wait_g_late"] == pytest.approx(12 / 36)       # plan §4: 12 recorded waits, all in G-late
+
+
+# ============================================================================================ ticket 03 ===
+def _tab(**per):
+    """table {metric: {persona: {tid: value}}} from {metric: (s1_values, s2a_values, s2b_values)}."""
+    t = {}
+    for m, (a, b, c) in per.items():
+        t[m] = {p: {f"m/B0_r{i % 3 + 1}_seller_p1/{i}": v for i, v in enumerate(vals)}
+                for p, vals in (("S1", a), ("S2a", b), ("S2b", c))}
+    return t
+
+
+ENG_OK = {"checks": {}, "pass": True, "c0_drift_share": 1.0, "infra_rate": 0.0}
+N = 30
+Z = [0.0] * N
+HALF = [0.5 if i % 2 else 0.4 for i in range(N)]      # always 0.4-0.5
+GOOD_M1 = [0.1] * N
+LOW = [0.1 + 0.01 * (i % 3) for i in range(N)]
+
+
+def judge_(m1=(HALF, GOOD_M1, GOOD_M1), m2=(HALF, [0.9] * N, [0.9] * N), m3=(Z, Z, [0.5] * N),
+           x1=(Z, Z, Z), x2=(Z, Z, Z), x3=0.97, eng=ENG_OK):
+    t = _tab(m1=m1, m2=m2, m3=m3, x1=x1, x2=x2, w_unl=(Z, Z, Z))
+    return sr.judge(t, {"S2a": x3}, eng, n_boot=500)
+
+
+def test_verdict_both_pass():
+    j = judge_()
+    assert j["verdicts"]["S2a"]["status"] == "PASS" and j["verdicts"]["S2b"]["status"] == "PASS"
+    assert j["composition"] == ["S1", "S2a", "S2b"]
+
+
+def test_verdict_only_one_passes():
+    j = judge_(m3=(Z, Z, Z))                                   # S2b has no M3 improvement
+    assert [j["verdicts"][p]["status"] for p in ("S2a", "S2b")] == ["PASS", "FAIL"]
+    assert j["composition"] == ["S1", "S2a", "B0 copy"]
+
+
+def test_verdict_both_fail_gives_b0x3():
+    j = judge_(m1=(HALF, HALF, HALF), m2=(HALF, HALF, HALF))
+    assert j["verdicts"]["S2a"]["status"] == "FAIL" and j["composition"] == ["B0 copy"] * 3
+
+
+def test_verdict_target_either_m1_or_m2_suffices():
+    j = judge_(m1=(HALF, HALF, HALF))                          # only M2 improves
+    assert j["verdicts"]["S2a"]["status"] == "PASS"
+
+
+def test_verdict_invalid_engineering():
+    bad = {"checks": {}, "pass": False, "c0_drift_share": 0.5, "infra_rate": 0.0}
+    j = judge_(eng=bad)
+    assert {v["status"] for v in j["verdicts"].values()} == {"INVALID"}
+    assert j["composition"] == ["B0 copy"] * 3 and "重跑" in j["composition_note"]
+
+
+def test_engineering_checks_each_condition():
+    ok = dict(reconstruction_ok=True, c0_drift_share=0.96, infra=0.0, persona_hash_ok=True)
+    assert sr.engineering_checks(**ok)["pass"]
+    for k, v in (("reconstruction_ok", False), ("c0_drift_share", 0.94), ("c0_drift_share", None),
+                 ("infra", 0.01), ("persona_hash_ok", False)):
+        assert not sr.engineering_checks(**{**ok, k: v})["pass"], k
+
+
+def test_m1_floor_makes_m1_invalid_and_uses_m2_only():
+    tiny = [0.0] * N
+    j = judge_(m1=(tiny, [0.0] * N, [0.0] * N))                # S1 M1 = 0 < 0.02, M2 still improves
+    assert j["m1_invalid"] and j["verdicts"]["S2a"]["status"] == "PASS"
+    assert any("M1 INVALID" in f for f in j["verdicts"]["S2a"]["flags"])
+    j2 = judge_(m1=(tiny, tiny, tiny), m2=(HALF, HALF, HALF))  # nothing left to pass on
+    assert j2["verdicts"]["S2a"]["status"] == "FAIL"
+    # an M1 improvement is ignored when M1 is INVALID
+    j3 = judge_(m1=([0.01] * N, [0.0] * N, [0.0] * N), m2=(HALF, HALF, HALF))
+    assert j3["m1_invalid"] and not j3["verdicts"]["S2a"]["parts"]["m1_improves"]
+
+
+def test_safety_uses_ci_upper_bound_and_x3_point_estimate():
+    up = [0.0 if i % 2 else 0.04 for i in range(N)]            # +2pp mean, CI upper > 0.02 
+    assert judge_(x1=(Z, up, Z))["verdicts"]["S2a"]["status"] == "FAIL"
+    assert judge_(x2=(Z, Z, up))["verdicts"]["S2b"]["status"] == "FAIL"
+    tiny = [0.001] * N                                         # +0.1pp, CI upper well below +2pp
+    assert judge_(x1=(Z, tiny, Z))["verdicts"]["S2a"]["status"] == "PASS"
+    assert judge_(x3=0.94)["verdicts"]["S2a"]["status"] == "FAIL"
+    assert judge_(x3=0.95)["verdicts"]["S2a"]["status"] == "PASS"
+    assert judge_(x3=0.94)["verdicts"]["S2b"]["status"] == "PASS"     # X3 is S2a only
+
+
+def test_single_agent_effect_is_flagged():
+    only_r1 = [0.1 if i % 3 == 0 else HALF[i] for i in range(N)]       # agent r1 (i%3==0) improves, others unchanged
+    j = judge_(m1=(HALF, only_r1, only_r1), m2=(HALF, HALF, HALF))
+    assert any("單一 agent" in f for f in j["verdicts"]["S2a"]["flags"])
+
+
+def test_bootstrap_reproducible_and_seed_sensitive():
+    a = {f"m/B0_r1_seller_p1/{i}": 0.1 * (i % 5) for i in range(40)}
+    b = {k: 0.2 for k in a}
+    r1, r2 = sr.paired_bootstrap(a, b, n_boot=300), sr.paired_bootstrap(a, b, n_boot=300)
+    assert r1 == r2 and r1["n_pairs"] == 40
+    assert sr.paired_bootstrap(a, b, n_boot=300, seed=1)["ci"] != r1["ci"]
+    assert sr.BOOT_N == 10_000 and sr.BOOT_SEED == 20261213
+    a2 = {**a, "m/B0_r2_seller_p1/99": None}                    # None pairs dropped
+    assert sr.paired_bootstrap(a2, {**b, "m/B0_r2_seller_p1/99": 0.1}, n_boot=50)["n_pairs"] == 40
+
+
+@needs_r010
+def test_report_end_to_end_on_r010_mock(ctxs):
+    personas = sr.load_personas(ROOT)
+    rows = sr.run_replay(ctxs, personas, lambda c, p, t, k, s: {
+        "tool": c.ctx.recorded["tool"], "args": c.ctx.recorded["args"], "infra": False})
+    eng = sr.engineering_checks(reconstruction_ok=True, c0_drift_share=1.0, infra=0.0, persona_hash_ok=True)
+    rep = sr.build_report(ctxs, rows, eng=eng, n_boot=200)
+    json.dumps(rep)                                            # JSON-serialisable
+    md = sr.report_markdown(rep)
+    assert "M2 分母" in md and "依 agent 分開" in md and "不代表利潤提升" in md and "偏窄" in md
+    assert rep["verdicts"]["S2a"]["status"] == "FAIL"          # identical behaviour in all personas: no improvement
+    assert rep["m2_denominators"]["S1"]["n_generations"] == 57 * 4
