@@ -353,3 +353,129 @@ def test_report_end_to_end_on_r010_mock(ctxs):
     assert "M2 分母" in md and "依 agent 分開" in md and "不代表利潤提升" in md and "偏窄" in md
     assert rep["verdicts"]["S2a"]["status"] == "FAIL"          # identical behaviour in all personas: no improvement
     assert rep["m2_denominators"]["S1"]["n_generations"] == 57 * 4
+
+
+# ============================================================================================ ticket 04 ===
+from adlmarket.client import CallResult, ToolCall   # noqa: E402
+from adlresearch.errors import BudgetExceeded, ResearchError   # noqa: E402
+
+
+class FakeSellerClient:
+    """Stands in for ModelClient: always `wait` (valid for a seller); can fail like a dead server."""
+
+    def __init__(self, dead_after=None, tokens=100):
+        self.n, self.dead_after, self.tokens, self.personas = 0, dead_after, tokens, set()
+
+    def complete(self, *, messages, **kw):
+        self.n += 1
+        if self.dead_after is not None and self.n > self.dead_after:
+            return CallResult(text="", reasoning=None, stop_reason="error", stop_sequence_hit=None, usage={},
+                              timing={}, outcome="infra_error", error="connection refused")
+        tc = ToolCall(name="wait", arguments={}, raw_arguments="{}")
+        return CallResult(text="", reasoning=None, stop_reason="tool_calls", stop_sequence_hit=None,
+                          usage={"input_tokens": self.tokens, "output_tokens": 10, "total_tokens": self.tokens + 10},
+                          timing={"wall_ms": 1}, outcome="accepted", tool_call=tc)
+
+
+@pytest.fixture
+def lab(tmp_path):
+    caps = tmp_path / "lab_caps.yaml"
+    caps.write_text("milestones:\n  SR-V1: 1.5\n", encoding="utf-8")
+    return {"caps": caps, "runs": tmp_path / "runs", "out": tmp_path / "runs" / "R090"}
+
+
+def _run(lab, client, **kw):
+    return sr.run(repo_root=ROOT, out_dir=lab["out"], vllm_cmd="vllm serve fake", caps_path=lab["caps"],
+                  runs_dir=lab["runs"], gpu_model="NVIDIA GeForce RTX 3090", client=client, require_precheck=False,
+                  workers=4, startup_min=0.0, log=lambda *_: None, **kw)
+
+
+@needs_r010
+def test_prepare_report(tmp_path):
+    rep = sr.prepare(repo_root=ROOT, out_dir=tmp_path, log=lambda *_: None)
+    assert rep["pass"] and rep["planned_generations"] == 1080 and rep["groups_match_plan"]
+    assert (tmp_path / "prepare.json").is_file()
+
+
+@needs_r010
+def test_refuses_without_sr_v1_cap_and_never_writes_caps(tmp_path):
+    caps = tmp_path / "lab_caps.yaml"
+    caps.write_text("milestones:\n  M2-diag: 1.8\n", encoding="utf-8")        # no SR-V1
+    before = caps.read_bytes()
+    real_before = (ROOT / "experiments" / "lab_caps.yaml").read_bytes()
+    with pytest.raises(BudgetExceeded):
+        sr.run(repo_root=ROOT, out_dir=tmp_path / "runs" / "R090", vllm_cmd="x", caps_path=caps,
+               runs_dir=tmp_path / "runs", gpu_model="RTX 3090", client=FakeSellerClient(), require_precheck=False)
+    assert caps.read_bytes() == before and (ROOT / "experiments" / "lab_caps.yaml").read_bytes() == real_before
+    assert not (tmp_path / "runs" / "R090" / "generations.jsonl").exists()
+
+
+@needs_r010
+def test_precheck_required_by_default(lab):
+    with pytest.raises(ConfigError, match="precheck"):
+        sr.run(repo_root=ROOT, out_dir=lab["out"], vllm_cmd="x", caps_path=lab["caps"], runs_dir=lab["runs"],
+               gpu_model="RTX 3090", client=FakeSellerClient())
+
+
+@needs_r010
+def test_precheck_with_counter(lab, ctxs):
+    want = {sr.diag.build_messages(c.ctx)[-1]["content"]: sr.input_tokens_of(c) for c in ctxs}
+    ok = sr.precheck(repo_root=ROOT, out_dir=lab["out"], count=lambda req: want[req["messages"][-1]["content"]],
+                     log=lambda *_: None)
+    assert ok["pass"] and ok["matched"] == 90
+    bad = sr.precheck(repo_root=ROOT, out_dir=lab["out"], count=lambda req: 1, log=lambda *_: None)
+    assert not bad["pass"]
+
+
+@needs_r010
+def test_mock_run_1080_feeds_summarize(lab):
+    cl = FakeSellerClient()
+    out = _run(lab, cl)
+    assert out["n_rows"] == 1080 and cl.n == 1080
+    raw = sr.read_generations(lab["out"] / "generations.jsonl")
+    assert len(raw) == 1080 and {r["persona"] for r in raw} == {"S1", "S2a", "S2b"}
+    mf = json.loads((lab["out"] / "manifest.json").read_text(encoding="utf-8"))
+    assert mf["milestone"] == "SR-V1" and mf["role"] == "seller" and mf["plan_section_5_6_sha256"] == sr.SECTION_SHA256
+    assert any(k.startswith("persona:S2a") for k in mf["extra_hashes"]) or "persona:S2a" in json.dumps(mf)
+    rep = sr.summarize(repo_root=ROOT, out_dir=lab["out"], n_boot=100, log=lambda *_: None)
+    assert rep["n_rows"] == 1080 and rep["engineering"]["checks"]["all_generations_present"]
+    assert not rep["engineering"]["checks"]["c0_drift_input_tokens_ge_95pct"]    # fake tokens != recorded
+    assert {v["status"] for v in rep["verdicts"].values()} == {"INVALID"}
+    assert (lab["out"] / "summary.md").is_file()
+    # existing manifest without --resume is refused
+    with pytest.raises(ConfigError, match="--resume"):
+        _run(lab, FakeSellerClient())
+
+
+@needs_r010
+def test_resume_does_not_duplicate_or_skip_and_counts_infra(lab):
+    with pytest.raises(ResearchError):
+        _run(lab, FakeSellerClient(dead_after=40))                  # dies: 10 infra rows in a row -> abort
+    part = sr.read_generations(lab["out"] / "generations.jsonl")
+    good = {(r["tid"], r["persona"], r["k"]) for r in part if not r["infra"]}
+    assert 0 < len(good) < 1080 and any(r["infra"] for r in part)
+    cl = FakeSellerClient()
+    _run(lab, cl, resume=True)
+    assert cl.n == 1080 - len(good)                                 # only the missing ones, no repeats
+    rows, infra = sr.dedupe_rows(sr.read_generations(lab["out"] / "generations.jsonl"))
+    assert len(rows) == 1080 and not any(r["infra"] for r in rows)
+    assert infra > 0                                                # the failed attempts are still counted
+    cl2 = FakeSellerClient()
+    assert _run(lab, cl2, resume=True)["gpu_h"] == 0.0 and cl2.n == 0
+
+
+def test_c0_drift_share_and_dedupe():
+    rows = [{"tid": "a", "persona": "S1", "k": 0, "infra": True},
+            {"tid": "a", "persona": "S1", "k": 0, "infra": False}, {"tid": "a", "persona": "S2a", "k": 0, "infra": True}]
+    out, rate = sr.dedupe_rows(rows)
+    assert len(out) == 2 and rate == pytest.approx(2 / 3)
+    assert [r["infra"] for r in out if r["persona"] == "S1"] == [False]
+
+
+@needs_r010
+def test_c0_drift_share_exact_match(ctxs):
+    rows = [{"tid": c.tid, "persona": "S1", "k": 0, "infra": False, "usage": {"input_tokens": sr.input_tokens_of(c)}}
+            for c in ctxs]
+    assert sr.c0_drift_share(ctxs, rows) == 1.0
+    rows[0]["usage"]["input_tokens"] += 1
+    assert sr.c0_drift_share(ctxs, rows) == pytest.approx(89 / 90)

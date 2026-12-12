@@ -19,6 +19,7 @@
 - 2026-12-13：01 完成：90/90 重建、分組 90/57/36/12、1,080 筆替身生成跑通（`adlresearch/seller_replay.py`）。
 - 2026-12-13：02 完成：M1–M3、X1–X3、W_unl、描述指標與 M2 分母；M2 的 n=1 與 context 平均需使用者確認（見 02 Comments）。
 - 2026-12-13：03 完成：bootstrap、§6 判定、JSON/Markdown 報告（28 個測試）。
+- 2026-12-13：04 完成：prepare/precheck/run/summarize CLI、SR-V1 gate、resume（36 個測試）；TA 次要描述未實作。prefill-only 估計 1.00 GPU-h。
 
 ## Open
 - 計畫 §11 第 4 項：`SR-V1: 1.5` 由使用者寫入 `lab_caps.yaml`。
