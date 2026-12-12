@@ -16,6 +16,7 @@
 ## Decisions so far
 - 2026-12-13：grill 結論 Q1–Q13、R1（刪除 wait 規則）、F1（凍結 `sr_s2a`、`sr_s2b`）、G1（§5–§6 登記），見計畫 §0。commit `eb6ad1f`。
 - 2026-12-13：使用者核准 5 張 ticket 的拆法。
+- 2026-12-13：01 完成：90/90 重建、分組 90/57/36/12、1,080 筆替身生成跑通（`adlresearch/seller_replay.py`）。
 
 ## Open
 - 計畫 §11 第 4 項：`SR-V1: 1.5` 由使用者寫入 `lab_caps.yaml`。
