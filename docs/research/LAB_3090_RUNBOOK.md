@@ -319,6 +319,8 @@ uv venv .venv-cpu --python 3.11 && uv pip install --python .venv-cpu/Scripts/pyt
 - **`git fetch fork` 失敗（`'fork' does not appear to be a git repository`）：** 本機的 remote 叫 `fork`，實驗室機是從 fork clone 的，remote 叫 `origin`。實驗室一律 `git fetch origin`。（2026-12-13，R082）
 - **preflight 顯存不足、`gpu_processes` 有一個存活很久的 `VLLM::EngineCore`：** 上一次 run 沒收乾淨的 vLLM 引擎子程序（R082 前發現一個已跑 23.5 h、佔 22 GB 的）。先 `ps -o pid,ppid,etime,cmd -p <PID>` 和 `ps -eo pid,ppid,etime,cmd | grep -Ei "vllm|adlresearch|sft|gate2"` 確認沒有其他實驗在跑，再 `kill <PID>`；不要直接 `pkill`，可能有別的 session 的 run。（2026-12-13）
 - **preflight `pkg:transformers: 5.27.0 (pinned 5.22.1)` 但 `transformers.__version__` 是 5.22.1：** site-packages 同時有兩份 `transformers-*.dist-info`，preflight 讀到殘留的那份。刪掉多的那個 dist-info，再 `pip install --force-reinstall --no-deps "transformers==5.22.1"`；不要用 `pip install -e .`（會重新解析全部相依，可能動到 vllm／torch）。（2026-12-13）
+- **`sft_run` 回 `no lab-3090 cap for milestone '<M>'`：** `lab_caps.yaml` 裡使用者手動加的上限行沒有 commit，實驗室 `git checkout` 別的 commit 後就消失了（R082b 前 `L1: 10.0` 因 checkout 其他 session 的 commit 而遺失）。拒絕時不寫 manifest、不記時數。每次 checkout 之後先 `grep -n "<M>:" experiments/lab_caps.yaml` 確認上限還在；不在就請使用者重新加上（只有使用者能改這個檔）。（2026-12-13，R082b）
+- **preflight `gpu_processes` 有一個 `vllm serve ... --port 8000`（父程序）和它的 `VLLM::EngineCore`：** 別的 run 手動開的 vLLM server 沒關。先確認沒有對應的進行中 run（例如該 run 的 `manifest.json` 不存在或已結束），再 `kill` **父程序**（`vllm serve` 的 PID），EngineCore 會一起結束。（2026-12-13，R082b）
 - **`BudgetExceeded`：** 帳本是加總本機 `runs/**/manifest.json` 的時數。不要自行提高上限（Colab 25 GPU-h 或 `lab_caps.yaml`），先回報。
 
 ## 5. R045（= R042-E）：探索性市場驗證（計畫 Round 2 §13；2026-12-11 使用者核准，上限 8.5 GPU-h；同日改為先做 go/no-go，§13.7a）
@@ -492,6 +494,7 @@ R082 判 PASS，但 smoke 第 15 步起速度掉到約 1/17（WSL 把超出顯�
 ```bash
 cd ~/adl && git fetch origin && git checkout <完整 commit sha>
 cat runs/R082b/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "R082b not started"
+grep -n "L1:" experiments/lab_caps.yaml || echo "L1 cap missing -> ask the user to add it"
 source .venv/bin/activate && python -m adlresearch.preflight --mode sft
 python -m adlresearch.sft_run --milestone L1 --mode recheck --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
 ```
@@ -505,6 +508,34 @@ python -m adlresearch.sync pack runs/R082b --out ~/adl_return_r082b.tar.gz
 tar czf ~/adl_return_r082b_files.tar.gz -C runs R082b -C ~/adl_work R082b/sft_run.log
 DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
 cp ~/adl_return_r082b*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082b*.tar.gz
+```
+
+## 7c. R082m（L1 E1 記憶體量測；`refine-logs/L1_MEMORY_E0_REPORT.md` §4；≤ 0.15 GPU-h）——**尚未批准執行**
+
+依序量測，達標就停：baseline（另存 memory snapshot）→ activation offload＋22 GiB 上限 → 只有前者沒過才量 tiled MLP。判定規則寫在 `training/sft/mem_probe.py` 開頭（事先登記）；G3 不在這裡判定。
+
+**前置**
+- 使用者批准 E1 的 GPU 執行。
+- `grep -n "L1:" experiments/lab_caps.yaml` 確認上限還在。已用 1.438，宣告 0.15，所以 L1: 10.0 就夠用。
+- 照 §0 先跑 preflight，確認沒有殘留的 vLLM 程式。
+
+**實驗室 WSL bash（放在 tmux）**
+```bash
+cd ~/adl && git fetch origin && git checkout <完整 commit sha>
+cat runs/R082m/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "R082m not started"
+grep -n "L1:" experiments/lab_caps.yaml || echo "L1 cap missing -> ask the user to add it"
+source .venv/bin/activate && python -m adlresearch.preflight --mode sft
+python -m adlresearch.sft_run --milestone L1 --mode probe --declared-gpu-h 0.15 --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
+```
+- 結束時印出 `[probe] chosen: offload|tiled|None`。`None` 也是結果，不要改設定重跑，直接打包帶回。
+
+**打包帶回（最後一步複製到 Windows 桌面）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R082m --out ~/adl_return_r082m.tar.gz
+tar czf ~/adl_return_r082m_files.tar.gz -C runs R082m -C ~/adl_work R082m/sft_run.log R082m/baseline_snapshot.pickle
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r082m*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082m*.tar.gz
 ```
 
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）

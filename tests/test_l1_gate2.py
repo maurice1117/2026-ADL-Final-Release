@@ -469,3 +469,27 @@ def test_l1_recheck_runs_hf1_only_as_r082b(tmp_path, monkeypatch):
     m = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     assert m["run_id"] == "R082b" and m["mode"] == "recheck" and m["status"] == "completed"
     assert m["gate2"]["verdict"] == "PASS"
+
+
+def test_l1_probe_runs_mem_probe_as_r082m(tmp_path, monkeypatch):
+    """E1 (refine-logs/L1_MEMORY_E0_REPORT.md §4): --mode probe = R082m, default 0.15 GPU-h."""
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
+    _caps(tmp_path, "milestones:\n  L1: 12.0\n")
+    seen = []
+
+    def fake_sh(argv, cwd, log):
+        seen.append([str(a) for a in argv])
+        if "sft.mem_probe" in seen[-1]:
+            out = Path(seen[-1][seen[-1].index("--out") + 1])
+            (out / "mem_probe.json").write_text(json.dumps({"chosen": "offload",
+                                                            "judged": {"offload": {"status": "PASS"}}}))
+    monkeypatch.setattr(sft_run, "_sh", fake_sh)
+    assert sft_run.L1_RUN_IDS["probe"] == "R082m" and sft_run.L1_DEFAULT_DECLARED["probe"] == 0.15
+    run_dir = _l1(tmp_path, mode="probe", declared_gpu_h=0.15, steps=("probe",))
+    probe = seen[0]
+    assert run_dir.name == "R082m" and "sft.mem_probe" in probe and probe[probe.index("--out") + 1] == str(run_dir)
+    m = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert m["run_id"] == "R082m" and m["mode"] == "probe" and m["phase"] == "probe" and m["status"] == "completed"
+    assert m["mem_probe"] == {"chosen": "offload", "judged": {"offload": "PASS"}}
+    with pytest.raises(SystemExit):
+        sft_run.main(["--mode", "probe", "--role", "buyer", "--cache-dir", "c", "--work-dir", "w"])  # L1 only

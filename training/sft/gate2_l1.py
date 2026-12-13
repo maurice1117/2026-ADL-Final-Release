@@ -460,6 +460,9 @@ class _Ctx:
         self.prompts = self.val_sub[:N_PROMPTS]
         torch.manual_seed(self.cfg.seed)
         self.dev = torch.device("cuda")
+        from .memory import OffloadStats, apply_mem_cap
+        self.mem_cap = apply_mem_cap(self.cfg.mem_cap_gib, torch)   # before any large allocation
+        self.offload_stats = OffloadStats()
         self.tok = AutoTokenizer.from_pretrained(args.model_dir)
         self.enc = ChatTemplateTokenizer(self.tok)
         model = AutoModelForCausalLM.from_pretrained(args.model_dir, dtype=torch.bfloat16, device_map={"": 0})
@@ -475,6 +478,9 @@ class _Ctx:
             target_modules=tm, use_dora=False, bias="none", task_type="CAUSAL_LM"))
         inner = self.pm.get_base_model()
         self.backbone, self.head_w = inner.model, inner.get_output_embeddings().weight
+        from .memory import apply_tiled_mlp, describe
+        self.memory = {**describe(self.cfg), "mem_cap": self.mem_cap,
+                       "tiled_mlp_layers": apply_tiled_mlp(self.backbone.layers, self.cfg.mlp_tile)}
         self.params = [p for p in self.pm.parameters() if p.requires_grad]
 
     # -- pieces mirroring train.py --
@@ -489,7 +495,9 @@ class _Ctx:
         t = self.torch
         ids = t.tensor([e["input_ids"]], device=self.dev)
         labels = t.tensor(e["labels"], device=self.dev)
-        hidden = self.backbone(input_ids=ids, use_cache=False).last_hidden_state[0]
+        from .memory import backbone_context
+        with backbone_context(self.cfg, self.offload_stats):     # no-op unless offload_activations
+            hidden = self.backbone(input_ids=ids, use_cache=False).last_hidden_state[0]
         h, y = shift_for_loss(hidden, labels)
         return chunked_ce_sum(h, self.head_w, y, self.cfg.ce_chunk)
 
@@ -621,7 +629,7 @@ def phase_hf1(args) -> int:
         _write_json(path, res)
         raise
     t = ctx.torch
-    res.update(alloc_conf=os.environ.get("PYTORCH_CUDA_ALLOC_CONF"), kernels=ctx.kernels, val_subset_hash=ctx.val_sub_hash, prompt_ids=[s["id"] for s in ctx.prompts],
+    res.update(alloc_conf=os.environ.get("PYTORCH_CUDA_ALLOC_CONF"), memory=ctx.memory, kernels=ctx.kernels, val_subset_hash=ctx.val_sub_hash, prompt_ids=[s["id"] for s in ctx.prompts],
                plan=ctx.plan["summary"], data_files=ctx.files)
     init = ctx.lora_state()
 
@@ -679,7 +687,11 @@ def phase_hf1(args) -> int:
         return {"samples": rows, "max_peak_gib": max(peaks) if peaks else None, "limit_gib": MEM_LIMIT_GIB,
                 "max_len": ctx.cfg.max_len, "kernels_enabled": ctx.kernels.get("enabled"),
                 "max_reserved_gib": max((r.get("reserved_gib") or 0) for r in rows) if rows else None,
-                "margin_gib": RESERVE_MARGIN_GIB, **budget}
+                "margin_gib": RESERVE_MARGIN_GIB, **budget,
+                # recorded only (E0): the G3 judgement above is unchanged
+                "memory": ctx.memory, "offload": ctx.offload_stats.as_dict(),
+                "alloc_retries": t.cuda.memory_stats().get("num_alloc_retries"),
+                "num_ooms": t.cuda.memory_stats().get("num_ooms")}
     _guard(res, "G3", path, g3)
 
     def g6():

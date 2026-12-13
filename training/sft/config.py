@@ -57,12 +57,28 @@ class SFTConfig:
     ce_chunk: int = 1024               # target positions per chunk of the lm_head + CE
     gradient_checkpointing: bool = True
     seed: int = 0
+    # GPU-memory engineering switches (sft/memory.py; refine-logs/L1_MEMORY_ENGINEERING_RESEARCH.md).
+    # All OFF by default.  They change where / how activations are kept, never the data, rank,
+    # context length, loss or optimizer.
+    offload_activations: bool = False  # checkpoint-boundary activations -> host memory until backward
+    offload_pin: str = "auto"          # host buffers: auto (pinned, fall back to pageable) | on | off
+    mlp_tile: int = 0                  # MLP computed in sequence tiles of this many tokens (0 = off)
+    mem_cap_gib: float = 0.0           # per-process caching-allocator cap in GiB (0 = off)
 
     def to_dict(self) -> dict:
         d = asdict(self)
         if not isinstance(self.target_modules, str):
             d["target_modules"] = list(self.target_modules)
+        # memory switches at their defaults are left out, so a baseline config keeps the hash it
+        # had before these switches existed (resume checks compare config hashes)
+        for k, v in MEMORY_DEFAULTS.items():
+            if d.get(k) == v:
+                d.pop(k)
         return d
+
+
+MEMORY_DEFAULTS = {"offload_activations": False, "offload_pin": "auto", "mlp_tile": 0, "mem_cap_gib": 0.0}
+OFFLOAD_PIN_MODES = ("auto", "on", "off")
 
 
 @dataclass(frozen=True)
@@ -132,6 +148,16 @@ def validate(cfg: SFTConfig) -> list[str]:
         p.append(f"batch_tokens={cfg.batch_tokens} is smaller than max_len={cfg.max_len}")
     if cfg.window_turns < 0 or cfg.ce_chunk < 1 or cfg.lr <= 0:
         p.append("window_turns >= 0, ce_chunk >= 1 and lr > 0 are required")
+    if not isinstance(cfg.offload_activations, bool):
+        p.append("offload_activations must be true or false")
+    elif cfg.offload_activations and not cfg.gradient_checkpointing:
+        p.append("offload_activations needs gradient_checkpointing (otherwise every activation is copied)")
+    if cfg.offload_pin not in OFFLOAD_PIN_MODES:
+        p.append(f"offload_pin={cfg.offload_pin!r}: must be one of {OFFLOAD_PIN_MODES}")
+    if isinstance(cfg.mlp_tile, bool) or not isinstance(cfg.mlp_tile, int) or cfg.mlp_tile < 0:
+        p.append("mlp_tile must be an integer >= 0 (0 = off)")
+    if isinstance(cfg.mem_cap_gib, bool) or not isinstance(cfg.mem_cap_gib, (int, float)) or cfg.mem_cap_gib < 0:
+        p.append("mem_cap_gib must be a number >= 0 (0 = off)")
     return p
 
 

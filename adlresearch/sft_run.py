@@ -19,6 +19,8 @@ L1 (EXPERIMENT_PLAN_LORA_L1; buyer, lab 3090 only, milestone ``L1`` in experimen
         R082: download.sh (model only) -> training/sft/gate2_l1.py (G1-G11) -> runs/R082/gate2.{json,md}
     python -m adlresearch.sft_run --milestone L1 --mode recheck --cache-dir ~/adl_cache --work-dir ~/adl_work
         R082b: gate2_l1 --phases hf1 --scope hf1 (G1/G3/G4/G6/G7 only) -> runs/R082b/gate2.{json,md}
+    python -m adlresearch.sft_run --milestone L1 --mode probe --cache-dir ~/adl_cache --work-dir ~/adl_work
+        R082m: sft.mem_probe (E1 memory probe) -> runs/R082m/mem_probe.{json,md}
     python -m adlresearch.sft_run --milestone L1 --mode full --approved-full --declared-gpu-h <h> ...
         R083 (ticket 04): sft.train --samples-dir runs/R081 --config training/configs/sft_l1.json + adapter checks
 """
@@ -232,12 +234,12 @@ def run(role: str, mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, ru
 
 L1_MILESTONE = "L1"
 # R082 = Gate 2 (ticket 03); R082b = hf1-only recheck after the R082 WSL slowdown (G1/G3/G4/G6/G7,
-# plan §14.2); R083 = pilot SFT (ticket 04)
-L1_RUN_IDS = {"gate": "R082", "recheck": "R082b", "full": "R083"}
-L1_STEPS = {"gate": ("download", "gate2"), "recheck": ("download", "gate2"),
+# plan §14.2); R082m = E1 memory probe (refine-logs/L1_MEMORY_E0_REPORT.md §4); R083 = pilot SFT
+L1_RUN_IDS = {"gate": "R082", "recheck": "R082b", "probe": "R082m", "full": "R083"}
+L1_STEPS = {"gate": ("download", "gate2"), "recheck": ("download", "gate2"), "probe": ("download", "probe"),
             "full": ("download", "train", "adapter_check")}
 L1_GATE2_ARGS = {"gate": [], "recheck": ["--phases", "hf1", "--scope", "hf1", "--run-id", "R082b"]}
-L1_DEFAULT_DECLARED = {"gate": 1.0, "recheck": 0.6}   # R082 measured 1.22 h; full needs an explicit value
+L1_DEFAULT_DECLARED = {"gate": 1.0, "recheck": 0.6, "probe": 0.15}   # R082 measured 1.22 h; full needs an explicit value
 
 
 def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: Path,
@@ -269,14 +271,15 @@ def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: 
     samples_dir = samples_dir or repo / "runs" / "R081"
     config = training / "configs" / "sft_l1.json"
     l1_work = work_dir / run_id
-    out_dir = run_dir if mode in L1_GATE2_ARGS else work_dir / "sft" / f"{run_id}_buyer_full"
+    out_dir = run_dir if mode in L1_GATE2_ARGS or mode == "probe" else work_dir / "sft" / f"{run_id}_buyer_full"
     ckpt_dir = work_dir / "sft_ckpt" / f"{run_id}_buyer_full"
     for d in (cache_dir, l1_work, out_dir, runs_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     git = git_state(repo)
     base = {"schema": MANIFEST_SCHEMA, "run_id": run_id, "milestone": L1_MILESTONE,
-            "kind": "sft", "role": "buyer", "phase": "gate2" if mode in L1_GATE2_ARGS else "train", "mode": mode,
+            "kind": "sft", "role": "buyer",
+            "phase": "gate2" if mode in L1_GATE2_ARGS else ("probe" if mode == "probe" else "train"), "mode": mode,
             "git_commit": git["commit"], "git_dirty": git["dirty"], "declared_gpu_h": declared_gpu_h,
             "package_versions": package_versions(), "gpu_model": gpu, "gpu_count": gpu_count,
             "inputs": {"samples_dir": str(samples_dir), "config": str(config), "model_dir": str(model_dir)},
@@ -305,6 +308,16 @@ def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: 
                     ledger.extra["gate2"] = {"verdict": rep.get("verdict"),
                                              "checks": {k: c.get("status") for k, c in (rep.get("checks") or {}).items()},
                                              "reestimate_total_gpu_h": (rep.get("reestimate") or {}).get("total_gpu_h")}
+        if "probe" in steps:
+            try:
+                _sh([python, "-m", "sft.mem_probe", "--samples-dir", samples_dir, "--model-dir", model_dir,
+                     "--config", config, "--out", out_dir, "--work-dir", l1_work], training, log)
+            finally:
+                pj = out_dir / "mem_probe.json"
+                if pj.exists():
+                    rep = json.loads(pj.read_text(encoding="utf-8"))
+                    ledger.extra["mem_probe"] = {"chosen": rep.get("chosen"),
+                                                 "judged": {k: v.get("status") for k, v in (rep.get("judged") or {}).items()}}
         if "train" in steps:
             _sh([python, "-m", "sft.train", "--role", "buyer", "--mode", "full", "--samples-dir", samples_dir,
                  "--config", config, "--model-dir", model_dir, "--out", out_dir, "--ckpt-dir", ckpt_dir], training, log)
@@ -338,9 +351,9 @@ def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--milestone", default=None, choices=[L1_MILESTONE],
-                    help="L1: buyer grounding SFT on the lab 3090 (--mode gate = R082, recheck = R082b, full = R083)")
+                    help="L1: buyer grounding SFT on the lab 3090 (--mode gate = R082, recheck = R082b, probe = R082m, full = R083)")
     ap.add_argument("--role", default=None, choices=["seller", "buyer"], help="required unless --milestone L1 (buyer)")
-    ap.add_argument("--mode", required=True, choices=["smoke", "full", "gate", "recheck"])
+    ap.add_argument("--mode", required=True, choices=["smoke", "full", "gate", "recheck", "probe"])
     ap.add_argument("--samples-dir", default=None, help="L1 only: R081 samples (default <repo>/runs/R081)")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--cache-dir", required=True, help="dataset + model download (~9 GB)")
@@ -379,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.role is None:
         ap.error("--role is required")
-    if a.mode in ("gate", "recheck"):
+    if a.mode in ("gate", "recheck", "probe"):
         ap.error(f"--mode {a.mode} is only for --milestone L1")
     if declared is None:
         if a.mode == "full":

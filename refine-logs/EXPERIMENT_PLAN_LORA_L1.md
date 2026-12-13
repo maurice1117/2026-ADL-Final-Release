@@ -448,3 +448,16 @@ R081 build 的 train bulk = 36 < 50。使用者選 **(a)**：維持事前登記�
 - **可能的解釋：** WSL 的 CUDA sysmem fallback（顯存不足時退到系統記憶體而非 OOM）；allocator 碎片使其提早發生。
 - **估計：** 以 1,400 tok/s 計，R083 ≈ 3.15 GPU-h；總計 1.22 + 3.15 + 1.5 + 1.8 + 1.2 ≈ 8.9 GPU-h（停止線 9.0，餘裕很小）。以實測平均 261 tok/s 計為 21.8，超過上限。
 - **尚未回答：** 修正後吞吐能否穩定維持在約 1,400 tok/s；R083 能否在 9.0 停止線內完成。R083 暫停，待使用者決定處理方式。
+
+### 14.3 R082b 結果（2026-12-13）
+
+commit `e1e3bf6`（`expandable_segments`、吞吐守門、G3 reserved 檢查），`--scope hf1`，實際 0.219 GPU-h。L1 已用 1.219 + 0.219 = 1.438 / 10.0。
+
+- **已驗證：** 判定 **INVALID**：G1、G4、G6、G7 PASS，G3 INVALID。
+- **已驗證（吞吐修好）：** smoke 20 步全在 1,347–1,433 tok/s，平均 1,402，守門沒有觸發。step 15 和 R082 崩掉的是同一批，峰值 22.167 GiB，這次 1,347 tok/s，下一步回到 1,415。
+- **已驗證（G3）：** 最長 3 筆（val，27,399–27,578 token）peak allocated 22.13–22.35 GiB，reserved 22.90–22.96 GiB，比 R082 的 24.20–24.47 少約 1.5 GiB。G3 開始時量到：card 24.0、free 14.611、本 process 已 reserved 8.088，所以 budget 22.699 GiB；reserved 22.957 超過 budget 0.258 GiB，超過 budget − 0.25 共 0.508 GiB。這個 process 的 torch allocator 以外佔用 24.0 − 22.699 = 1.30 GiB（CUDA context、桌面顯示、其他 process；未拆分量測）。
+- **已驗證（重估）：** R083 3.129 GPU-h（14,872,883 ÷ 1,402 tok/s = 2.95 h，加 val forward 0.18 h）；L1 合計（以計畫值計 R082 0.5）8.129。以實際已用重算：1.438 + 3.129 + 1.5 + 1.8 + 1.2 = 9.07 GPU-h，超過 9.0 停止線 0.07。
+- **已驗證（gate 建議清單有一項無效）：** 「調整 ce_chunk」在 L1 沒有作用：每筆只有一個 assistant 決策當 target（G4 兩筆共 28 個 target token），遠小於 ce_chunk 1024，peak 來自 27k context 的 backbone activation，不是 lm_head。
+- **已驗證（長度）：** train 最長 27,272 token（≥ 27,000 有 3 筆），val 最長 27,578。G3 挑的 3 筆都是 val；R083 對 val 只做 forward（不 backward），所以 G3 用 val 做 backward 比 R083 實際需要多約 1%（線性估計約 0.2 GiB，未量測）。
+- **可能的解釋：** reserved 超過 budget 卻沒 OOM，表示多出的 0.26 GiB 可能落到系統記憶體（sysmem fallback 仍開著），或 G3 開始後桌面釋放了顯存。G3 沒有量速度，分不出是哪一種。
+- **尚未回答：** NVIDIA「CUDA - Sysmem Fallback Policy」是否已設為 Prefer No Sysmem Fallback；那 1.30 GiB 的組成（桌面顯示佔多少）；R083 是否需要 G3 原門檻那 0.25 GiB 的餘裕。R083 仍暫停，處理方式待使用者決定；G3 門檻是事先登記的，不在看到結果後放寬。

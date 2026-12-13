@@ -152,6 +152,9 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
     ckpt_dir = Path(ckpt_dir) if ckpt_dir else None
     torch.manual_seed(cfg.seed)
     dev = torch.device("cuda")
+    from .memory import OffloadStats, apply_mem_cap, apply_tiled_mlp, backbone_context, describe
+    mem_cap = apply_mem_cap(cfg.mem_cap_gib, torch)          # before any large allocation
+    offload_stats = OffloadStats()
     tok = AutoTokenizer.from_pretrained(model_dir)
     enc = ChatTemplateTokenizer(tok)
     model = AutoModelForCausalLM.from_pretrained(model_dir, dtype=torch.bfloat16, device_map={"": 0})
@@ -173,6 +176,8 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
     pm.print_trainable_parameters()
     inner = pm.get_base_model()
     backbone, head_w = inner.model, inner.get_output_embeddings().weight
+    n_tiled = apply_tiled_mlp(backbone.layers, cfg.mlp_tile)
+    print("[memory]", json.dumps({**describe(cfg), "mem_cap": mem_cap, "tiled_mlp_layers": n_tiled}))
     params = [p for p in pm.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=cfg.lr, weight_decay=cfg.weight_decay)
     total = len(plan["steps"])
@@ -195,7 +200,8 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
     def sample_loss(e):
         ids = torch.tensor([e["input_ids"]], device=dev)
         labels = torch.tensor(e["labels"], device=dev)
-        hidden = backbone(input_ids=ids, use_cache=False).last_hidden_state[0]
+        with backbone_context(cfg, offload_stats):    # no-op unless cfg.offload_activations
+            hidden = backbone(input_ids=ids, use_cache=False).last_hidden_state[0]
         h, y = shift_for_loss(hidden, labels)
         return chunked_ce_sum(h, head_w, y, cfg.ce_chunk)
 
@@ -274,6 +280,8 @@ def run_training(spec: RunSpec, plan: dict, *, model_dir, out_dir, ckpt_dir, dat
         rec = {"step": state["step"], "loss": loss_sum / n_tgt, "grad_norm": float(gn),
                "lr": sched.get_last_lr()[0], "tokens": n_tok, "samples": len(step),
                "tok_per_s": n_tok / dt, "peak_gb": round(state["peak_gb"], 2)}
+        if cfg.offload_activations:
+            rec["offload"] = offload_stats.as_dict()       # cumulative; pin_fallbacks > 0 = pageable
         state["log"].append(rec)
         log_f.write(json.dumps(rec) + "\n")
         log_f.flush()
