@@ -528,6 +528,7 @@ source .venv/bin/activate && python -m adlresearch.preflight --mode sft
 python -m adlresearch.sft_run --milestone L1 --mode probe --declared-gpu-h 0.15 --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
 ```
 - 結束時印出 `[probe] chosen: offload|tiled|None`。`None` 也是結果，不要改設定重跑，直接打包帶回。
+- 第一次執行（2026-12-13，`ea2ccff`）因為程式錯誤失敗（probe 沒有切到 training 模式），已修正。manifest 狀態是 failed 時，用同一行指令重跑即可，會在同一個 run 新增一個 session。
 
 **打包帶回（最後一步複製到 Windows 桌面）**
 ```bash

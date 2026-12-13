@@ -102,3 +102,111 @@ def test_probe_refuses_a_config_with_switches_on(tmp_path):
     with pytest.raises(SystemExit, match="baseline config"):
         P.main(["--samples-dir", "x", "--model-dir", "m", "--config", str(p), "--out", str(tmp_path / "o"),
                 "--work-dir", str(tmp_path / "w")])
+
+
+# ------------------------------------------------------------------ CPU end-to-end (fake CUDA) ---
+# Regression for the first R082m attempt (2026-12-13): HF from_pretrained leaves the model in eval
+# mode, GradientCheckpointingLayer only checkpoints in training mode, and the probe never called
+# pm.train() -> every activation was kept and the baseline OOMed in forward.  With expandable
+# segments that OOM is a plain RuntimeError("CUDA driver error: out of memory"), which the probe did
+# not catch.  The fake context below fails loudly if a gradient pass runs without checkpointing.
+
+def _fake_cuda(monkeypatch, torch, ooms):
+    from sft.memory import GIB
+    c = torch.cuda
+    monkeypatch.setattr(c, "synchronize", lambda *a, **k: None)
+    monkeypatch.setattr(c, "empty_cache", lambda: None)
+    monkeypatch.setattr(c, "reset_peak_memory_stats", lambda *a, **k: None)
+    monkeypatch.setattr(c, "max_memory_allocated", lambda *a, **k: 17 * GIB)
+    monkeypatch.setattr(c, "max_memory_reserved", lambda *a, **k: 18 * GIB)
+    monkeypatch.setattr(c, "memory_stats", lambda *a, **k: {"num_alloc_retries": 0, "num_ooms": len(ooms)})
+    monkeypatch.setattr(c.memory, "_record_memory_history", lambda *a, **k: None)
+    monkeypatch.setattr(c.memory, "_dump_snapshot", lambda path: Path(path).write_bytes(b"snap"))
+    monkeypatch.setattr(c, "get_device_properties", lambda d: type("P", (), {"total_memory": 24 * GIB})())
+    monkeypatch.setattr(c, "set_per_process_memory_fraction", lambda f, d: None)
+
+
+def _fake_ctx_factory(torch, ooms):
+    import test_memory_options as T
+    from sft.config import load_config
+    from sft.losses import chunked_ce_sum, shift_for_loss
+    from sft.memory import OffloadStats, backbone_context
+
+    class FakeCtx:
+        def __init__(self, args):
+            self.cfg = load_config(ROOT / "configs" / "sft_l1.json")
+            self.pm = T._build(0.05)
+            self.pm.eval()                          # what from_pretrained hands back
+            inner = self.pm.get_base_model()
+            self.backbone, self.head_w = inner.model, inner.get_output_embeddings().weight
+            self.params = [p for p in self.pm.parameters() if p.requires_grad]
+            self.kernels, self.offload_stats = {"enabled": False}, OffloadStats()
+            self.train = [{"id": f"t{n}", "n_tokens": n} for n in (120, 110, 100, 90, 60)]
+
+        def encode(self, s):
+            g = torch.Generator().manual_seed(s["n_tokens"])
+            ids = torch.randint(0, 512, (s["n_tokens"],), generator=g).tolist()
+            return {"input_ids": ids, "labels": [-100] * (len(ids) - 12) + ids[-12:]}
+
+        def sample_loss(self, e):
+            if torch.is_grad_enabled():
+                bad = [i for i, lay in enumerate(self.backbone.layers)
+                       if not (lay.training and lay.gradient_checkpointing)]
+                assert not bad, f"gradient pass without checkpointing in layers {bad}"
+            if ooms and ooms[0] == len(e["input_ids"]):
+                ooms.pop(0)
+                raise RuntimeError("CUDA driver error: out of memory")
+            ids = torch.tensor([e["input_ids"]])
+            with backbone_context(self.cfg, self.offload_stats):
+                hidden = self.backbone(input_ids=ids, use_cache=False).last_hidden_state[0]
+            h, y = shift_for_loss(hidden, torch.tensor(e["labels"]))
+            return chunked_ce_sum(h, self.head_w, y, 1024)
+    return FakeCtx
+
+
+@pytest.mark.skipif(not __import__("glob").glob("D:/cache/huggingface/hub/models--Qwen--Qwen3.5-4B/snapshots/*/config.json")
+                    + __import__("glob").glob(str(Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen3.5-4B/snapshots/*/config.json")),
+                    reason="Qwen3.5-4B config.json not in local HF cache")
+def test_probe_end_to_end_on_cpu_trains_with_checkpointing_and_records_driver_oom(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    sys.path.insert(0, str(ROOT / "tests"))
+    ooms = [120]                                   # baseline's longest sample hits a driver OOM once
+    _fake_cuda(monkeypatch, torch, ooms)
+    args = type("A", (), {"config": str(ROOT / "configs" / "sft_l1.json"), "out": str(tmp_path / "o"),
+                          "work_dir": str(tmp_path / "w")})()
+    rep = P.run_probe(args, ctx_factory=_fake_ctx_factory(torch, ooms))
+    base = rep["variants"]["baseline"]
+    assert [r["oom"] for r in base["rows"]] == [True, False, False]       # recorded, not a crash
+    assert base["noise_floor"]["train"] == 0.0 and base["noise_floor"]["eval"] == 0.0
+    off = rep["variants"]["offload"]
+    assert off["numerics"]["mode"] == "train" and off["numerics"]["diff"] == 0.0
+    assert [r["oom"] for r in off["rows"]] == [False, False, False]
+    assert rep["judged"]["offload"]["tok_s_ref"] == P.R082B_TOK_S           # baseline OOM -> R082b reference
+    assert (tmp_path / "o" / "mem_probe.json").exists() and (tmp_path / "w" / "baseline_snapshot.pickle").exists()
+
+
+def test_dropout_off_keeps_checkpointing_on():
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    sys.path.insert(0, str(ROOT / "tests"))
+    import glob as _g
+    if not (_g.glob("D:/cache/huggingface/hub/models--Qwen--Qwen3.5-4B/snapshots/*/config.json")
+            + _g.glob(str(Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen3.5-4B/snapshots/*/config.json"))):
+        pytest.skip("Qwen3.5-4B config.json not in local HF cache")
+    import test_memory_options as T
+    pm = T._build(0.05)
+    drops = [m for m in pm.modules() if isinstance(m, torch.nn.Dropout)]
+    assert drops
+    with P.dropout_off(pm):
+        assert all(not m.training for m in drops)
+        assert all(lay.training and lay.gradient_checkpointing for lay in pm.get_base_model().model.layers)
+    assert all(m.training for m in drops)
+
+
+def test_is_oom():
+    torch = pytest.importorskip("torch")
+    assert P.is_oom(RuntimeError("CUDA driver error: out of memory"))
+    assert P.is_oom(torch.cuda.OutOfMemoryError("CUDA out of memory. Tried to allocate"))
+    assert not P.is_oom(RuntimeError("shape mismatch"))
+    assert not P.is_oom(ValueError("out of memory"))

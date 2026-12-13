@@ -292,3 +292,23 @@ allocator：每次要向驅動要新記憶體前，先檢查「reserved + 這次
   - `tests/test_l1_gate2.py` 1 個：probe 模式寫出 R082m 的 manifest。
 - **pytest：** `training/tests` **126 passed**（實驗室同版本 torch／transformers／peft）、`tests` **444 passed**。
 - **限制：** `run_probe` 的 GPU 部分（載入模型、量測、snapshot）無法在 CPU 上執行，所以只測了它之前的設定檢查和全部判定邏輯。第一次在 3090 上跑，就是它的實際驗證。
+
+## 8. R082m 第一次執行：INVALID（工程錯誤，2026-12-13）
+
+- **已驗證：**
+  - commit `ea2ccff`；在 baseline 第一筆樣本的 **forward** 就出現 `RuntimeError: CUDA driver error: out of memory`，程式中止。
+  - 帳本記錄 0.01 GPU-h，L1 已用 1.448 / 10.0。
+- **原因：**
+  1. HF `from_pretrained` 載入後模型在 eval 模式，而 `GradientCheckpointingLayer` 只在 training 模式才做 checkpointing。G3 和 smoke 在量測前都會呼叫 `pm.train()`，probe 沒有，所以每一層的 activation 都被保留，forward 就超過顯存。
+  2. 開啟 `expandable_segments` 時，驅動拒絕配置拋出的是一般的 `RuntimeError`，不是 `torch.cuda.OutOfMemoryError`，所以 probe 沒有把它當成「OOM 結果」記錄，而是直接中止。
+  3. 同樣原因，原本的「eval 模式數值比對」（`pm.eval()`）也會關掉 checkpointing；這一點在這次執行中還沒跑到。
+- **修正：**
+  - 建立 context 後呼叫 `ctx.pm.train()`；
+  - 新增 `is_oom()`，兩種 OOM 都當作結果記錄；
+  - 新增 `dropout_off()`，只把 Dropout module 切成 eval，decoder layer 維持 training，所以 checkpointing 保持開啟。
+- **回歸測試**（修正前會失敗，已確認）：
+  - CPU 端到端測試，用假的 CUDA 與 4 層小模型跑完整的 `run_probe`：所有有梯度的 pass 都必須在 checkpointing 之下，而且 driver OOM 要被記成 OOM 繼續跑；
+  - `dropout_off` 只關 dropout；
+  - `is_oom` 判斷兩種 OOM 形式。
+- **pytest：** `training/tests` 129 passed、`tests` 444 passed。
+- **重跑：** R082m 的 manifest 狀態是 failed，用同一行指令重跑會新增一個 session，時數累計在同一個 run，宣告 0.15 GPU-h 不變。判定規則沒有改。

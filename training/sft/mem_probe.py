@@ -9,9 +9,10 @@ One process, one model load, sequential evaluation -- stop at the first option t
                 at the OOM, which is exactly the peak.
                 Numerics reference on the train sample closest to NUM_TARGET_TOKENS tokens:
                 twice in train mode (same seed -> same dropout masks; the difference is the GPU
-                noise floor) and twice in eval mode (dropout off).
+                noise floor) and twice with dropout off (Dropout modules only: pm.eval() would also
+                switch off gradient checkpointing, which HF applies in training mode only).
   2. offload    offload_activations (pin auto) + mem_cap_gib 22.  Numerics: train mode vs baseline.
-  3. tiled      only if offload fails: mlp_tile 4096 + mem_cap_gib 22.  Numerics: eval mode (tiling
+  3. tiled      only if offload fails: mlp_tile 4096 + mem_cap_gib 22.  Numerics: dropout off (tiling
                 draws dropout masks per tile, so only the dropout-free maths can be compared).
   4. nothing else is tried automatically (no combinations, no nested checkpointing).
 
@@ -27,6 +28,7 @@ Acceptance (registered before any GPU run; G3 itself is untouched and judged lat
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import json
 import statistics
@@ -137,9 +139,39 @@ def render_md(rep: dict) -> str:
     return "\n".join(lines)
 
 
+def is_oom(exc) -> bool:
+    """CUDA OOM in either form: torch.cuda.OutOfMemoryError, or -- with expandable segments, when
+    the driver itself refuses the mapping -- RuntimeError("CUDA driver error: out of memory")."""
+    import torch
+    if isinstance(exc, torch.cuda.OutOfMemoryError):
+        return True
+    return isinstance(exc, RuntimeError) and "out of memory" in str(exc).lower()
+
+
+class dropout_off:
+    """Switch only the Dropout modules to eval.  ``pm.eval()`` would also switch the decoder layers
+    to eval, and HF GradientCheckpointingLayer checkpoints only in training mode."""
+
+    def __init__(self, model):
+        import torch
+        self.mods = [m for m in model.modules() if isinstance(m, torch.nn.Dropout)]
+
+    def __enter__(self):
+        self.prev = [m.training for m in self.mods]
+        for m in self.mods:
+            m.train(False)
+        return self
+
+    def __exit__(self, *exc):
+        for m, t in zip(self.mods, self.prev):
+            m.train(t)
+        return False
+
+
 # ------------------------------------------------------------------ GPU part ---
 
-def run_probe(args) -> dict:
+def run_probe(args, ctx_factory=None) -> dict:
+    """``ctx_factory`` (tests only) replaces gate2_l1._Ctx, which loads the real model on CUDA."""
     from .throughput import set_alloc_conf
     set_alloc_conf()
     import torch
@@ -154,7 +186,8 @@ def run_probe(args) -> dict:
     if any(describe(load_config(args.config))[k] for k in ("offload_activations", "mlp_tile", "mem_cap_gib")):
         raise SystemExit("mem_probe needs the baseline config (all memory switches off)")
     t0 = time.time()
-    ctx = _Ctx(args)
+    ctx = (ctx_factory or _Ctx)(args)
+    ctx.pm.train()          # from_pretrained returns eval mode; checkpointing needs training mode
     base_cfg = ctx.cfg
     params = ctx.params
     longest = [(s, ctx.encode(s)) for s in pick_longest(ctx.train)]
@@ -188,7 +221,9 @@ def run_probe(args) -> dict:
             try:
                 _, dt = one(e)
                 row.update(seconds=round(dt, 2), tok_s=round(len(e["input_ids"]) / dt, 1), oom=False)
-            except torch.cuda.OutOfMemoryError as exc:
+            except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
+                if not is_oom(exc):
+                    raise
                 row.update(oom=True, error=str(exc)[:200])
             row.update(allocated_gib=round(torch.cuda.max_memory_allocated() / GIB, 3),
                        reserved_gib=round(torch.cuda.max_memory_reserved() / GIB, 3))
@@ -198,12 +233,12 @@ def run_probe(args) -> dict:
         return rows
 
     def numeric(train_mode: bool):
-        ctx.pm.train(train_mode)
+        """train_mode False = dropout off only; the layers stay in training mode (checkpointing)."""
         torch.manual_seed(1234)                       # same dropout masks for repeated runs
-        loss, _ = one(num_e)
+        with (contextlib.nullcontext() if train_mode else dropout_off(ctx.pm)):
+            loss, _ = one(num_e)
         vec = torch.cat([torch.tensor([loss], dtype=torch.float32)]
                         + [p.grad.detach().float().flatten().cpu() for p in params])
-        ctx.pm.train()
         clear()
         return vec
 
@@ -219,7 +254,9 @@ def run_probe(args) -> dict:
     try:
         one(longest[0][1])
         snap_oom = False
-    except torch.cuda.OutOfMemoryError:
+    except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
+        if not is_oom(exc):
+            raise
         snap_oom = True
     torch.cuda.memory._dump_snapshot(str(snap))
     torch.cuda.memory._record_memory_history(enabled=None)
@@ -228,7 +265,9 @@ def run_probe(args) -> dict:
         b_train1, b_train2 = numeric(True), numeric(True)
         b_eval1, b_eval2 = numeric(False), numeric(False)
         noise = {"train": rel_l2(b_train2, b_train1), "eval": rel_l2(b_eval2, b_eval1)}
-    except torch.cuda.OutOfMemoryError as exc:
+    except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
+        if not is_oom(exc):
+            raise
         b_train1 = b_eval1 = None
         noise = {"error": str(exc)[:200]}
     rep["variants"]["baseline"] = {"rows": rows, "snapshot": str(snap), "snapshot_oom": snap_oom,
@@ -252,7 +291,9 @@ def run_probe(args) -> dict:
                     numerics = {"diff": rel_l2(numeric(True), b_train1), "noise": noise["train"], "mode": "train"}
                 else:
                     numerics = {"diff": rel_l2(numeric(False), b_eval1), "noise": noise["eval"], "mode": "eval"}
-            except torch.cuda.OutOfMemoryError as exc:
+            except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
+                if not is_oom(exc):
+                    raise
                 numerics = {"error": str(exc)[:200]}
         stats = torch.cuda.memory_stats()
         rep["variants"][name] = {"rows": rows, "numerics": numerics, "mem_cap": cap,
