@@ -2,11 +2,9 @@
 
 One process, one model load, sequential evaluation -- stop at the first option that passes:
 
-  1. baseline   no memory switch, no cap.  3 longest TRAIN samples (forward + backward, no optimizer
-                step), then a separate snapshot pass on the longest one with
-                torch.cuda.memory._record_memory_history (kept out of the timed pass: recording
-                slows the allocator).  An OOM is a result, not an error: the snapshot is dumped
-                at the OOM, which is exactly the peak.
+  1. baseline   no memory switch, no cap.  An untimed warm-up pass (kernel compile / autotune),
+                then the 3 longest TRAIN samples (forward + backward, no optimizer step).  An OOM
+                is a result, not an error.
                 Numerics reference on the train sample closest to NUM_TARGET_TOKENS tokens:
                 twice in train mode (same seed -> same dropout masks; the difference is the GPU
                 noise floor) and twice with dropout off (Dropout modules only: pm.eval() would also
@@ -15,6 +13,9 @@ One process, one model load, sequential evaluation -- stop at the first option t
   3. tiled      only if offload fails: mlp_tile 4096 + mem_cap_gib 22.  Numerics: dropout off (tiling
                 draws dropout masks per tile, so only the dropout-free maths can be compared).
   4. nothing else is tried automatically (no combinations, no nested checkpointing).
+  5. last, back on the baseline setup: one snapshot pass on the longest sample with
+     torch.cuda.memory._record_memory_history(stacks="python").  Any failure there is recorded in
+     mem_probe.json["snapshot"] and does not touch the results above.
 
 Acceptance (registered before any GPU run; G3 itself is untouched and judged later in R082c):
   memory      every probed sample: no OOM and peak reserved <= CAP_GIB (22.0); <= 21.0 is recorded
@@ -177,7 +178,7 @@ def run_probe(args, ctx_factory=None) -> dict:
     import torch
 
     from .gate2_l1 import _Ctx
-    from .memory import apply_mem_cap, apply_tiled_mlp, describe
+    from .memory import apply_mem_cap, apply_tiled_mlp, describe, remove_tiled_mlp
 
     out, work = Path(args.out), Path(args.work_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -191,7 +192,7 @@ def run_probe(args, ctx_factory=None) -> dict:
     base_cfg = ctx.cfg
     params = ctx.params
     longest = [(s, ctx.encode(s)) for s in pick_longest(ctx.train)]
-    num_s = pick_numeric(ctx.train)
+    num_s = pick_numeric(ctx.train, NUM_TARGET_TOKENS)
     num_e = ctx.encode(num_s)
     rep = {"started_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "rules": {
         "cap_gib": CAP_GIB, "ideal_gib": IDEAL_GIB, "tput_ratio": TPUT_RATIO, "r082b_tok_s": R082B_TOK_S,
@@ -214,7 +215,18 @@ def run_probe(args, ctx_factory=None) -> dict:
         torch.cuda.synchronize()
         return float(loss), time.time() - t
 
+    def warmup():
+        """Untimed pass on the numerics sample: the first call compiles / autotunes the fla Triton
+        kernels (R082m attempt 2: 736 tok/s on the first sample vs 1,286-1,405 after)."""
+        try:
+            one(num_e)
+        except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
+            if not is_oom(exc):
+                raise
+        clear()
+
     def measure():
+        warmup()
         rows = []
         for s, e in longest:
             row = {"id": s["id"], "n_tokens": len(e["input_ids"])}
@@ -249,18 +261,8 @@ def run_probe(args, ctx_factory=None) -> dict:
 
     # 1. baseline -------------------------------------------------------------------------------
     rows = measure()
-    snap = work / "baseline_snapshot.pickle"
-    torch.cuda.memory._record_memory_history(max_entries=200_000)
-    try:
-        one(longest[0][1])
-        snap_oom = False
-    except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
-        if not is_oom(exc):
-            raise
-        snap_oom = True
-    torch.cuda.memory._dump_snapshot(str(snap))
-    torch.cuda.memory._record_memory_history(enabled=None)
-    clear()
+    rep["variants"]["baseline"] = {"rows": rows, "memory": describe(base_cfg)}
+    save()
     try:
         b_train1, b_train2 = numeric(True), numeric(True)
         b_eval1, b_eval2 = numeric(False), numeric(False)
@@ -270,8 +272,7 @@ def run_probe(args, ctx_factory=None) -> dict:
             raise
         b_train1 = b_eval1 = None
         noise = {"error": str(exc)[:200]}
-    rep["variants"]["baseline"] = {"rows": rows, "snapshot": str(snap), "snapshot_oom": snap_oom,
-                                   "noise_floor": noise, "memory": describe(base_cfg)}
+    rep["variants"]["baseline"]["noise_floor"] = noise
     save()
 
     # 2. offload, 3. tiled (only if offload fails) ------------------------------------------------
@@ -307,6 +308,34 @@ def run_probe(args, ctx_factory=None) -> dict:
     rep["chosen"] = decide(rep["judged"])
     save()
     print(f"[probe] chosen: {rep['chosen']}", flush=True)
+
+    # 4. baseline memory snapshot, LAST: R082m attempt 2 crashed inside this pass (SystemError from
+    # the autograd engine while recording history), so it must never cost the measurements above.
+    # Back to the baseline setup first: no offload, no tiling, no cap.
+    ctx.cfg = base_cfg
+    remove_tiled_mlp(ctx.backbone.layers)
+    torch.cuda.set_per_process_memory_fraction(1.0, 0)
+    snap = work / "baseline_snapshot.pickle"
+    info = {"path": str(snap), "oom": False, "error": None, "dumped": False}
+    try:
+        torch.cuda.memory._record_memory_history(max_entries=200_000, stacks="python")
+        one(longest[0][1])
+    except Exception as exc:  # noqa: BLE001 -- recorded; the snapshot is optional evidence
+        info["oom"] = is_oom(exc)
+        info["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+    finally:
+        try:
+            torch.cuda.memory._dump_snapshot(str(snap))
+            info["dumped"] = True
+        except Exception as exc:  # noqa: BLE001
+            info["dump_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        try:
+            torch.cuda.memory._record_memory_history(enabled=None)
+        except Exception:  # noqa: BLE001
+            pass
+    rep["snapshot"] = info
+    save()
+    print(f"[probe] snapshot: {info}", flush=True)
     return rep
 
 

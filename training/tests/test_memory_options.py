@@ -402,3 +402,23 @@ def test_apply_tiled_mlp_counts_and_is_idempotent():
     assert apply_tiled_mlp(layers, 0) == 0
     assert apply_tiled_mlp(layers, 64) == 3
     assert apply_tiled_mlp(layers, 64) == 0           # already tiled
+
+
+def test_remove_tiled_mlp_restores_the_class_forward():
+    from sft.memory import apply_tiled_mlp, remove_tiled_mlp
+
+    class MLP:
+        def forward(self, x):
+            return x
+
+        def parameters(self):
+            return []
+
+    class Layer:
+        def __init__(self):
+            self.mlp = MLP()
+    layers = [Layer(), Layer()]
+    assert apply_tiled_mlp(layers, 64) == 2 and "forward" in vars(layers[0].mlp)
+    assert remove_tiled_mlp(layers) == 2 and "forward" not in vars(layers[0].mlp)
+    assert remove_tiled_mlp(layers) == 0
+    assert apply_tiled_mlp(layers, 64) == 2          # can be applied again

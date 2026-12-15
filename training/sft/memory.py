@@ -246,6 +246,18 @@ def apply_tiled_mlp(layers, tile: int) -> int:
     return n
 
 
+def remove_tiled_mlp(layers) -> int:
+    """Undo apply_tiled_mlp (the patched instance attribute hides the class method)."""
+    n = 0
+    for layer in layers:
+        mlp = getattr(layer, "mlp", None)
+        if mlp is not None and getattr(mlp, "_tiled", False):
+            del mlp.forward
+            mlp._tiled = False
+            n += 1
+    return n
+
+
 def describe(cfg) -> dict:
     """The memory switches as recorded in logs / gate2 json."""
     return {"offload_activations": bool(getattr(cfg, "offload_activations", False)),

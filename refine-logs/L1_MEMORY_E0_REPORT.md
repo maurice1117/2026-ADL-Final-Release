@@ -312,3 +312,27 @@ allocator：每次要向驅動要新記憶體前，先檢查「reserved + 這次
   - `is_oom` 判斷兩種 OOM 形式。
 - **pytest：** `training/tests` 129 passed、`tests` 444 passed。
 - **重跑：** R082m 的 manifest 狀態是 failed，用同一行指令重跑會新增一個 session，時數累計在同一個 run，宣告 0.15 GPU-h 不變。判定規則沒有改。
+
+## 9. R082m 第二次執行：INVALID（工程錯誤，2026-12-15）
+
+- **已驗證：**
+  - commit `3b57a3d`；兩次執行累計 0.040 GPU-h，L1 已用 1.478 / 10.0。
+  - **baseline 已經量到**，train 最長 3 筆，沒有 OOM，Sysmem Fallback 已關：
+
+    | 樣本 | token | 秒 | tok/s | peak allocated | peak reserved |
+    |---|---|---|---|---|---|
+    | B0_r1_buyer_p1/25 | 27,272 | 37.04 | 736（第一次呼叫，含 kernel 編譯） | 21.864 | 22.328 |
+    | B0_r1_buyer_p1/28 | 27,138 | 21.11 | 1,286 | 21.796 | 22.270 |
+    | B0_r1_buyer_p1/24 | 27,128 | 19.31 | 1,405 | 21.791 | 22.270 |
+
+  - 接著在 snapshot 那一步（開啟 `_record_memory_history` 後重跑最長的一筆），backward 拋出 `SystemError: run_backward returned NULL without setting an exception`，程式中止。後面的步驟都沒有跑到，也沒有留下 `mem_probe.json` 和 snapshot。
+- **可能的解釋：**
+  - baseline 的 reserved 22.33 GiB，已經貼近這次機器的可用量：其他程式佔 1,134 MiB，可用約 22.6 GiB 再減掉 CUDA context。開啟 history 後再跑一次，可能在 backward 執行緒裡遇到 driver OOM，而例外在 autograd engine 裡遺失。這點沒有驗證。
+  - train 樣本的 reserved（22.27–22.33）比 R082b G3 用的 val 樣本（22.96）低，和研究報告估的「train 較短、只差約 1%」方向一致，但差距比線性估計大。
+- **修正**（判定規則不變）：
+  1. snapshot 改到最後才做，先回到 baseline 設定（關 offload、移除 tiling、上限恢復 1.0）。任何失敗只記錄在 `mem_probe.json["snapshot"]`，不影響前面的結果。stack 改用 `stacks="python"`。
+  2. 每個方案量測前，先用數值比對的樣本跑一次不計時的暖機。第一次呼叫會編譯 fla 的 Triton kernel，造成 736 tok/s 的偏低值；原本 baseline 的中位數會因此偏低，讓 0.85 的門檻變得比較容易過。
+  3. 新增 `memory.remove_tiled_mlp`。
+- **回歸測試**（3 個，已確認修正前會失敗）：snapshot 那一步崩潰時，量測結果仍保留；snapshot 在最後、而且是 baseline 設定；每個方案都先暖機。另外新增 `remove_tiled_mlp` 的測試。
+- **pytest：** `training/tests` 133 passed、`tests` 444 passed。
+- **預算：** 第三次執行預計約 0.13–0.15 GPU-h，R082m 合計約 0.17–0.19，會超過 E1 的 0.15 目標約 0.02–0.04，原因是兩次工程失敗。宣告值改為 0.2。

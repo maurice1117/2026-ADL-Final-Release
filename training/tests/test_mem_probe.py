@@ -111,8 +111,12 @@ def test_probe_refuses_a_config_with_switches_on(tmp_path):
 # segments that OOM is a plain RuntimeError("CUDA driver error: out of memory"), which the probe did
 # not catch.  The fake context below fails loudly if a gradient pass runs without checkpointing.
 
+STATE = {"recording": False, "fractions": [], "calls": [], "fail_when_recording": None, "seen_in_snapshot": None}
+
+
 def _fake_cuda(monkeypatch, torch, ooms):
     from sft.memory import GIB
+    STATE.update(recording=False, fractions=[], calls=[], fail_when_recording=None, seen_in_snapshot=None)
     c = torch.cuda
     monkeypatch.setattr(c, "synchronize", lambda *a, **k: None)
     monkeypatch.setattr(c, "empty_cache", lambda: None)
@@ -120,10 +124,11 @@ def _fake_cuda(monkeypatch, torch, ooms):
     monkeypatch.setattr(c, "max_memory_allocated", lambda *a, **k: 17 * GIB)
     monkeypatch.setattr(c, "max_memory_reserved", lambda *a, **k: 18 * GIB)
     monkeypatch.setattr(c, "memory_stats", lambda *a, **k: {"num_alloc_retries": 0, "num_ooms": len(ooms)})
-    monkeypatch.setattr(c.memory, "_record_memory_history", lambda *a, **k: None)
+    monkeypatch.setattr(c.memory, "_record_memory_history",
+                        lambda *a, **k: STATE.update(recording=k.get("enabled", "all") is not None))
     monkeypatch.setattr(c.memory, "_dump_snapshot", lambda path: Path(path).write_bytes(b"snap"))
     monkeypatch.setattr(c, "get_device_properties", lambda d: type("P", (), {"total_memory": 24 * GIB})())
-    monkeypatch.setattr(c, "set_per_process_memory_fraction", lambda f, d: None)
+    monkeypatch.setattr(c, "set_per_process_memory_fraction", lambda f, d: STATE["fractions"].append(f))
 
 
 def _fake_ctx_factory(torch, ooms):
@@ -149,6 +154,14 @@ def _fake_ctx_factory(torch, ooms):
             return {"input_ids": ids, "labels": [-100] * (len(ids) - 12) + ids[-12:]}
 
         def sample_loss(self, e):
+            STATE["calls"].append(len(e["input_ids"]))
+            if STATE["recording"]:
+                STATE["seen_in_snapshot"] = {
+                    "offload": self.cfg.offload_activations, "mlp_tile": self.cfg.mlp_tile,
+                    "tiled": any(getattr(lay.mlp, "_tiled", False) for lay in self.backbone.layers),
+                    "last_fraction": STATE["fractions"][-1] if STATE["fractions"] else None}
+                if STATE["fail_when_recording"]:
+                    raise STATE["fail_when_recording"]
             if torch.is_grad_enabled():
                 bad = [i for i, lay in enumerate(self.backbone.layers)
                        if not (lay.training and lay.gradient_checkpointing)]
@@ -173,6 +186,7 @@ def test_probe_end_to_end_on_cpu_trains_with_checkpointing_and_records_driver_oo
     sys.path.insert(0, str(ROOT / "tests"))
     ooms = [120]                                   # baseline's longest sample hits a driver OOM once
     _fake_cuda(monkeypatch, torch, ooms)
+    monkeypatch.setattr(P, "NUM_TARGET_TOKENS", 60)   # numerics / warm-up sample = the 60-token one
     args = type("A", (), {"config": str(ROOT / "configs" / "sft_l1.json"), "out": str(tmp_path / "o"),
                           "work_dir": str(tmp_path / "w")})()
     rep = P.run_probe(args, ctx_factory=_fake_ctx_factory(torch, ooms))
@@ -210,3 +224,55 @@ def test_is_oom():
     assert P.is_oom(torch.cuda.OutOfMemoryError("CUDA out of memory. Tried to allocate"))
     assert not P.is_oom(RuntimeError("shape mismatch"))
     assert not P.is_oom(ValueError("out of memory"))
+
+
+def _run_fake(tmp_path, monkeypatch, torch, ooms=None, fail=None):
+    sys.path.insert(0, str(ROOT / "tests"))
+    ooms = ooms if ooms is not None else []
+    _fake_cuda(monkeypatch, torch, ooms)
+    monkeypatch.setattr(P, "NUM_TARGET_TOKENS", 60)
+    STATE["fail_when_recording"] = fail
+    args = type("A", (), {"config": str(ROOT / "configs" / "sft_l1.json"), "out": str(tmp_path / "o"),
+                          "work_dir": str(tmp_path / "w")})()
+    return P.run_probe(args, ctx_factory=_fake_ctx_factory(torch, ooms))
+
+
+_needs_cfg = pytest.mark.skipif(
+    not (__import__("glob").glob("D:/cache/huggingface/hub/models--Qwen--Qwen3.5-4B/snapshots/*/config.json")
+         + __import__("glob").glob(str(Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen3.5-4B/snapshots/*/config.json"))),
+    reason="Qwen3.5-4B config.json not in local HF cache")
+
+
+@_needs_cfg
+def test_probe_survives_a_crash_in_the_snapshot_pass(tmp_path, monkeypatch):
+    """R082m attempt 2 (2026-12-15): the snapshot pass died with SystemError from the autograd
+    engine and took every measurement with it.  Now the snapshot runs last and its failure is
+    recorded only."""
+    torch = pytest.importorskip("torch")
+    rep = _run_fake(tmp_path, monkeypatch, torch,
+                    fail=SystemError("run_backward returned NULL without setting an exception"))
+    assert rep["snapshot"]["error"].startswith("SystemError") and rep["snapshot"]["dumped"] is True
+    assert "offload" in rep["judged"] and "chosen" in rep
+    saved = json.loads((tmp_path / "o" / "mem_probe.json").read_text(encoding="utf-8"))
+    assert saved["snapshot"]["error"].startswith("SystemError") and saved["variants"]["offload"]["rows"]
+
+
+@_needs_cfg
+def test_snapshot_runs_last_on_the_baseline_setup(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    rep = _run_fake(tmp_path, monkeypatch, torch)
+    seen = STATE["seen_in_snapshot"]
+    assert seen == {"offload": False, "mlp_tile": 0, "tiled": False, "last_fraction": 1.0}
+    assert rep["snapshot"]["error"] is None and rep["snapshot"]["dumped"] is True
+
+
+@_needs_cfg
+def test_each_variant_starts_with_an_untimed_warmup(tmp_path, monkeypatch):
+    """R082m attempt 2: the first timed sample ran at 736 tok/s (kernel compile) vs ~1,300-1,400."""
+    torch = pytest.importorskip("torch")
+    _run_fake(tmp_path, monkeypatch, torch)
+    calls = STATE["calls"]
+    # baseline: warm-up (60) then the 3 longest (120, 110, 100)
+    assert calls[:4] == [60, 120, 110, 100]
+    # offload: again warm-up first, after the 4 baseline numerics passes (all 60)
+    assert calls[4:8] == [60, 60, 60, 60] and calls[8:12] == [60, 120, 110, 100]
