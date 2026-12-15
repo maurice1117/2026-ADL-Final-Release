@@ -21,6 +21,8 @@ L1 (EXPERIMENT_PLAN_LORA_L1; buyer, lab 3090 only, milestone ``L1`` in experimen
         R082b: gate2_l1 --phases hf1 --scope hf1 (G1/G3/G4/G6/G7 only) -> runs/R082b/gate2.{json,md}
     python -m adlresearch.sft_run --milestone L1 --mode probe --cache-dir ~/adl_cache --work-dir ~/adl_work
         R082m: sft.mem_probe (E1 memory probe) -> runs/R082m/mem_probe.{json,md}
+    python -m adlresearch.sft_run --milestone L1 --mode recheck_mem --l1-config offload|tiled --cache-dir ... --work-dir ...
+        R082c: as R082b (hf1 only, G1/G3/G4/G6/G7, thresholds unchanged) with training/configs/sft_l1_<offload|tiled>.json
     python -m adlresearch.sft_run --milestone L1 --mode full --approved-full --declared-gpu-h <h> ...
         R083 (ticket 04): sft.train --samples-dir runs/R081 --config training/configs/sft_l1.json + adapter checks
 """
@@ -234,23 +236,36 @@ def run(role: str, mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, ru
 
 L1_MILESTONE = "L1"
 # R082 = Gate 2 (ticket 03); R082b = hf1-only recheck after the R082 WSL slowdown (G1/G3/G4/G6/G7,
-# plan §14.2); R082m = E1 memory probe (refine-logs/L1_MEMORY_E0_REPORT.md §4); R083 = pilot SFT
-L1_RUN_IDS = {"gate": "R082", "recheck": "R082b", "probe": "R082m", "full": "R083"}
-L1_STEPS = {"gate": ("download", "gate2"), "recheck": ("download", "gate2"), "probe": ("download", "probe"),
-            "full": ("download", "train", "adapter_check")}
-L1_GATE2_ARGS = {"gate": [], "recheck": ["--phases", "hf1", "--scope", "hf1", "--run-id", "R082b"]}
-L1_DEFAULT_DECLARED = {"gate": 1.0, "recheck": 0.6, "probe": 0.15}   # R082 measured 1.22 h; full needs an explicit value
+# plan §14.2); R082m = E1 memory probe (refine-logs/L1_MEMORY_E0_REPORT.md §4); R082c = the same hf1
+# recheck under the fixed 22 GiB PyTorch budget, with the memory config the user picks after R082m
+# (--l1-config); R083 = pilot SFT
+L1_RUN_IDS = {"gate": "R082", "recheck": "R082b", "recheck_mem": "R082c", "probe": "R082m", "full": "R083"}
+L1_STEPS = {"gate": ("download", "gate2"), "recheck": ("download", "gate2"), "recheck_mem": ("download", "gate2"),
+            "probe": ("download", "probe"), "full": ("download", "train", "adapter_check")}
+L1_GATE2_ARGS = {"gate": [], "recheck": ["--phases", "hf1", "--scope", "hf1", "--run-id", "R082b"],
+                 "recheck_mem": ["--phases", "hf1", "--scope", "hf1", "--run-id", "R082c"]}
+L1_DEFAULT_DECLARED = {"gate": 1.0, "recheck": 0.6, "recheck_mem": 0.3,
+                       "probe": 0.15}   # R082 measured 1.22 h; full needs an explicit value
+# --l1-config: required by recheck_mem (and only accepted there); other modes keep sft_l1.json
+L1_CONFIGS = {"offload": "sft_l1_offload.json", "tiled": "sft_l1_tiled.json"}
+L1_CONFIG_MODES = ("recheck_mem",)
 
 
 def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: Path,
            declared_gpu_h: float, samples_dir: Path | None = None, approved_full: bool = False,
            skip_download: bool = False, gpu_count: int = 1, heartbeat_s: float = HEARTBEAT_S,
-           steps: tuple[str, ...] | None = None, python: str = sys.executable) -> Path:
+           steps: tuple[str, ...] | None = None, python: str = sys.executable,
+           l1_config: str | None = None) -> Path:
     """L1 buyer runs on the lab 3090 only (plan §8): ``gate`` = R082 (training/sft/gate2_l1.py),
     ``full`` = R083 (sft.train --samples-dir).  Refused without the user's ``L1`` cap in
-    experiments/lab_caps.yaml (this code never writes that file)."""
+    experiments/lab_caps.yaml (this code never writes that file).  ``recheck_mem`` = R082c needs
+    ``l1_config`` (offload | tiled -> training/configs/sft_l1_<name>.json); no other mode takes it."""
     if mode not in L1_RUN_IDS:
         raise ResearchError(f"L1 mode must be one of {sorted(L1_RUN_IDS)}, got {mode!r}")
+    if mode in L1_CONFIG_MODES and l1_config not in L1_CONFIGS:
+        raise ResearchError(f"--mode {mode} needs --l1-config {' or '.join(L1_CONFIGS)}, got {l1_config!r}")
+    if mode not in L1_CONFIG_MODES and l1_config is not None:
+        raise ResearchError(f"--l1-config is only for --mode {' / '.join(L1_CONFIG_MODES)}; {mode} uses sft_l1.json")
     if mode == "full" and not approved_full:
         raise ResearchError("R083 (full L1 SFT) spends GPU-h: pass --approved-full only with the user's approval")
     run_id = L1_RUN_IDS[mode]
@@ -269,7 +284,7 @@ def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: 
     training = repo / "training"
     model_dir = cache_dir / "model" / "Qwen3.5-4B"
     samples_dir = samples_dir or repo / "runs" / "R081"
-    config = training / "configs" / "sft_l1.json"
+    config = training / "configs" / (L1_CONFIGS[l1_config] if l1_config else "sft_l1.json")
     l1_work = work_dir / run_id
     out_dir = run_dir if mode in L1_GATE2_ARGS or mode == "probe" else work_dir / "sft" / f"{run_id}_buyer_full"
     ckpt_dir = work_dir / "sft_ckpt" / f"{run_id}_buyer_full"
@@ -282,7 +297,8 @@ def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: 
             "phase": "gate2" if mode in L1_GATE2_ARGS else ("probe" if mode == "probe" else "train"), "mode": mode,
             "git_commit": git["commit"], "git_dirty": git["dirty"], "declared_gpu_h": declared_gpu_h,
             "package_versions": package_versions(), "gpu_model": gpu, "gpu_count": gpu_count,
-            "inputs": {"samples_dir": str(samples_dir), "config": str(config), "model_dir": str(model_dir)},
+            "inputs": {"samples_dir": str(samples_dir), "config": str(config), "model_dir": str(model_dir),
+                       **({"l1_config": l1_config} if l1_config else {})},
             "outputs": {"out_dir": str(out_dir), "work_dir": str(l1_work),
                         **({"ckpt_dir": str(ckpt_dir)} if mode == "full" else {})}}
     ledger = _Ledger(run_dir, base, gpu_count)
@@ -351,9 +367,12 @@ def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--milestone", default=None, choices=[L1_MILESTONE],
-                    help="L1: buyer grounding SFT on the lab 3090 (--mode gate = R082, recheck = R082b, probe = R082m, full = R083)")
+                    help="L1: buyer grounding SFT on the lab 3090 (--mode gate = R082, recheck = R082b, "
+                         "recheck_mem = R082c, probe = R082m, full = R083)")
     ap.add_argument("--role", default=None, choices=["seller", "buyer"], help="required unless --milestone L1 (buyer)")
-    ap.add_argument("--mode", required=True, choices=["smoke", "full", "gate", "recheck", "probe"])
+    ap.add_argument("--mode", required=True, choices=["smoke", "full", "gate", "recheck", "recheck_mem", "probe"])
+    ap.add_argument("--l1-config", default=None, choices=sorted(L1_CONFIGS),
+                    help="L1 --mode recheck_mem only (required there): training/configs/sft_l1_<name>.json")
     ap.add_argument("--samples-dir", default=None, help="L1 only: R081 samples (default <repo>/runs/R081)")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--cache-dir", required=True, help="dataset + model download (~9 GB)")
@@ -376,6 +395,10 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--milestone L1 needs --mode {' or '.join(sorted(L1_RUN_IDS))}")
         if a.run_id:
             ap.error(f"--milestone L1 uses the fixed run ids {L1_RUN_IDS}")
+        if a.mode in L1_CONFIG_MODES and a.l1_config is None:
+            ap.error(f"--mode {a.mode} needs --l1-config {' or '.join(sorted(L1_CONFIGS))}")
+        if a.mode not in L1_CONFIG_MODES and a.l1_config is not None:
+            ap.error(f"--l1-config is only for --mode {' / '.join(L1_CONFIG_MODES)}")
         if declared is None:
             if a.mode not in L1_DEFAULT_DECLARED:
                 ap.error(f"--declared-gpu-h is required for --milestone L1 --mode {a.mode}")
@@ -384,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
             run_l1(a.mode, repo=Path(a.repo).resolve(), cache_dir=Path(a.cache_dir).expanduser().resolve(),
                    work_dir=Path(a.work_dir).expanduser().resolve(), runs_dir=Path(a.runs_dir).resolve(),
                    declared_gpu_h=declared, approved_full=a.approved_full, skip_download=a.skip_download,
-                   gpu_count=a.gpu_count,
+                   gpu_count=a.gpu_count, l1_config=a.l1_config,
                    samples_dir=Path(a.samples_dir).expanduser().resolve() if a.samples_dir else None)
         except ResearchError as e:
             print(f"ERROR: {e}", file=sys.stderr)
@@ -392,7 +415,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.role is None:
         ap.error("--role is required")
-    if a.mode in ("gate", "recheck", "probe"):
+    if a.l1_config is not None:
+        ap.error("--l1-config is only for --milestone L1 --mode recheck_mem")
+    if a.mode in ("gate", "recheck", "recheck_mem", "probe"):
         ap.error(f"--mode {a.mode} is only for --milestone L1")
     if declared is None:
         if a.mode == "full":

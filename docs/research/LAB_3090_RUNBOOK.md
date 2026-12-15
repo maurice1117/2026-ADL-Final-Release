@@ -539,6 +539,41 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r082m*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082m*.tar.gz
 ```
 
+## 7d. R082c（L1：固定 22 GiB 預算下的 hf1 recheck；`refine-logs/L1_MEMORY_E0_REPORT.md` §4.3；約 0.22 GPU-h，宣告 0.3）——**尚未批准執行（草稿）**
+
+和 R082b 一樣只跑 hf1，照原定義判 G1／G3／G4／G6／G7，**門檻一律不變**（G3：不 OOM、peak allocated < 23.0 GiB、peak reserved ≤ 可用顯存 − 0.25 GiB）。差別只在設定檔：依 R082m 結果與 snapshot 分析，從兩份裡選一份，`--l1-config` 必填。
+- `offload` → `training/configs/sft_l1_offload.json`（= `sft_l1.json` + `offload_activations: true` + `mem_cap_gib: 22.0`）
+- `tiled` → `training/configs/sft_l1_tiled.json`（= `sft_l1.json` + `mlp_tile: 4096` + `mem_cap_gib: 22.0`）
+
+兩份的 R083 dry-run 都是 367 step、14,872,883 train token、評估點 [0, 183, 367]、val 60 筆（hash `bbdfddf8…73f7`），寫在 `training/tests/test_r082c_configs.py`。
+
+**前置（使用者）**
+- 批准 R082c 的 GPU 執行，並決定 `offload` 或 `tiled`。
+- `grep -n "L1:" experiments/lab_caps.yaml` 確認上限還在（只能由使用者改）；已用時數 + 0.3 要在上限內。
+- 本機（CPU）先看 R082m 的 snapshot：`cd training && python -m sft.snapshot_report <baseline_snapshot.pickle> --out <dir>`，讀 `snapshot_report.md`。
+- 照 §0 先跑 preflight，確認沒有殘留的 vLLM 程式。
+
+**實驗室 WSL bash（放在 tmux）**
+```bash
+cd ~/adl && git fetch origin && git checkout <完整 commit sha>
+cat runs/R082c/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "R082c not started"
+grep -n "L1:" experiments/lab_caps.yaml || echo "L1 cap missing -> ask the user to add it"
+source .venv/bin/activate && python -m adlresearch.preflight --mode sft
+python -m adlresearch.sft_run --milestone L1 --mode recheck_mem --l1-config <offload|tiled> --declared-gpu-h 0.3 --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
+```
+- 結束印 `[gate2] verdict PASS|INVALID: G1=… G3=… G4=… G6=… G7=…`；manifest 的 `inputs.l1_config` 記錄用了哪一份。
+- 在 22 GiB 上限下 OOM 會讓 G3 判 INVALID；這是工程結果，不要改設定或換另一份重跑，照下面打包帶回。
+- manifest 狀態是 failed 時（程式錯誤，不是 gate 結果），用同一行指令重跑，會在同一個 run 新增一個 session。
+
+**打包帶回（最後一步複製到 Windows 桌面）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R082c --out ~/adl_return_r082c.tar.gz
+tar czf ~/adl_return_r082c_files.tar.gz -C runs R082c -C ~/adl_work R082c/sft_run.log
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r082c*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082c*.tar.gz
+```
+
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
 **機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。

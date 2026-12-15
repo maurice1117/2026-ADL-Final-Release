@@ -493,3 +493,75 @@ def test_l1_probe_runs_mem_probe_as_r082m(tmp_path, monkeypatch):
     assert m["mem_probe"] == {"chosen": "offload", "judged": {"offload": "PASS"}}
     with pytest.raises(SystemExit):
         sft_run.main(["--mode", "probe", "--role", "buyer", "--cache-dir", "c", "--work-dir", "w"])  # L1 only
+
+
+def _fake_gate2(seen):
+    def fake_sh(argv, cwd, log):
+        seen.append([str(a) for a in argv])
+        if "sft.gate2_l1" in seen[-1]:
+            out = Path(seen[-1][seen[-1].index("--out") + 1])
+            (out / "gate2.json").write_text(json.dumps({"verdict": "PASS", "checks": {"G3": {"status": "PASS"}},
+                                                        "reestimate": {"total_gpu_h": 8.9}}))
+    return fake_sh
+
+
+@pytest.mark.parametrize("which", ["offload", "tiled"])
+def test_l1_recheck_mem_runs_hf1_only_as_r082c_with_chosen_config(tmp_path, monkeypatch, which):
+    """R082c (not approved yet): R082b's hf1-only recheck, but with the 22 GiB memory config the
+    user picks after R082m.  Gate thresholds stay those of R082/R082b."""
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
+    _caps(tmp_path, "milestones:\n  L1: 12.0\n")
+    seen = []
+    monkeypatch.setattr(sft_run, "_sh", _fake_gate2(seen))
+    assert sft_run.L1_RUN_IDS["recheck_mem"] == "R082c" and sft_run.L1_DEFAULT_DECLARED["recheck_mem"] == 0.3
+    assert sft_run.L1_CONFIGS == {"offload": "sft_l1_offload.json", "tiled": "sft_l1_tiled.json"}
+    run_dir = _l1(tmp_path, mode="recheck_mem", declared_gpu_h=0.3, steps=("gate2",), l1_config=which)
+    gate = seen[0]
+    assert run_dir.name == "R082c" and "sft.gate2_l1" in gate
+    assert gate[gate.index("--phases") + 1] == "hf1" and gate[gate.index("--scope") + 1] == "hf1"
+    assert gate[gate.index("--run-id") + 1] == "R082c" and gate[gate.index("--out") + 1] == str(run_dir)
+    cfg = tmp_path / "training" / "configs" / f"sft_l1_{which}.json"
+    assert gate[gate.index("--config") + 1] == str(cfg)
+    m = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert m["run_id"] == "R082c" and m["mode"] == "recheck_mem" and m["phase"] == "gate2"
+    assert m["status"] == "completed" and m["milestone"] == "L1"
+    assert m["inputs"]["config"] == str(cfg) and m["inputs"]["l1_config"] == which
+    assert m["gate2"]["verdict"] == "PASS"
+    # G3 thresholds are the registered ones (plan / ticket 03), not relaxed for R082c
+    assert (g.MEM_LIMIT_GIB, g.RESERVE_MARGIN_GIB, g.HF1_CHECKS) == (23.0, 0.25, ("G1", "G3", "G4", "G6", "G7"))
+    # the referenced configs exist in this repo
+    assert (REPO / "training" / "configs" / sft_run.L1_CONFIGS[which]).exists()
+
+
+def test_l1_recheck_mem_needs_l1_config_and_other_modes_refuse_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
+    _caps(tmp_path, "milestones:\n  L1: 12.0\n")
+    with pytest.raises(ResearchError, match="needs --l1-config"):
+        _l1(tmp_path, mode="recheck_mem", declared_gpu_h=0.3, steps=("gate2",))
+    with pytest.raises(ResearchError, match="needs --l1-config"):
+        _l1(tmp_path, mode="recheck_mem", declared_gpu_h=0.3, steps=("gate2",), l1_config="both")
+    assert not (tmp_path / "runs" / "R082c" / "manifest.json").exists()     # refused before any manifest
+    with pytest.raises(ResearchError, match="only for --mode recheck_mem"):
+        _l1(tmp_path, mode="recheck", declared_gpu_h=0.6, steps=("gate2",), l1_config="offload")
+    # recheck (R082b) and the other modes keep sft_l1.json
+    seen = []
+    monkeypatch.setattr(sft_run, "_sh", _fake_gate2(seen))
+    _l1(tmp_path, mode="recheck", declared_gpu_h=0.6, steps=("gate2",))
+    assert seen[0][seen[0].index("--config") + 1] == str(tmp_path / "training" / "configs" / "sft_l1.json")
+
+
+def test_l1_cli_recheck_mem(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sft_run, "run_l1", lambda mode, **k: seen.update(mode=mode, **k) or tmp_path)
+    base = ["--cache-dir", str(tmp_path), "--work-dir", str(tmp_path)]
+    assert sft_run.main(["--milestone", "L1", "--mode", "recheck_mem", "--l1-config", "tiled", *base]) == 0
+    assert seen["mode"] == "recheck_mem" and seen["l1_config"] == "tiled" and seen["declared_gpu_h"] == 0.3
+    assert sft_run.main(["--milestone", "L1", "--mode", "gate", *base]) == 0
+    assert seen["l1_config"] is None                                             # other modes unchanged
+    for bad in (["--milestone", "L1", "--mode", "recheck_mem", *base],           # --l1-config missing
+                ["--milestone", "L1", "--mode", "recheck_mem", "--l1-config", "both", *base],
+                ["--milestone", "L1", "--mode", "recheck", "--l1-config", "offload", *base],
+                ["--mode", "recheck_mem", "--role", "buyer", "--l1-config", "offload", *base],   # L1 only
+                ["--mode", "smoke", "--role", "buyer", "--l1-config", "offload", *base]):
+        with pytest.raises(SystemExit):
+            sft_run.main(bad)

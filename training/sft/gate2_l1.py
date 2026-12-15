@@ -1073,7 +1073,7 @@ def main(argv=None) -> int:
     ap.add_argument("--work-dir", required=True, help="checkpoint, sub-adapters, vllm.log")
     ap.add_argument("--phases", default="hf1,vllm,hf2", help="phases to (re)run; the others are read back")
     ap.add_argument("--phase", choices=["hf1", "hf2"], help=argparse.SUPPRESS)   # internal: child process
-    ap.add_argument("--run-id", default="R082", help="R082 (full gate) or R082b (--phases hf1 --scope hf1 recheck)")
+    ap.add_argument("--run-id", default="R082", help="R082 (full gate), R082b / R082c (--phases hf1 --scope hf1 recheck)")
     ap.add_argument("--scope", choices=["all", "hf1"], default="all",
                     help="hf1: judge only G1/G3/G4/G6/G7 (with --phases hf1)")
     ap.add_argument("--vllm", default=shutil.which("vllm") or "vllm")
