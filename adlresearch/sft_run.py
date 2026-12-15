@@ -23,8 +23,8 @@ L1 (EXPERIMENT_PLAN_LORA_L1; buyer, lab 3090 only, milestone ``L1`` in experimen
         R082m: sft.mem_probe (E1 memory probe) -> runs/R082m/mem_probe.{json,md}
     python -m adlresearch.sft_run --milestone L1 --mode recheck_mem --l1-config offload|tiled --cache-dir ... --work-dir ...
         R082c: as R082b (hf1 only, G1/G3/G4/G6/G7, thresholds unchanged) with training/configs/sft_l1_<offload|tiled>.json
-    python -m adlresearch.sft_run --milestone L1 --mode full --approved-full --declared-gpu-h <h> ...
-        R083 (ticket 04): sft.train --samples-dir runs/R081 --config training/configs/sft_l1.json + adapter checks
+    python -m adlresearch.sft_run --milestone L1 --mode full --l1-config offload --approved-full --declared-gpu-h <h> ...
+        R083 (ticket 04): sft.train --samples-dir runs/R081 --config training/configs/sft_l1_offload.json + adapter checks
 """
 from __future__ import annotations
 
@@ -246,9 +246,11 @@ L1_GATE2_ARGS = {"gate": [], "recheck": ["--phases", "hf1", "--scope", "hf1", "-
                  "recheck_mem": ["--phases", "hf1", "--scope", "hf1", "--run-id", "R082c"]}
 L1_DEFAULT_DECLARED = {"gate": 1.0, "recheck": 0.6, "recheck_mem": 0.3,
                        "probe": 0.15}   # R082 measured 1.22 h; full needs an explicit value
-# --l1-config: required by recheck_mem (and only accepted there); other modes keep sft_l1.json
+# --l1-config: required by recheck_mem (R082c) and full (R083) -- the plain sft_l1.json exceeds the
+# 22 GiB PyTorch budget on the longest samples (R082b G3 INVALID; R082c PASS with offload, E0 report
+# §11); gate / recheck / probe keep sft_l1.json and refuse the flag
 L1_CONFIGS = {"offload": "sft_l1_offload.json", "tiled": "sft_l1_tiled.json"}
-L1_CONFIG_MODES = ("recheck_mem",)
+L1_CONFIG_MODES = ("recheck_mem", "full")
 
 
 def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: Path,
@@ -258,8 +260,9 @@ def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: 
            l1_config: str | None = None) -> Path:
     """L1 buyer runs on the lab 3090 only (plan §8): ``gate`` = R082 (training/sft/gate2_l1.py),
     ``full`` = R083 (sft.train --samples-dir).  Refused without the user's ``L1`` cap in
-    experiments/lab_caps.yaml (this code never writes that file).  ``recheck_mem`` = R082c needs
-    ``l1_config`` (offload | tiled -> training/configs/sft_l1_<name>.json); no other mode takes it."""
+    experiments/lab_caps.yaml (this code never writes that file).  ``recheck_mem`` = R082c and
+    ``full`` = R083 need ``l1_config`` (offload | tiled -> training/configs/sft_l1_<name>.json); the
+    other modes refuse it and keep sft_l1.json."""
     if mode not in L1_RUN_IDS:
         raise ResearchError(f"L1 mode must be one of {sorted(L1_RUN_IDS)}, got {mode!r}")
     if mode in L1_CONFIG_MODES and l1_config not in L1_CONFIGS:
@@ -372,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--role", default=None, choices=["seller", "buyer"], help="required unless --milestone L1 (buyer)")
     ap.add_argument("--mode", required=True, choices=["smoke", "full", "gate", "recheck", "recheck_mem", "probe"])
     ap.add_argument("--l1-config", default=None, choices=sorted(L1_CONFIGS),
-                    help="L1 --mode recheck_mem only (required there): training/configs/sft_l1_<name>.json")
+                    help="L1 --mode recheck_mem / full only (required there): training/configs/sft_l1_<name>.json")
     ap.add_argument("--samples-dir", default=None, help="L1 only: R081 samples (default <repo>/runs/R081)")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--cache-dir", required=True, help="dataset + model download (~9 GB)")
@@ -416,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.role is None:
         ap.error("--role is required")
     if a.l1_config is not None:
-        ap.error("--l1-config is only for --milestone L1 --mode recheck_mem")
+        ap.error("--l1-config is only for --milestone L1 --mode recheck_mem / full")
     if a.mode in ("gate", "recheck", "recheck_mem", "probe"):
         ap.error(f"--mode {a.mode} is only for --milestone L1")
     if declared is None:

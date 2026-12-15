@@ -574,6 +574,35 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r082c*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r082c*.tar.gz
 ```
 
+## 7e. R083（L1 Pilot SFT；計畫 `EXPERIMENT_PLAN_LORA_L1.md` §6.3、E0 報告 §11；預估 3.25 GPU-h，宣告 3.6）——2026-12-16 使用者批准，L1 上限 12.0
+
+用 offload 設定（R082c PASS）訓練 buyer LoRA：367 step、14,872,883 train token，val loss 監控在 step 0、183、367。訓練中**不設分段 gate**（計畫 §6.3）：只記錄 train／val loss；出現發散或 NaN 判 INVALID，回報，不自動調整 lr。
+
+**前置（使用者）**
+- 實驗室的 `experiments/lab_caps.yaml` 把 `L1: 10.0` 改成 `L1: 12.0`（只有使用者能改）。已用 1.772 + 宣告 3.6 = 5.372 ≤ 12.0。
+- preflight 要通過，GPU 上沒有其他程式。R083 跑的約 3.2 小時內，不要在 3090 上跑其他東西。
+
+**實驗室 WSL bash（放在 tmux）**
+```bash
+cd ~/adl && git fetch origin && git checkout <完整 commit sha>
+cat runs/R083/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "R083 not started"
+grep -n "L1:" experiments/lab_caps.yaml
+source .venv/bin/activate && python -m adlresearch.preflight --mode sft
+python -m adlresearch.sft_run --milestone L1 --mode full --l1-config offload --approved-full --declared-gpu-h 3.6 --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
+```
+- 每 50 步存一次 checkpoint，存在 `~/adl_work/sft_ckpt/R083_buyer_full`。
+- 中斷、WSL 重開，或速度守門觸發（`Slowdown`）時，用**同一行指令**重跑，會從最新的 checkpoint 接續，manifest 也會新增一個 session。
+- 結束時會印出 `[ledger] R083 completed: … GPU-h`，同時寫出 adapter 和 `official check_lora` 的結果。
+
+**打包帶回（最後一步複製到 Windows 桌面）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R083 --out ~/adl_return_r083.tar.gz
+tar czf ~/adl_return_r083_files.tar.gz -C runs R083 -C ~/adl_work R083/sft_run.log sft/R083_buyer_full
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r083*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r083*.tar.gz
+```
+
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
 **機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。

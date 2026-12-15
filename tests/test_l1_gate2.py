@@ -357,8 +357,8 @@ def test_l1_declared_over_cap_and_full_needs_approval(tmp_path, monkeypatch):
     with pytest.raises(BudgetExceeded):
         _l1(tmp_path, declared_gpu_h=10.5)
     with pytest.raises(ResearchError, match="approved-full"):
-        _l1(tmp_path, mode="full", declared_gpu_h=3.5)
-    run_dir = _l1(tmp_path, mode="full", declared_gpu_h=3.5, approved_full=True)
+        _l1(tmp_path, mode="full", declared_gpu_h=3.5, l1_config="offload")
+    run_dir = _l1(tmp_path, mode="full", declared_gpu_h=3.5, approved_full=True, l1_config="offload")
     assert run_dir.name == "R083"
     assert json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["run_id"] == "R083"
 
@@ -541,7 +541,7 @@ def test_l1_recheck_mem_needs_l1_config_and_other_modes_refuse_it(tmp_path, monk
     with pytest.raises(ResearchError, match="needs --l1-config"):
         _l1(tmp_path, mode="recheck_mem", declared_gpu_h=0.3, steps=("gate2",), l1_config="both")
     assert not (tmp_path / "runs" / "R082c" / "manifest.json").exists()     # refused before any manifest
-    with pytest.raises(ResearchError, match="only for --mode recheck_mem"):
+    with pytest.raises(ResearchError, match="only for --mode recheck_mem / full"):
         _l1(tmp_path, mode="recheck", declared_gpu_h=0.6, steps=("gate2",), l1_config="offload")
     # recheck (R082b) and the other modes keep sft_l1.json
     seen = []
@@ -565,3 +565,38 @@ def test_l1_cli_recheck_mem(tmp_path, monkeypatch):
                 ["--mode", "smoke", "--role", "buyer", "--l1-config", "offload", *base]):
         with pytest.raises(SystemExit):
             sft_run.main(bad)
+
+
+def test_l1_full_r083_needs_l1_config_and_trains_with_it(tmp_path, monkeypatch):
+    """R083 must name its memory config: plain sft_l1.json exceeded the 22 GiB budget (R082b G3
+    INVALID), the offload config passed R082c (refine-logs/L1_MEMORY_E0_REPORT.md §11)."""
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
+    _caps(tmp_path, "milestones:\n  L1: 12.0\n")
+    assert sft_run.L1_CONFIG_MODES == ("recheck_mem", "full")
+    with pytest.raises(ResearchError, match="needs --l1-config"):
+        _l1(tmp_path, mode="full", declared_gpu_h=3.5, approved_full=True)
+    assert not (tmp_path / "runs" / "R083" / "manifest.json").exists()      # refused before any manifest
+    seen = []
+
+    def fake_sh(argv, cwd, log):
+        seen.append([str(a) for a in argv])
+    monkeypatch.setattr(sft_run, "_sh", fake_sh)
+    with pytest.raises(FileNotFoundError):        # no metadata.json from the fake trainer; the call is what we check
+        _l1(tmp_path, mode="full", declared_gpu_h=3.5, approved_full=True, l1_config="offload", steps=("train",))
+    train = seen[0]
+    assert train[1:3] == ["-m", "sft.train"]
+    assert train[train.index("--config") + 1] == str(tmp_path / "training" / "configs" / "sft_l1_offload.json")
+    m = json.loads((tmp_path / "runs" / "R083" / "manifest.json").read_text(encoding="utf-8"))
+    assert m["inputs"]["l1_config"] == "offload" and m["inputs"]["config"].endswith("sft_l1_offload.json")
+
+
+def test_l1_cli_full_needs_l1_config(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sft_run, "run_l1", lambda mode, **k: seen.update(mode=mode, **k) or tmp_path)
+    base = ["--cache-dir", str(tmp_path), "--work-dir", str(tmp_path)]
+    with pytest.raises(SystemExit):
+        sft_run.main(["--milestone", "L1", "--mode", "full", "--approved-full", "--declared-gpu-h", "3.5", *base])
+    assert sft_run.main(["--milestone", "L1", "--mode", "full", "--l1-config", "offload", "--approved-full",
+                         "--declared-gpu-h", "3.5", *base]) == 0
+    assert seen["mode"] == "full" and seen["l1_config"] == "offload" and seen["declared_gpu_h"] == 3.5
+

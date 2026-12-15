@@ -376,3 +376,33 @@ commit `8d081fa`；R082m 三次執行合計 **0.103 GPU-h**，低於 E1 的 0.15
 **下一步**（需要另外批准）：
 - 把 `offload_activations: true, mem_cap_gib: 22.0` 寫進 R082c 用的設定；
 - 跑 R082c（hf1 recheck，G1／G3／G4／G6／G7，G3 門檻不變）。
+
+## 11. R082c：Gate 2 hf1 recheck（offload 設定）**PASS**（2026-12-16）
+
+commit `9c1ab3a`，設定 `training/configs/sft_l1_offload.json`（`offload_activations: true`、`mem_cap_gib: 22.0`），實際 **0.230 GPU-h**，L1 已用 **1.772 / 10.0**。
+
+**已驗證**（照原定義判定，門檻未改動）：
+
+| 檢查 | 結果 | 數值 |
+|---|---|---|
+| G1 | PASS | trainable 與理論值相同 |
+| G3 | PASS | 最長 3 筆 val（27,399–27,578 token，含 backward 與 AdamW step）：peak allocated 18.43–18.65 GiB，peak reserved 19.07–19.15 GiB ≤ budget 22.699 − 0.25 = 22.449（餘裕 3.30 GiB）；R082b 同樣 3 筆是 22.90–22.96（INVALID） |
+| G4 | PASS | 相對誤差 ≤ 0.02 |
+| G6 | PASS | smoke 20 步平均 1,347.6 tok/s，最低 1,299.2，參考值 1,340.5；守門沒有觸發；peak 18.44 GiB。是 R082b（1,401.5）的 96.2% |
+| G7 | PASS | 訓練前為 0，smoke 後 > 0 |
+
+- offload：累計搬運 14.17 GiB，全部使用 pinned 記憶體，沒有退回 pageable。allocator 沒有發生 retry 或 OOM。
+- **重估：** R083 = 14,872,883 ÷ 1,348 tok/s = 3.07 h，加上 val forward 0.19 h，共 **3.254 GPU-h**。
+  - `gate2.md` 的「合計 8.254」是用計畫值 R082 0.5 算的。改用實際已用時數：1.772 + 3.254 + 1.5 + 1.8 + 1.2 = **9.53 GPU-h**。
+  - 這低於 10.0 的上限，但超過計畫 §8 的 9.0 停止線，而且只剩 0.47 GPU-h 的餘裕。
+- **可能的解釋：**
+  - G3 的 reserved 比 R082m probe 高約 0.5 GiB（19.15 vs 18.62），可能來自 AdamW state 與 val 樣本稍長。
+  - G6 速度是 R082b 的 96.2%，和 probe 量到的 95.9% 一致。
+- **尚未回答：**
+  - R083 完整 367 步中，pinned 記憶體會不會長期累積造成問題（host RAM 31 GB）。
+  - offload 在長時間訓練下的速度是否穩定；`sft.train` 的吞吐守門會偵測並存檔停下。
+
+**R083 前需要的事**（都需要使用者決定；R083 尚未批准）：
+1. 批准 R083（約 3.25 GPU-h；計畫 §6.3 已登記「訓練內分段 gate：無」）。
+2. 調高 `lab_caps.yaml` 的 L1 上限（規劃上限 12.0），並重設計畫 §8 的 9.0 停止線。
+3. 程式：`sft_run --milestone L1 --mode full` 目前固定使用 `sft_l1.json`。要讓 R083 使用 offload 設定，需要讓 full 模式也接受 `--l1-config offload`，並補上測試；這部分是 CPU 工作。
