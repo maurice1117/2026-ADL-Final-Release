@@ -461,3 +461,18 @@ commit `e1e3bf6`（`expandable_segments`、吞吐守門、G3 reserved 檢查）�
 - **已驗證（長度）：** train 最長 27,272 token（≥ 27,000 有 3 筆），val 最長 27,578。G3 挑的 3 筆都是 val；R083 對 val 只做 forward（不 backward），所以 G3 用 val 做 backward 比 R083 實際需要多約 1%（線性估計約 0.2 GiB，未量測）。
 - **可能的解釋：** reserved 超過 budget 卻沒 OOM，表示多出的 0.26 GiB 可能落到系統記憶體（sysmem fallback 仍開著），或 G3 開始後桌面釋放了顯存。G3 沒有量速度，分不出是哪一種。
 - **尚未回答：** NVIDIA「CUDA - Sysmem Fallback Policy」是否已設為 Prefer No Sysmem Fallback；那 1.30 GiB 的組成（桌面顯示佔多少）；R083 是否需要 G3 原門檻那 0.25 GiB 的餘裕。R083 仍暫停，處理方式待使用者決定；G3 門檻是事先登記的，不在看到結果後放寬。
+
+### 14.4 記憶體工程 E0／E1（2026-12-13～15）
+
+使用者決定讓程式在固定的 22 GiB PyTorch 記憶體預算下運作，G3 門檻不變。
+
+- 研究：`refine-logs/L1_MEMORY_ENGINEERING_RESEARCH.md`。
+- E0（CPU 實作與數值一致性）：`refine-logs/L1_MEMORY_E0_REPORT.md` §1–§7。
+- E1（R082m）：前兩次執行是工程錯誤（§8–§9），第三次完成並選定 **activation offload**：
+  - reserved 22.39 → 18.62 GiB；
+  - 吞吐為 baseline 的 95.9%；
+  - 數值差在 GPU 本身不確定性的 2 倍以內。
+- R082m 合計 0.103 GPU-h；L1 已用 1.541。
+- 重估：R083 ≈ 3.26、L1 合計 ≈ 9.55 GPU-h，超過原 9.0 停止線，停止線要由使用者重新設定。
+- 下一步：R082c（offload 設定下的 hf1 recheck），待批准。
+

@@ -336,3 +336,43 @@ allocator：每次要向驅動要新記憶體前，先檢查「reserved + 這次
 - **回歸測試**（3 個，已確認修正前會失敗）：snapshot 那一步崩潰時，量測結果仍保留；snapshot 在最後、而且是 baseline 設定；每個方案都先暖機。另外新增 `remove_tiled_mlp` 的測試。
 - **pytest：** `training/tests` 133 passed、`tests` 444 passed。
 - **預算：** 第三次執行預計約 0.13–0.15 GPU-h，R082m 合計約 0.17–0.19，會超過 E1 的 0.15 目標約 0.02–0.04，原因是兩次工程失敗。宣告值改為 0.2。
+
+## 10. R082m 第三次執行：完成，選定 **offload**（2026-12-15）
+
+commit `8d081fa`；R082m 三次執行合計 **0.103 GPU-h**，低於 E1 的 0.15 目標；L1 已用 1.541 / 10.0。
+
+**已驗證**（train 最長 3 筆，每個方案先暖機，Sysmem Fallback 已關，可用顯存約 22.6 GiB）：
+
+| 設定 | tok/s（3 筆） | 中位數 | peak allocated（GiB） | peak reserved（GiB） | OOM |
+|---|---|---|---|---|---|
+| baseline | 1,378.6／1,278.5／1,378.9 | 1,378.6 | 21.79–21.86 | 22.31–22.39 | 無 |
+| offload＋上限 22 GiB | 1,010.6／1,323.7／1,322.6 | 1,322.6 | 18.15–18.20 | **18.56–18.62** | 無 |
+
+- **記憶體：** 通過。reserved 降低 3.77 GiB（22.39 → 18.62），低於 22.0，也低於理想值 21.0。研究報告的估計是約 4.0 GiB。allocator 沒有發生 retry 或 OOM。
+- **吞吐：** 通過。中位數 1,322.6 ≥ 0.85 × 1,378.6 = 1,171.8，達到 baseline 的 95.9%。
+  - offload 的第一筆只有 1,010.6 tok/s。暖機用的是 8k 樣本，第一次搬運 27k 的邊界時，可能要先配置更大的 pinned 記憶體；這點沒有驗證。R083 的穩定狀態應以後兩筆為準。
+- **數值：** 通過。數值比對樣本是 8,222 token 的 `e0_m0/B0_r1_buyer_p1/2`。
+  - baseline 重跑兩次的差（GPU 本身的不確定性）：train 0.0067、eval 0.0066，不是 0。bf16 加上 fla／cuBLAS 的 backward 不是逐位元可重現的。
+  - offload 和 baseline 的差：0.0070 ≤ 2 × 0.0067 = 0.0134。
+- **pinned memory：** 這台 WSL 可以使用。累計 16.82 GiB 都是 pinned，沒有改用 pageable（`pin_fallbacks` 0）。
+- **tiled MLP：** 沒有執行，因為 sequential 規則在 offload 通過後就停止。
+
+**snapshot：**
+- 回到 baseline 設定後的 snapshot 那一步，第二次出現 `SystemError: run_backward returned NULL without setting an exception`，`oom: False`。這次已經改成 `stacks="python"`，而且 baseline 的正常量測都沒有 OOM。
+- 所以這是「開啟 `_record_memory_history` 時做 backward」會穩定重現的問題，可能和 checkpoint、fla 或 history 記錄的互動有關，原因未查明。
+- snapshot 仍有寫出（1.9 MB，只到出錯為止），存放在 `runs/R082m/baseline_snapshot.pickle`。
+- 這不影響 E1 的判定。
+
+**可能的解釋與尚未回答：**
+- offload 的速度損失約 4%，比估計的 4–8% 好。
+- R083 會不會在某一步遇到比 train 最長樣本更高的峰值？R083 一步最多累積 3 筆樣本，但是逐筆 backward，峰值由單筆決定，所以 probe 已經涵蓋最壞情況。另外，optimizer state 0.23 GiB 在 probe 中不存在，但 18.6 + 0.23 仍遠低於 22。
+- G3（val 樣本 27.5k、含 optimizer step）照原定義要在 R082c 判定。
+
+**預算重估**（以 offload 的速度比例 0.9594 換算 R083）：
+- R083 ≈ 3.129 / 0.9594 = 3.26 GPU-h；
+- L1 合計 ≈ 1.541（已用）+ R082c 約 0.25 + 3.26 + 4.5 = **9.55 GPU-h**；
+- 低於 10.0 上限、超過計畫原本 9.0 的停止線，也在 12 GPU-h 的規劃上限內。
+
+**下一步**（需要另外批准）：
+- 把 `offload_activations: true, mem_cap_gib: 22.0` 寫進 R082c 用的設定；
+- 跑 R082c（hf1 recheck，G1／G3／G4／G6／G7，G3 門檻不變）。
