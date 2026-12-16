@@ -567,14 +567,21 @@ def build_config(l1_adapter: str, *, budget_gpu_h: float, seed: int) -> Any:
     })
 
 
+def check_l1_adapter(l1_adapter: Path) -> str:
+    """The L1 adapter must be R083's: its safetensors sha256 (bare hex; ``hash_file`` adds a ``sha256:``
+    prefix, which is stripped before comparing) must equal R083's ``metadata.json``."""
+    sha = hash_file(l1_adapter / "adapter_model.safetensors").removeprefix("sha256:")
+    if sha != R083_SAFETENSORS_SHA256:
+        raise ConfigError(f"{l1_adapter}: safetensors sha256 {sha} is not R083's {R083_SAFETENSORS_SHA256}")
+    return sha
+
+
 def register_adapters(base_url: str, l1_adapter: Path, repo: Path, cache: Path) -> dict[str, Any]:
     """Load B0 (identity) and L1 under their served names, renamed with the graded ``lora_rename``."""
     import yaml
 
     from adlmarket.serving import _http, cached_adapter, served_models
-    sha = hash_file(l1_adapter / "adapter_model.safetensors")
-    if sha != R083_SAFETENSORS_SHA256:
-        raise ConfigError(f"{l1_adapter}: safetensors sha256 {sha} is not R083's {R083_SAFETENSORS_SHA256}")
+    sha = check_l1_adapter(l1_adapter)
     rename = yaml.safe_load((repo / "configs" / "models.yaml").read_text(encoding="utf-8"))["models"]["base"].get(
         "lora_rename") or None
     have = served_models(base_url)

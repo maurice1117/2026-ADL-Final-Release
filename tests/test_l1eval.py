@@ -207,3 +207,17 @@ def test_load_val_contexts_refuses_r045b(tmp_path):
     d.mkdir()
     with pytest.raises(ConfigError):
         l1eval.load_val_contexts(d, {"x"})
+
+
+def test_check_l1_adapter_compares_bare_hex(tmp_path, monkeypatch):
+    """Regression (R084 lab, 2026-12-16): hash_file returns 'sha256:<hex>' while the registered value is bare
+    hex, so the real R083 adapter was refused. The expected hex is hashlib's digest of the file bytes."""
+    import hashlib
+    (tmp_path / "adapter_model.safetensors").write_bytes(b"r083")
+    hexd = hashlib.sha256(b"r083").hexdigest()
+    monkeypatch.setattr(l1eval, "R083_SAFETENSORS_SHA256", hexd)
+    assert l1eval.check_l1_adapter(tmp_path) == hexd
+    (tmp_path / "adapter_model.safetensors").write_bytes(b"other")
+    with pytest.raises(ConfigError, match="is not R083"):
+        l1eval.check_l1_adapter(tmp_path)
+
