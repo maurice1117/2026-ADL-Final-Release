@@ -784,6 +784,12 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r088*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r088*.tar.gz
 ```
 
+### 7j-2. R089（G-1 離線 gate）與 R088a–f（G-2 市場）——R088 adapter 回來、本機釘好 hash 並 push 之後才給指令
+
+- G-1：`python -m adlresearch.l1gate1 prepare|precheck|run`；vLLM 啟動指令同 §7f 第 2 步；`run --r083-adapter ~/adl_work/sft/R083_buyer_full/adapter --r088-adapter ~/adl_work/sft/R088_buyer_full/adapter --budget-gpu-h 2.0 --vllm-cmd "<完整指令>"`。印出 `[r089] G-1 GO|NO-GO|INVALID`。
+- G-1 GO 才跑 G-2：先關掉 G-1 的 vLLM；`mkdir -p runs/sft/R088_buyer_full && cp -rn ~/adl_work/sft/R088_buyer_full/adapter runs/sft/R088_buyer_full/`；`python -m adlresearch.l1market check --study R088`（G-1 不是 GO 時拒絕）；`for r in R088a R088b R088c R088d R088e R088f; do python -m adlresearch.materialize experiments/${r}_l1_market.yaml --expect-students 6 --real || break; done`。
+- 分析與打包：`l1market analyze --study R088`（需要 `runs/R085_analysis`、`runs/R087_analysis`）；`sync pack runs/R089 runs/R088a … runs/R088f --include-transcripts`；複製到 Windows 桌面。
+
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
 **機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。

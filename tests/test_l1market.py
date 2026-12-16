@@ -299,3 +299,87 @@ def test_r087_mock_analysis_seat_balanced_per_economy(tmp_path, out_root):
     assert d["per_economy"]["E5"] == pytest.approx(0.0) and d["per_economy"]["E6"] == pytest.approx(0.0)
     md = lm.summary_markdown(s)
     assert "R087 L1 市場驗證（E5、E6" in md and "no_stock 分類" in md and "E6 席位平衡" in md
+
+
+# ------------------------------------------------------------------------------- R088 G-2 (plan §7.7) ---
+
+FAKE_SHA = "sha256:" + "a" * 64
+
+
+def _r088_root(tmp_path):
+    (tmp_path / "experiments").mkdir()
+    for base in lm.R088_BASE.values():
+        shutil.copy(REPO / f"experiments/{base}_l1_market.yaml", tmp_path / f"experiments/{base}_l1_market.yaml")
+    return tmp_path
+
+
+def test_r088_registered_design():
+    """plan §7.7: 3 economies x seat swap = 6 runs, each the same config as one R083 run, same economy and seat
+    order (the R088 run with L1 on SA is based on the R083 run with L1 on SA)."""
+    assert lm.STUDIES["R088"] == {"E4": ("R088a", "R088b"), "E5": ("R088c", "R088d"), "E6": ("R088e", "R088f")}
+    assert len(lm.study_runs("R088")) == 6 and lm.G1_RUN == "R089"
+    for st in ("R088",):
+        for eco, (ra, rb) in lm.STUDIES[st].items():
+            ba, bb = lm.R088_BASE[ra], lm.R088_BASE[rb]
+            bst = "R085" if ba.startswith("R085") else "R087"
+            assert lm.STUDIES[bst][eco] == (ba, bb)
+    assert lm.R088_ADAPTER == "runs/sft/R088_buyer_full/adapter"
+
+
+def test_make_r088_configs_change_only_the_l1_adapter(tmp_path, monkeypatch):
+    root = _r088_root(tmp_path)
+    with pytest.raises(lm.L1MarketError):
+        lm.make_r088_configs(root, "sha256:short")
+    paths = lm.make_r088_configs(root, FAKE_SHA)
+    assert sorted(paths) == sorted(lm.R088_BASE)
+    with pytest.raises(lm.L1MarketError, match="not registered"):          # hash constant still None
+        lm.check_study(root, "R088")
+    monkeypatch.setattr(lm, "R088_ADAPTER_SHA256", FAKE_SHA)
+    out = lm.check_study(root, "R088")
+    assert out["seats"]["R088a"] == {"L1": "SA", "B0": "SB"} and out["seats"]["R088f"] == {"L1": "SB", "B0": "SA"}
+    for rid, base in lm.R088_BASE.items():
+        c88 = lm.load_pair(root, {rid: f"experiments/{rid}_l1_market.yaml"})[rid].model_dump(mode="json")
+        c83 = lm.load_pair(REPO, {base: f"experiments/{base}_l1_market.yaml"})[base].model_dump(mode="json")
+        assert c88["run_id"] == rid
+        l1 = next(v for v in c88["variants"] if v["name"] == "L1")
+        assert l1["lora_ref"] == {"path": lm.R088_ADAPTER, "sha256": FAKE_SHA}
+        for c in (c88, c83):
+            for k in ("run_id", "hypothesis", "variables"):
+                c.pop(k)
+            next(v for v in c["variants"] if v["name"] == "L1").pop("lora_ref")
+        assert c88 == c83                                                   # nothing else differs
+
+
+def test_require_g1_go(tmp_path):
+    with pytest.raises(lm.L1MarketError, match="missing"):
+        lm.require_g1_go(tmp_path)
+    (tmp_path / "R089").mkdir()
+    for v in ("NO-GO", "INVALID"):
+        (tmp_path / "R089" / "summary.json").write_text(json.dumps({"gate": {"verdict": v}}), encoding="utf-8")
+        with pytest.raises(lm.L1MarketError, match="not GO"):
+            lm.require_g1_go(tmp_path)
+    (tmp_path / "R089" / "summary.json").write_text(json.dumps({"gate": {"verdict": "GO"}}), encoding="utf-8")
+    assert lm.require_g1_go(tmp_path) == {"g1": "GO"}
+
+
+def _vs_run(l1, b0, race):
+    return {"groups": {"L1": {"no_stock_rate": l1[0], "purchase_success_rate": l1[1], "final_surplus_mean": l1[2],
+                              "grade_mean": 1.0, "no_call_rate": 0.0},
+                       "B0": {"final_surplus_mean": b0}}, "stockout": {"L1": {"race": race}}}
+
+
+def test_vs_r083_pairs_each_run_with_its_base(tmp_path):
+    """R088a vs R085a: no_stock 0.30 - 0.40 = -0.10; E4 seat-balanced L1 - B0 surplus:
+    R088 ((150-100) + (160-120)) / 2 = 45; R083 ((120-100) + (130-110)) / 2 = 20."""
+    for st, runs in (("R085", {"R085a": _vs_run((0.40, 0.60, 120.0), 100.0, 30),
+                               "R085b": _vs_run((0.45, 0.55, 130.0), 110.0, 31)}),
+                     ("R087", {r: _vs_run((0.3, 0.7, 100.0), 90.0, 20) for r in ("R087a", "R087b", "R087c", "R087d")})):
+        (tmp_path / f"{st}_analysis").mkdir()
+        (tmp_path / f"{st}_analysis" / "summary.json").write_text(json.dumps({"runs": runs}), encoding="utf-8")
+    data = {"R088a": _vs_run((0.30, 0.70, 150.0), 100.0, 12), "R088b": _vs_run((0.35, 0.65, 160.0), 120.0, 14)}
+    v = lm.vs_r083(data, tmp_path, {"E4": ("R088a", "R088b")})
+    assert v["per_run"]["R088a"]["base"] == "R085a"
+    assert v["per_run"]["R088a"]["no_stock_rate"]["diff"] == pytest.approx(-0.10)
+    assert v["per_run"]["R088b"]["races"] == {"R088": 14, "R083": 31}
+    assert v["per_economy_surplus_gap"]["E4"] == {"R088_minus_B0": pytest.approx(45.0),
+                                                  "R083_minus_B0": pytest.approx(20.0)}

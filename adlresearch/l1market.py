@@ -10,6 +10,9 @@ not deliverable. Nothing here is a surplus claim.
     python -m adlresearch.l1market analyze --out runs/R085_analysis
     python -m adlresearch.l1market check --study R087          # the two pairs R087a/b (E5) and R087c/d (E6)
     python -m adlresearch.l1market analyze --study R087        # -> runs/R087_analysis
+    python -m adlresearch.l1market make-r088 --adapter-sha <dir sha256>   # write R088a-f from R085a/b, R087a-d
+    python -m adlresearch.l1market check --study R088          # needs runs/R089 G-1 GO (plan §7.7)
+    python -m adlresearch.l1market analyze --study R088        # + per run vs the matching R083 run
     python -m adlresearch.l1market analyze --runs-dir tmp/r085_mock --allow-mock --out tmp/r085_mock/analysis
 
 Definitions are reused, never redefined: per-decision V, D, R, R_excl_dup, W, N, no_call and the action taken come
@@ -52,7 +55,12 @@ ECONOMIES = {
 STUDIES = {
     "R085": {"E4": ("R085a", "R085b")},
     "R087": {"E5": ("R087a", "R087b"), "E6": ("R087c", "R087d")},
+    # R088 = G-2 of plan §7.7: the R085 / R087 configs with the L1 seats on the R088 adapter
+    "R088": {"E4": ("R088a", "R088b"), "E5": ("R088c", "R088d"), "E6": ("R088e", "R088f")},
 }
+R088_BASE = {"R088a": "R085a", "R088b": "R085b", "R088c": "R087a", "R088d": "R087b", "R088e": "R087c",
+             "R088f": "R087d"}                # same config but the L1 adapter: the R083 run it is compared with
+G1_RUN = "R089"                               # plan §7.7: G-2 only after the G-1 offline gate is GO
 
 
 def study_runs(study: str) -> dict[str, str]:
@@ -66,6 +74,9 @@ def economy_of(study: str, run_id: str) -> str:
 RUNS = study_runs("R085")
 L1_ADAPTER = "runs/sft/R083_buyer_full/adapter"
 L1_ADAPTER_SHA256 = "sha256:4ac4791aa79b90110f91a6c6c96103781e4cdc0ce5a4bae3d9cb2de130f6cf9b"   # R084 manifest
+R088_ADAPTER = "runs/sft/R088_buyer_full/adapter"
+# directory hash of the R088 adapter (as R083's above), pinned after R088 trains; None = not registered yet
+R088_ADAPTER_SHA256: Optional[str] = None
 REPLICAS = 3
 STUDENTS = len(VARIANTS) * REPLICAS          # 6 focal buyers + 3 TA anchors + 1 TA padding = 10 per market
 MARKETS_PER_RUN = 1
@@ -95,8 +106,64 @@ LIMITS_R087 = [
 ]
 
 
+DISCLAIMER_R088 = ("描述性（計畫 §7.7 G-2，不設 surplus 門檻）：R085、R087 的 6 個市場配置，L1 席位換成 R088；"
+                   "跟同一個配置的 R083 run 逐 run 比較。surplus 是高雜訊指標，不宣稱效果，也不是正式成績。"
+                   "底線同 R085：R088 no_call ≤ 20%。表中的「L1」= R088。")
+LIMITS_R088 = LIMITS_R087 + [
+    "R088 與 R083 的比較跨 run（不同時間、同一個配置與 seed）：差異同時包含 adapter 與隨機性。",
+    "3 個 R088 複本在同一市場，可能互搶次佳 listing；正式評分時對手是其他學生。",
+]
+STUDY_TEXT = {"R085": (DISCLAIMER, LIMITS), "R087": (DISCLAIMER_R087, LIMITS_R087),
+              "R088": (DISCLAIMER_R088, LIMITS_R088)}
+
+
 class L1MarketError(ResearchError):
     pass
+
+
+def study_adapter(study: str) -> tuple[str, Optional[str]]:
+    """The L1 LoRA every config of the study must pin (path, directory sha256)."""
+    return (R088_ADAPTER, R088_ADAPTER_SHA256) if study == "R088" else (L1_ADAPTER, L1_ADAPTER_SHA256)
+
+
+def study_of_pair(economy: str, cfgs: Any) -> Optional[tuple[str, tuple[str, str]]]:
+    return next(((st, p) for st, d in STUDIES.items() for e, p in d.items()
+                 if e == economy and sorted(p) == sorted(cfgs)), None)
+
+
+def require_g1_go(runs_dir: Path) -> dict[str, Any]:
+    """plan §7.7: the R088 market runs start only after R089 (G-1) said GO."""
+    p = runs_dir / G1_RUN / "summary.json"
+    if not p.is_file():
+        raise L1MarketError(f"{p} missing: run the G-1 offline gate (l1gate1) first (plan §7.7)")
+    v = (json.loads(p.read_text(encoding="utf-8")).get("gate") or {}).get("verdict")
+    if v != "GO":
+        raise L1MarketError(f"G-1 ({G1_RUN}) is {v!r}, not GO: the R088 market (G-2) does not run (plan §7.7)")
+    return {"g1": v}
+
+
+def make_r088_configs(repo_root: Path, adapter_sha: str) -> dict[str, Path]:
+    """Write experiments/R088{a..f}_l1_market.yaml from their R085 / R087 base configs: the same file with the
+    header comment rewritten, R083 -> R088 in the body (run id, adapter path, hypothesis / variables text) and the
+    L1 adapter's pinned directory hash replaced. Nothing else changes (check_pair compares)."""
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", adapter_sha):
+        raise L1MarketError(f"adapter sha must be sha256:<64 hex>, got {adapter_sha!r}")
+    out = {}
+    for rid, base in R088_BASE.items():
+        text = (repo_root / f"experiments/{base}_l1_market.yaml").read_text(encoding="utf-8")
+        head, body = text.split("run_id:", 1)
+        if body.count(L1_ADAPTER_SHA256) != 1 or body.count(L1_ADAPTER) != 1:
+            raise L1MarketError(f"{base}: expected exactly one R083 adapter path / hash")
+        body = body.replace(L1_ADAPTER_SHA256, adapter_sha).replace(f" {base}\n", f" {rid}\n", 1).replace("R083", "R088")
+        eco = economy_of("R088", rid)
+        hdr = (f"# R088 G-2 (LoRA L1, plan EXPERIMENT_PLAN_LORA_L1.md §7.7, ticket 09): {base} with the L1 seats on the\n"
+               f"# R088 relabel adapter ({eco}). Descriptive; runs only after the R089 G-1 gate is GO\n"
+               f"# (python -m adlresearch.l1market check --study R088). Adapter at {R088_ADAPTER}.\n"
+               f"#   python -m adlresearch.materialize experiments/{rid}_l1_market.yaml --expect-students 6 --real\n")
+        path = repo_root / f"experiments/{rid}_l1_market.yaml"
+        path.write_text(hdr + "run_id:" + body, encoding="utf-8", newline="\n")
+        out[rid] = path
+    return out
 
 
 # ======================================================================================= pair rules ===
@@ -108,11 +175,14 @@ def _seat(v) -> str:
 def check_pair(cfgs: dict[str, ExperimentConfig], economy: str = E4_NAME) -> dict[str, Any]:
     """The rules of one seat-swapped pair (plan §7.5); raises L1MarketError listing every problem."""
     problems: list[str] = []
-    pair = next((p for st in STUDIES.values() for e, p in st.items() if e == economy and sorted(p) == sorted(cfgs)),
-                None)
-    if pair is None:
+    found = study_of_pair(economy, cfgs)
+    if found is None:
         raise L1MarketError(f"no registered pair on {economy} is {sorted(cfgs)} (STUDIES)")
+    study, pair = found
     ra, rb = pair
+    adapter, adapter_sha = study_adapter(study)
+    if adapter_sha is None:
+        raise L1MarketError(f"{study}: the L1 adapter hash is not registered yet (R088_ADAPTER_SHA256)")
     _, eco_path, eco_sha = ECONOMIES[economy]
     seats: dict[str, dict[str, str]] = {}
     for rid, cfg in cfgs.items():
@@ -132,8 +202,8 @@ def check_pair(cfgs: dict[str, ExperimentConfig], economy: str = E4_NAME) -> dic
         if any(v.replicas != REPLICAS for v in cfg.variants):
             problems.append(f"{rid}: every variant needs {REPLICAS} replicas")
         l1 = by["L1"]
-        if l1.lora_ref.path != L1_ADAPTER or l1.lora_ref.sha256 != L1_ADAPTER_SHA256:
-            problems.append(f"{rid}: L1 LoRA must be {L1_ADAPTER} pinned {L1_ADAPTER_SHA256}")
+        if l1.lora_ref.path != adapter or l1.lora_ref.sha256 != adapter_sha:
+            problems.append(f"{rid}: L1 LoRA must be {adapter} pinned {adapter_sha}")
         if l1.persona_ref.model_dump() != by["B0"].persona_ref.model_dump():
             problems.append(f"{rid}: L1 and B0 must play the same persona file")
         seats[rid] = {n: _seat(by[n]) for n in VARIANTS}
@@ -464,6 +534,7 @@ def analyze(*, runs_dir: Path, repo_root: Path, allow_mock: bool = False,
     cfgs = load_pair(repo_root, runs or study_runs(study))
     pair = check_study(repo_root, study) if runs is None else check_pair(cfgs)
     pairs = STUDIES[study]
+    disclaimer, limits = STUDY_TEXT[study]
     ptext = (repo_root / cfgs[sorted(cfgs)[0]].variants[0].persona_ref.path).read_text(encoding="utf-8")
     data = {}
     for rid in sorted(cfgs):
@@ -476,13 +547,53 @@ def analyze(*, runs_dir: Path, repo_root: Path, allow_mock: bool = False,
     floor = floor_check(data)
     verdict = ("INVALID" if not eng["ok"] else ("L1 可提交（底線通過）" if floor["pass"] else "L1 不可提交（no_call > 20%）"))
     return {"schema": "adlresearch.l1market/2", "study": study, "pairs": {e: list(p) for e, p in pairs.items()},
-            "disclaimer": DISCLAIMER if study == "R085" else DISCLAIMER_R087,
-            "limits": LIMITS if study == "R085" else LIMITS_R087, "verdict": verdict,
+            "disclaimer": disclaimer, "limits": limits, "verdict": verdict,
             "engineering": eng, "floor": floor, "diffs": pair_diffs(data, pairs),
             "runs": {rid: {k: v for k, v in r.items() if k != "agent_markets"} for rid, r in data.items()},
             "agent_markets": [{"run_id": rid, **{k: ex._cell(v) for k, v in a.items()}}
                               for rid, r in data.items() for a in r["agent_markets"]],
-            "gpu_h": sum(float(r["gpu_h"] or 0) for r in data.values())}
+            "gpu_h": sum(float(r["gpu_h"] or 0) for r in data.values()),
+            **({"vs_r083": vs_r083(data, runs_dir, pairs)} if study == "R088" else {})}
+
+
+VS_KEYS = ("no_stock_rate", "purchase_success_rate", "final_surplus_mean", "grade_mean", "no_call_rate")
+
+
+def vs_r083(data: dict[str, dict[str, Any]], runs_dir: Path, pairs: dict[str, tuple[str, str]]) -> dict[str, Any]:
+    """Descriptive (plan §7.7 G-2): each R088 run against the R083 run of the same config (R088_BASE), read from
+    runs/R085_analysis and runs/R087_analysis: the L1 group's metrics and race count, and per economy the
+    seat-balanced L1 - B0 surplus of both."""
+    base: dict[str, dict[str, Any]] = {}
+    for st in ("R085", "R087"):
+        p = runs_dir / f"{st}_analysis" / "summary.json"
+        if not p.is_file():
+            raise L1MarketError(f"{p} missing: the R083 runs the R088 runs are compared with")
+        base.update(json.loads(p.read_text(encoding="utf-8"))["runs"])
+    per_run = {}
+    for rid, r in sorted(data.items()):
+        b = base.get(R088_BASE[rid])
+        if b is None:
+            raise L1MarketError(f"{R088_BASE[rid]} not in the R085 / R087 analyses")
+        g88, g83 = r["groups"]["L1"], b["groups"]["L1"]
+        row = {"base": R088_BASE[rid]}
+        for k in VS_KEYS:
+            a, c = g88.get(k), g83.get(k)
+            row[k] = {"R088": a, "R083": c, "diff": None if a is None or c is None else a - c}
+        ra, rc = (r.get("stockout") or {}).get("L1", {}), (b.get("stockout") or {}).get("L1", {})
+        row["races"] = {"R088": ra.get("race"), "R083": rc.get("race")}
+        per_run[rid] = row
+
+    def gap(runs: dict[str, Any], rid: str) -> Optional[float]:
+        a, c = runs[rid]["groups"]["L1"].get("final_surplus_mean"), runs[rid]["groups"]["B0"].get("final_surplus_mean")
+        return None if a is None or c is None else a - c
+
+    eco = {}
+    for e, (ra, rb) in sorted(pairs.items()):
+        g88 = [gap(data, ra), gap(data, rb)]
+        g83 = [gap(base, R088_BASE[ra]), gap(base, R088_BASE[rb])]
+        eco[e] = {"R088_minus_B0": None if None in g88 else sum(g88) / 2,
+                  "R083_minus_B0": None if None in g83 else sum(g83) / 2}
+    return {"per_run": per_run, "per_economy_surplus_gap": eco}
 
 
 # ========================================================================================== output ===
@@ -533,6 +644,20 @@ def summary_markdown(s: dict[str, Any]) -> str:
     for rid in rids:
         for g, c in sorted((s["runs"][rid].get("stockout") or {}).items()):
             L.append(f"| {rid} | {g} | " + " | ".join(str(c[k]) for k in STOCKOUT_KEYS) + " |")
+    if s.get("vs_r083"):
+        v = s["vs_r083"]
+        L += ["", "## R088 對 R083（同一個配置的 R083 run；描述，計畫 §7.7 G-2）", "",
+              "| run | 對照 | no_stock 率 R088／R083 | 購買成功率 R088／R083 | 搶購次數 R088／R083 | surplus 平均 R088／R083 | grade 平均 R088／R083 |",
+              "|---|---|---|---|---|---|---|"]
+        for rid, r in v["per_run"].items():
+            L.append(f"| {rid} | {r['base']} | {_f(r['no_stock_rate']['R088'])}／{_f(r['no_stock_rate']['R083'])} | "
+                     f"{_f(r['purchase_success_rate']['R088'])}／{_f(r['purchase_success_rate']['R083'])} | "
+                     f"{_f(r['races']['R088'])}／{_f(r['races']['R083'])} | "
+                     f"{_f(r['final_surplus_mean']['R088'], 1)}／{_f(r['final_surplus_mean']['R083'], 1)} | "
+                     f"{_f(r['grade_mean']['R088'], 2)}／{_f(r['grade_mean']['R083'], 2)} |")
+        L += ["", "| economy | 席位平衡 surplus 差：R088 − B0 | R083 − B0 |", "|---|---|---|"]
+        L += [f"| {e} | {_f(d['R088_minus_B0'], 1)} | {_f(d['R083_minus_B0'], 1)} |"
+              for e, d in v["per_economy_surplus_gap"].items()]
     L += ["", "## 工程檢查", ""]
     for k, ok in s["engineering"]["checks"].items():
         L.append(f"- {k}：{'通過' if ok else '**不通過**'}")
@@ -549,7 +674,8 @@ def write_outputs(s: dict[str, Any], out: Path) -> Path:
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=("check", "analyze"))
+    ap.add_argument("cmd", choices=("check", "analyze", "make-r088"))
+    ap.add_argument("--adapter-sha", default=None, help="make-r088: directory sha256 of the R088 adapter")
     ap.add_argument("--study", choices=sorted(STUDIES), default="R085")
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--runs-dir", default="runs")
@@ -560,7 +686,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     root = Path(a.repo_root).resolve()
     try:
         tag = a.study.lower()
+        rd = Path(a.runs_dir)
+        rd = rd if rd.is_absolute() else root / rd
+        if a.cmd == "make-r088":
+            if not a.adapter_sha:
+                ap.error("make-r088 needs --adapter-sha")
+            for rid, p in make_r088_configs(root, a.adapter_sha).items():
+                print(f"[r088] wrote {p}")
+            return 0
         if a.cmd == "check":
+            if a.study == "R088":
+                require_g1_go(rd)
             for eco, pair_ids in STUDIES[a.study].items():
                 cfgs = load_pair(root, {rid: study_runs(a.study)[rid] for rid in pair_ids})
                 pair = check_pair(cfgs, eco)
@@ -568,9 +704,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 print(f"[{tag}] {eco} pair OK: seats {pair['seats']}; seat plan identical {plans['markets']}; "
                       f"buyers {plans['plan'][0]['buyers']}")
             return 0
-        rd = Path(a.runs_dir)
-        s = analyze(runs_dir=rd if rd.is_absolute() else root / rd, repo_root=root, allow_mock=a.allow_mock,
-                    study=a.study)
+        s = analyze(runs_dir=rd, repo_root=root, allow_mock=a.allow_mock, study=a.study)
         out = Path(a.out or f"runs/{a.study}_analysis")
         md = write_outputs(s, out if out.is_absolute() else root / out)
         print(f"[{tag}] {s['verdict']} -> {md}")

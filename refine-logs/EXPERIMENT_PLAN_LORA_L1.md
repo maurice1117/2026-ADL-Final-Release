@@ -375,12 +375,12 @@ OOM 時優先研究的工程替代方案（需回報後執行）：batch 只放 
   | 段 | run | 估計 | 宣告 |
   |---|---|---|---|
   | 訓練 | R088 | ≈ 3.3（R083 實測 3.24，token 數相同） | 3.6 |
-  | 離線 G-1 | R088E | ≈ 1.2（120 個 context × k=3 × 3 個 adapter = 1,080 次生成） | 2.0 |
+  | 離線 G-1 | R089 | ≈ 1.0–1.2（120 個 context × k=3 × 3 個 adapter = 1,080 次生成） | 2.0 |
   | 市場 G-2 | R088a–f | ≈ 4.2（E4、E5、E6 × 席位交換 = 6 個市場） | 6 × 1.0 |
   | 合計 | | ≈ 8.7 | 11.6 → 已用＋宣告 21.8 ≤ 25.0 |
 
 - **分段 gate：有**。理由：前段（訓練）產出的 adapter 後段直接使用；G-E 是便宜又敏感的既有機制指標。門檻沿用 §7.4，不另設新門檻。
-  - **G-1（離線，R088E）**：R088 − B0 的 G-E 第 1–5 條全部成立，而且 R088 的 V 點估計不比 R083（同一次 run）低超過 3 個百分點（§7.4 practical safety 門檻）。
+  - **G-1（離線，R089；run id 規則不允許 R088E，2026-12-17 改名，設計不變）**：R088 − B0 的 G-E 第 1–5 條全部成立，而且 R088 的 V 點估計不比 R083（同一次 run）低超過 3 個百分點（§7.4 practical safety 門檻）。
     - 不跑 persona 相容（第 6 條）與 shortcut 探針。理由：R088 只改了標籤，prompt 與 persona 分配都和 R083 相同（Q10）。
     - GO → 跑 G-2 市場。
     - NO-GO → 停止，R083 維持 Champion；回報失敗的條件。
@@ -656,3 +656,5 @@ commit `e1e3bf6`（`expandable_segments`、吞吐守門、G3 reserved 檢查）�
 - 2026-12-17 使用者批准 R088，實驗室 L1 上限改為 25.0（使用者自己改）。登記見 §7.7（G-1 有 gate、G-2 只描述），ticket 09，runbook §7j：
   - 訓練段程式完成：`l1data --label-rule avoid_contested`（R088D，Q10 = 與 R081 同一批 sample 與 prompt）、`sft_run --mode relabel`（R088，只接受 G-B PASS 的 R088D）。
   - 本機 build（CPU）：train 268／882、val 84／297 筆改標；舊規則重建與 R081 逐筆相同。tokcheck 在實驗室跑。
+  - 實驗室 R088D：build hash 與本機相同、tokcheck G-B PASS；第一次 build 因實驗室的 R081 沒有 `quality.json` 而中斷（已修，改讀 manifest，附回歸測試）。R088 訓練 2026-12-17 開始。
+  - G-1／G-2 程式（訓練期間寫，未看任何 R088 結果）：`adlresearch/l1gate1.py`（R089）、`l1market --study R088`（R088a–f，`check` 要求 R089 GO；`make-r088` 在 adapter 回來後產生 config 並釘 hash；`analyze` 加上逐 run 對 R083）。用 R084 的生成重算，R083 − B0 與 R084 相同（D −0.278、V +0.122）。
