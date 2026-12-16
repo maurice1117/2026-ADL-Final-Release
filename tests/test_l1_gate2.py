@@ -572,7 +572,7 @@ def test_l1_full_r083_needs_l1_config_and_trains_with_it(tmp_path, monkeypatch):
     INVALID), the offload config passed R082c (refine-logs/L1_MEMORY_E0_REPORT.md §11)."""
     monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
     _caps(tmp_path, "milestones:\n  L1: 12.0\n")
-    assert sft_run.L1_CONFIG_MODES == ("recheck_mem", "full")
+    assert sft_run.L1_CONFIG_MODES == ("recheck_mem", "full", "relabel")     # R088 = R083 recipe (plan §7.7)
     with pytest.raises(ResearchError, match="needs --l1-config"):
         _l1(tmp_path, mode="full", declared_gpu_h=3.5, approved_full=True)
     assert not (tmp_path / "runs" / "R083" / "manifest.json").exists()      # refused before any manifest
@@ -600,3 +600,67 @@ def test_l1_cli_full_needs_l1_config(tmp_path, monkeypatch):
                          "--declared-gpu-h", "3.5", *base]) == 0
     assert seen["mode"] == "full" and seen["l1_config"] == "offload" and seen["declared_gpu_h"] == 3.5
 
+
+
+def _r088d(tmp_path, verdict="PASS", run_id="R088D"):
+    """A minimal R088D dir: quality.json with the files' real hashes (hash_file) and the given G-B verdict."""
+    from adlresearch.hashing import hash_file
+    d = tmp_path / "runs" / "R088D"
+    d.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for n in ("train", "val"):
+        (d / f"{n}.jsonl.gz").write_bytes(n.encode())
+        files[n] = {"sha256": hash_file(d / f"{n}.jsonl.gz"), "bytes": 5}
+    (d / "quality.json").write_text(json.dumps({"run_id": run_id, "label_rule": "avoid_contested",
+                                                "gate": {"verdict": verdict}, "files": files}), encoding="utf-8")
+    return d
+
+
+def test_l1_relabel_r088_trains_on_a_passed_r088d(tmp_path, monkeypatch):
+    """R088 (plan §7.7) = R083's recipe on runs/R088D; refused unless R088D's G-B is PASS with unchanged files."""
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
+    _caps(tmp_path, "milestones:\n  L1: 25.0\n")
+    assert sft_run.L1_RUN_IDS["relabel"] == "R088" and sft_run.L1_STEPS["relabel"] == sft_run.L1_STEPS["full"]
+    kw = dict(mode="relabel", declared_gpu_h=3.6, l1_config="offload")
+    with pytest.raises(ResearchError, match="approved-full"):
+        _l1(tmp_path, **kw)
+    with pytest.raises(ResearchError, match="no quality.json"):
+        _l1(tmp_path, approved_full=True, **kw)
+    _r088d(tmp_path, verdict="PENDING")
+    with pytest.raises(ResearchError, match="not PASS"):
+        _l1(tmp_path, approved_full=True, **kw)
+    _r088d(tmp_path, run_id="R081")
+    with pytest.raises(ResearchError, match="expected R088D"):
+        _l1(tmp_path, approved_full=True, **kw)
+    d = _r088d(tmp_path)
+    (d / "train.jsonl.gz").write_bytes(b"changed")
+    with pytest.raises(ResearchError, match="G-B's"):
+        _l1(tmp_path, approved_full=True, **kw)
+    assert not (tmp_path / "runs" / "R088" / "manifest.json").exists()      # all refused before any manifest
+    _r088d(tmp_path)
+    seen = []
+    monkeypatch.setattr(sft_run, "_sh", lambda argv, cwd, log: seen.append([str(a) for a in argv]))
+    with pytest.raises(FileNotFoundError):        # the fake trainer writes no metadata.json
+        _l1(tmp_path, approved_full=True, steps=("train",), **kw)
+    train = seen[0]
+    assert train[train.index("--samples-dir") + 1] == str(tmp_path / "runs" / "R088D")
+    assert train[train.index("--config") + 1] == str(tmp_path / "training" / "configs" / "sft_l1_offload.json")
+    assert train[train.index("--out") + 1] == str(tmp_path / "work" / "sft" / "R088_buyer_full")
+    m = json.loads((tmp_path / "runs" / "R088" / "manifest.json").read_text(encoding="utf-8"))
+    assert m["run_id"] == "R088" and m["mode"] == "relabel" and m["inputs"]["dataset"]["run_id"] == "R088D"
+    assert m["outputs"]["ckpt_dir"].endswith("R088_buyer_full")
+
+
+def test_l1_cli_relabel_needs_declared_and_l1_config(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sft_run, "run_l1", lambda mode, **k: seen.update(mode=mode, **k) or tmp_path)
+    base = ["--cache-dir", str(tmp_path), "--work-dir", str(tmp_path)]
+    with pytest.raises(SystemExit):
+        sft_run.main(["--milestone", "L1", "--mode", "relabel", "--l1-config", "offload", "--approved-full", *base])
+    with pytest.raises(SystemExit):
+        sft_run.main(["--milestone", "L1", "--mode", "relabel", "--approved-full", "--declared-gpu-h", "3.6", *base])
+    with pytest.raises(SystemExit):
+        sft_run.main(["--role", "buyer", "--mode", "relabel", "--declared-gpu-h", "3.6", *base])
+    assert sft_run.main(["--milestone", "L1", "--mode", "relabel", "--l1-config", "offload", "--approved-full",
+                         "--declared-gpu-h", "3.6", *base]) == 0
+    assert seen["mode"] == "relabel" and seen["l1_config"] == "offload" and seen["declared_gpu_h"] == 3.6

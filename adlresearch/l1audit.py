@@ -228,11 +228,12 @@ def _streaks(turns: list[dict[str, Any]]) -> list[int]:
     return out
 
 
-def label_oracle(obs: dict[str, Any], varies) -> dict[str, Any]:
+def label_oracle(obs: dict[str, Any], varies, allow=None) -> dict[str, Any]:
     """Training-label oracle (plan §4.2): qty = 1 candidates only; best net; ties broken by EV high, price low,
-    then seller_id / offer_id; best <= 0 -> wait. Returns the chosen candidate (or None) and tie info."""
+    then seller_id / offer_id; best <= 0 -> wait. Returns the chosen candidate (or None) and tie info.
+    ``allow`` (optional predicate on a candidate) restricts the candidates (R088's contention rule)."""
     nxt = obs.get("you", {}).get("utility_of_next_unit", {}) or {}
-    cands = [c for c in diag.oracle_candidates(obs, varies) if c["qty"] == 1]
+    cands = [c for c in diag.oracle_candidates(obs, varies) if c["qty"] == 1 and (allow is None or allow(c))]
     if not cands:
         return {"best": None, "net": 0.0, "ties": 0}
     top = max(c["net"] for c in cands)

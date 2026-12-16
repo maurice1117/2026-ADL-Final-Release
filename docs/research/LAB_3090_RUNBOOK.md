@@ -698,7 +698,7 @@ cp ~/adl_return_r085*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r085*.tar.gz
 ```
 - `analyze` 印出 `[r085] L1 可提交（底線通過）`、`L1 不可提交（no_call > 20%）` 或 `INVALID`（工程檢查不通過），並寫出 `runs/R085_analysis/summary.{json,md}`。
 
-## 7h. R087（L1 多 economy 閉環評估：E5、E6 × 對稱席位交換；`refine-logs/L1_PRE_FREEZE_PRIORITIES.md` §2、ticket 08；`adlresearch/l1market.py --study R087`；每個 run 宣告 1.0，合計約 2.4 GPU-h）——⛔ 待使用者批准
+## 7h. R087（L1 多 economy 閉環評估：E5、E6 × 對稱席位交換；`refine-logs/L1_PRE_FREEZE_PRIORITIES.md` §2、ticket 08；`adlresearch/l1market.py --study R087`；每個 run 宣告 1.0，合計約 2.4 GPU-h）——已完成 2026-12-17（實際 2.769 GPU-h）
 
 R085 的設計搬到 2 個新 economy：E5 = itemgen seed 105、E6 = itemgen seed 106，都已登記 `holdout: false`，只用於市場評估，不得當訓練資料。每個 economy 一個市場配置（市場 seed 0、`rotate: false`）跑 2 次，只交換席位組：
 - E5：R087a（L1 = `SA_r1..3`，B0 = `SB_r1..3`）、R087b（交換）；
@@ -748,6 +748,41 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r087*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r087*.tar.gz
 ```
 - `analyze` 印出 `[r087] L1 可提交（底線通過）`、`L1 不可提交（no_call > 20%）` 或 `INVALID`，並寫出 `runs/R087_analysis/summary.{json,md}`（每個 run、每個 economy 的席位平衡、4 個 run 平均，以及 no_stock 分類）。
+
+## 7j. R088（L1 搶購感知的重新標籤 SFT；計畫 `EXPERIMENT_PLAN_LORA_L1.md` §7.7、ticket 09；訓練段預估 3.3 GPU-h，宣告 3.6）——2026-12-17 使用者批准，L1 上限 25.0
+
+R083 的訓練流程不變，只換資料集：R088D = R081 的同一批 sample，標籤改成「最佳 listing 看板 in_stock ≤ 1 時改選不會被搶的最佳候選」。資料集在實驗室 build（CPU）並跑 tokcheck，G-B PASS 後才訓練。
+
+**前置（使用者）**
+- 實驗室 `experiments/lab_caps.yaml` 把 `L1: 12.0` 改成 `L1: 25.0`（只有使用者能改）。已用 10.227 + 宣告 3.6 = 13.827 ≤ 25.0。
+- 實驗室要有 `runs/R011/markets`、`runs/R045a/markets`、`runs/R081`（R083 用過的資料集）。
+- 訓練約 3.3 小時，期間 3090 不能跑別的東西。
+
+**1. 實驗室 WSL bash：建 R088D 資料集（CPU）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.l1data build --label-rule avoid_contested --base runs/R081 --out runs/R088D
+python -m adlresearch.l1data tokcheck --label-rule avoid_contested --out runs/R088D --tokenizer ~/adl_cache/model/Qwen3.5-4B
+```
+- build 應印出 `R088D build: G-B {... 'PENDING' ...} | train sha256:2aa1be17…a277 val sha256:a65f3525…4018`。hash 不同就停下回報。
+- tokcheck 應印出 `R088D tokcheck: G-B {'verdict': 'PASS', ...}`；不是 PASS 就停下回報，不要訓練。
+
+**2. 實驗室 WSL bash：訓練（tmux）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sft_run --milestone L1 --mode relabel --l1-config offload --approved-full --declared-gpu-h 3.6 --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
+```
+- checkpoint 存在 `~/adl_work/sft_ckpt/R088_buyer_full`；中斷時用同一行指令重跑會接續。
+- 發散或 NaN → INVALID，回報，不自動調整 lr。
+
+**3. 打包帶回（最後一步複製到 Windows 桌面）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R088 --out ~/adl_return_r088.tar.gz
+tar czf ~/adl_return_r088_files.tar.gz -C runs R088 R088D/quality.json R088D/quality.md R088D/manifest.json -C ~/adl_work R088/sft_run.log sft/R088_buyer_full
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r088*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r088*.tar.gz
+```
 
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 

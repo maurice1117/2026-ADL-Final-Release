@@ -1,4 +1,10 @@
-"""R081 -- LoRA L1 dataset construction and quality gates (CPU; plan ``EXPERIMENT_PLAN_LORA_L1.md`` §5).
+"""R081 / R088D -- LoRA L1 dataset construction and quality gates (CPU; plan ``EXPERIMENT_PLAN_LORA_L1.md`` §5).
+
+R088D (plan §7.7) is R081 with one change, the label rule (``--label-rule avoid_contested``): when the R081 label
+is a board listing showing ``in_stock <= 1`` (contested: R085 RCA, refine-logs/L1_PRE_FREEZE_PRIORITIES.md §1),
+the label is the best qty-1 candidate that is not contested (a listing with in_stock > 1, or an offer to the
+buyer); with no such positive candidate the R081 label stays. Prompts, ids, split and personas must equal R081's
+(check Q10, ``--base runs/R081``).
 
 Two stages:
 
@@ -9,6 +15,8 @@ Two stages:
 
     python -m adlresearch.l1data build    --runs runs/R011 runs/R045a --out runs/R081
     python -m adlresearch.l1data tokcheck --runs runs/R011 runs/R045a --out runs/R081 --tokenizer <dir|hub id>
+    python -m adlresearch.l1data build    --label-rule avoid_contested --base runs/R081 --out runs/R088D
+    python -m adlresearch.l1data tokcheck --label-rule avoid_contested --out runs/R088D --tokenizer <dir|hub id>
 
 Never reads R045b (``l1audit.guard_source``), E4, or any economy generator.
 """
@@ -41,14 +49,51 @@ PERSONAS = (("B0", "agents/example_student/buyer/persona_1.md"),
 PRIMARY_ORDER = ("bulk", "stale", "wait", "clean", "trap")    # plan §5.1 stratum key
 Q9_MIN = {"bulk": 50, "stale": 100, "wait": 20}               # plan §5.2 (user decision 4)
 EPS = 1e-6
+# label rule -> dataset run id; R088D = contention-aware relabel (plan §7.7, L1_PRE_FREEZE_PRIORITIES §3)
+LABEL_RULES = {"oracle": "R081", "avoid_contested": "R088D"}
+CONTESTED_MAX_STOCK = 1                     # RCA §1.2: "best listing in_stock <= 1" (the avoid<=1 counterfactual)
 
 
 # ===================================================================================== labels (§4.2) ===
 
-def label_call(ctx: TurnCtx) -> tuple[str, dict[str, Any], dict[str, Any]]:
+def board_stock(obs: dict[str, Any], seller: Any, product_id: Any) -> int:
+    """``in_stock`` the board shows for (seller, product); 0 when the listing is not on the board."""
+    for item in obs.get("board", []) or []:
+        if isinstance(item, dict) and item.get("seller") == seller and item.get("product_id") == product_id:
+            return int(item.get("in_stock", 0) or 0)
+    return 0
+
+
+def is_contested(obs: dict[str, Any], cand: dict[str, Any]) -> bool:
+    """A board listing showing in_stock <= CONTESTED_MAX_STOCK (other buyers see the same snapshot); offers to
+    the buyer are addressed to it alone and are never contested."""
+    return cand["kind"] == "listing" and \
+        board_stock(obs, cand["seller"], cand["product_id"]) <= CONTESTED_MAX_STOCK
+
+
+def label_avoid_contested(obs: dict[str, Any], varies) -> dict[str, Any]:
+    """R088 label: the R081 label, except that a contested best listing is replaced by the best positive qty-1
+    candidate that is not contested (same tie order); kept when there is none."""
+    lo = l1audit.label_oracle(obs, varies)
+    info = {**lo, "oracle_best": lo["best"], "oracle_net": lo["net"], "contested": False, "relabeled": False}
+    b = lo["best"]
+    if b is None or not is_contested(obs, b):
+        return info
+    alt = l1audit.label_oracle(obs, varies, allow=lambda c: not is_contested(obs, c))
+    if alt["best"] is None:
+        return {**info, "contested": True}
+    return {**alt, "oracle_best": b, "oracle_net": lo["net"], "contested": True, "relabeled": True}
+
+
+def label_call(ctx: TurnCtx, rule: str = "oracle") -> tuple[str, dict[str, Any], dict[str, Any]]:
     """(tool, arguments, oracle info) of the training-label oracle: qty = 1 candidates, best net, fixed tie
-    order, best <= 0 -> wait. Pure tool call: no ``private_state``."""
-    lo = l1audit.label_oracle(ctx.obs, ctx.quality_varies)
+    order, best <= 0 -> wait. Pure tool call: no ``private_state``. ``rule`` = avoid_contested -> R088D."""
+    if rule == "oracle":
+        lo = l1audit.label_oracle(ctx.obs, ctx.quality_varies)
+    elif rule == "avoid_contested":
+        lo = label_avoid_contested(ctx.obs, ctx.quality_varies)
+    else:
+        raise ConfigError(f"label rule must be one of {sorted(LABEL_RULES)}, got {rule!r}")
     b = lo["best"]
     if b is None:
         return "wait", {}, lo
@@ -126,7 +171,7 @@ def _sample_id(run: str, ctx: TurnCtx) -> str:
     return f"{run}:{ctx.tid}"
 
 
-def build(run_paths: list[Path], repo: Path) -> dict[str, Any]:
+def build(run_paths: list[Path], repo: Path, label_rule: str = "oracle") -> dict[str, Any]:
     from training.marketdata.qwen3_coder import parse_qwen3_coder, render_tool_call
     texts = _persona_texts(repo)
     spec_off, spec_on = specs()
@@ -151,7 +196,7 @@ def build(run_paths: list[Path], repo: Path) -> dict[str, Any]:
             if exp is None:
                 excluded[why] += 1
                 continue
-            tool, args, lo = label_call(ctx)
+            tool, args, lo = label_call(ctx, label_rule)
             # Q3 (render -> parse round trip of the target call)
             parsed = parse_qwen3_coder(render_tool_call(tool, args), tools)
             if parsed != [{"name": tool, "arguments": args}]:
@@ -182,7 +227,11 @@ def build(run_paths: list[Path], repo: Path) -> dict[str, Any]:
                                   "primary": primary_category(cats), "label_tool": tool,
                                   "label_net": round(label_net, 6), "eval_best": round(best, 6),
                                   "label_ties": lo["ties"], "expected_input_tokens": exp,
-                                  "recorded_thinking": ctx.owner == "ta"}})
+                                  "recorded_thinking": ctx.owner == "ta",
+                                  **({} if label_rule == "oracle" else {
+                                      "label_rule": label_rule, "contested": lo["contested"],
+                                      "relabeled": lo["relabeled"],
+                                      "oracle_label_net": round(lo["oracle_net"], 6)})}})
     # Q7 dedupe on (prompt, target)
     seen, deduped, dups = set(), [], 0
     for r in rows:
@@ -390,11 +439,57 @@ def _summ(v: list[int]) -> dict[str, Any]:
 # ========================================================================================= gate ===
 
 INVALID_CHECKS = ("Q1", "Q1b", "Q2", "Q3_roundtrip", "Q3_rendered", "Q4a", "Q4b", "Q5", "Q6", "Q8")
+RELABEL_CHECKS = ("Q10",)                  # R088D only: same samples and prompts as the base dataset (R081)
+
+
+def relabel_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per split: contexts, contested (R081 label shows in_stock <= 1), relabeled, contested with no alternative,
+    and the label net given up on relabeled rows (oracle_label_net - label_net)."""
+    out: dict[str, Counter] = defaultdict(Counter)
+    lost: dict[str, float] = defaultdict(float)
+    for r in rows:
+        m, sp = r["meta"], r["meta"]["split"]
+        out[sp]["contexts"] += 1
+        out[sp]["contested"] += bool(m.get("contested"))
+        out[sp]["relabeled"] += bool(m.get("relabeled"))
+        out[sp]["contested_no_alternative"] += bool(m.get("contested")) and not m.get("relabeled")
+        if m.get("relabeled"):
+            lost[sp] += m["oracle_label_net"] - m["label_net"]
+    return {sp: {**dict(c), "net_given_up_sum": round(lost[sp], 4),
+                 "net_given_up_mean": round(lost[sp] / c["relabeled"], 4) if c["relabeled"] else None}
+            for sp, c in sorted(out.items())}
+
+
+def compare_base(rows: list[dict[str, Any]], base_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Q10: the relabeled dataset has exactly the base dataset's samples, and each sample's tools, messages
+    (prompt, persona included), split, persona and category equal the base's; only the target may differ, and
+    it differs exactly on the relabeled rows."""
+    bad: list[str] = []
+    base = {r["id"]: r for r in base_rows}
+    ids, bids = [r["id"] for r in rows], set(base)
+    if len(ids) != len(set(ids)) or set(ids) != bids:
+        bad.append(f"sample ids differ: only here {sorted(set(ids) - bids)[:5]}, only in base {sorted(bids - set(ids))[:5]}")
+    changed = 0
+    for r in rows:
+        b = base.get(r["id"])
+        if b is None:
+            continue
+        for k in ("tools", "messages"):
+            if r[k] != b[k]:
+                bad.append(f"{r['id']}: {k} differ")
+        for k in ("split", "persona", "primary", "categories"):
+            if r["meta"][k] != b["meta"][k]:
+                bad.append(f"{r['id']}: meta.{k} differs")
+        diff = r["target"] != b["target"]
+        changed += diff
+        if diff != bool(r["meta"].get("relabeled")):
+            bad.append(f"{r['id']}: target {'changed without' if diff else 'unchanged despite'} a relabel")
+    return {**_chk(bad), "targets_changed": changed}
 
 
 def gate_b(checks: dict[str, Any]) -> dict[str, Any]:
     missing = [c for c in INVALID_CHECKS if c not in checks]
-    bad = [c for c in INVALID_CHECKS if c in checks and not checks[c]["ok"]]
+    bad = [c for c in INVALID_CHECKS + RELABEL_CHECKS if c in checks and not checks[c]["ok"]]
     if bad:
         return {"verdict": "INVALID", "failed": bad, "pending": missing}
     limits = []
@@ -425,7 +520,7 @@ def read_rows(out: Path) -> list[dict[str, Any]]:
 
 
 def write_all(out: Path, rows: list[dict[str, Any]], quality: dict[str, Any], run_paths: list[Path],
-              repo: Path, stage: str) -> None:
+              repo: Path, stage: str, run_id: str = RUN_ID) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for name in ("train", "val"):
         _write_gz(out / f"{name}.jsonl.gz", [r for r in rows if r["meta"]["split"] == name])
@@ -439,7 +534,7 @@ def write_all(out: Path, rows: list[dict[str, Any]], quality: dict[str, Any], ru
         for f in sorted((p / "markets").glob("*/*.jsonl")):
             inputs[str(f.resolve().relative_to(repo.resolve())).replace("\\", "/")] = hash_file(f)
     inputs.update({p: hash_file(repo / p) for _, p in PERSONAS})
-    write_manifest(out, {"run_id": RUN_ID, "milestone": "L1", "kind": "cpu_dataset", "gpu_h": 0.0,
+    write_manifest(out, {"run_id": run_id, "milestone": "L1", "kind": "cpu_dataset", "gpu_h": 0.0,
                          "stage": stage, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                          "git": git_state(repo), "command": " ".join(sys.argv), "inputs": inputs,
                          "outputs": quality["files"], "max_len": MAX_LEN, "gate": quality["gate"]})
@@ -451,9 +546,14 @@ def _f(x: Any) -> str:
 
 def quality_markdown(q: dict[str, Any]) -> str:
     c, g, rep = q["checks"], q["gate"], q["report"]
-    L = ["# R081 資料集品質檢查（LoRA L1，CPU）", "",
-         "依計畫 §5（事前登記）。只讀 R011、R045a；未讀 R045b、E4。G-B 只決定是否繼續，不是研究結論。", "",
-         f"## G-B：**{g['verdict']}**", ""]
+    rid = q.get("run_id", RUN_ID)
+    L = [f"# {rid} 資料集品質檢查（LoRA L1，CPU）", "",
+         "依計畫 §5（事前登記）。只讀 R011、R045a；未讀 R045b、E4。G-B 只決定是否繼續，不是研究結論。", ""]
+    if q.get("label_rule", "oracle") != "oracle":
+        L += [f"標籤規則：`{q['label_rule']}`（計畫 §7.7）：R081 的標籤是看板 in_stock ≤ {CONTESTED_MAX_STOCK} 的 listing 時，"
+              "改標不會被搶的最佳 qty-1 候選（in_stock > 1 的 listing 或給自己的 offer）；沒有正 net 的替代就維持 R081 標籤。"
+              "Q4c 的 regret 來自這個規則，是預期的。", ""]
+    L += [f"## G-B：**{g['verdict']}**", ""]
     if g["failed"]:
         L.append(f"- 未通過：{', '.join(g['failed'])}")
     for x in g.get("limitations", []):
@@ -464,6 +564,13 @@ def quality_markdown(q: dict[str, Any]) -> str:
     for k, v in c.items():
         if isinstance(v, dict) and "ok" in v and "failures" in v:
             L.append(f"| {k} | {'PASS' if v['ok'] else 'FAIL'}（失敗 {v['failures']}） |")
+    if "relabel" in q:
+        L += ["", "## 重新標籤（每個 split）", "", "| split | contexts | contested | relabeled | 沒有替代 | 放棄的 net 合計 | 平均 |",
+              "|---|---|---|---|---|---|---|"]
+        L += [f"| {k} | {v.get('contexts', 0)} | {v.get('contested', 0)} | {v.get('relabeled', 0)} | "
+              f"{v.get('contested_no_alternative', 0)} | {v['net_given_up_sum']} | {_f(v['net_given_up_mean'])} |"
+              for k, v in q["relabel"].items()]
+        L += ["", "| 檢查 | 結果 |", "|---|---|"]
     L += [f"| Q4c 標籤在 evaluation oracle 下 regret > 0 | {c['Q4c']['label_regret_gt0']} / {c['Q4c']['contexts']}（合計 {c['Q4c']['label_regret_sum']}） |",
           f"| Q7 去重 | 移除 {c['Q7']['duplicates_removed']} |",
           f"| 無法驗證而排除 | {c['excluded_unverifiable'] or 0} |", "",
@@ -492,21 +599,37 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("stage", choices=("build", "tokcheck"))
     ap.add_argument("--runs", nargs="+", default=["runs/R011", "runs/R045a"])
-    ap.add_argument("--out", default="runs/R081")
+    ap.add_argument("--label-rule", default="oracle", choices=sorted(LABEL_RULES))
+    ap.add_argument("--base", default=None, help="avoid_contested: the R081 dataset dir the samples must equal (Q10)")
+    ap.add_argument("--out", default=None, help="default runs/<R081|R088D> by --label-rule")
     ap.add_argument("--tokenizer", default=MODEL)
     ap.add_argument("--accept-q9", default=None, metavar="NOTE",
                     help="record the user's decision to accept a Q9 shortfall as a limitation (plan §13.3)")
     a = ap.parse_args(argv)
-    repo, out = Path.cwd(), Path(a.out)
+    run_id = LABEL_RULES[a.label_rule]
+    repo, out = Path.cwd(), Path(a.out or f"runs/{run_id}")
+    if a.label_rule != "oracle" and a.stage == "build" and not a.base:
+        ap.error("--label-rule avoid_contested needs --base <R081 dataset dir> (Q10)")
     paths = [Path(p) for p in a.runs]
     for p in paths:
         l1audit.guard_source(p)
     if a.stage == "build":
-        res = build(paths, repo)
-        quality = {"checks": res["checks"], "report": res["report"], "split_markets": res["split_markets"]}
+        res = build(paths, repo, a.label_rule)
+        quality = {"run_id": run_id, "label_rule": a.label_rule, "checks": res["checks"], "report": res["report"],
+                   "split_markets": res["split_markets"]}
+        if a.label_rule != "oracle":
+            base = Path(a.base)
+            l1audit.guard_source(base)
+            base_q = json.loads((base / "quality.json").read_text(encoding="utf-8"))
+            if base_q.get("gate", {}).get("verdict") != "PASS":
+                raise ConfigError(f"{base}: base dataset G-B is {base_q.get('gate')}, not PASS")
+            quality["checks"]["Q10"] = compare_base(res["rows"], read_rows(base))
+            quality["checks"]["Q9"] = {**base_q["checks"]["Q9"], **quality["checks"]["Q9"]}
+            quality["relabel"] = relabel_stats(res["rows"])
+            quality["base"] = {"dir": str(base).replace("\\", "/"), "files": base_q["files"]}
         if a.accept_q9:
             quality["checks"]["Q9"]["accepted_by_user"] = a.accept_q9
-        write_all(out, res["rows"], quality, paths, repo, "build")
+        write_all(out, res["rows"], quality, paths, repo, "build", run_id)
     else:
         try:
             from transformers import AutoTokenizer  # type: ignore
@@ -517,9 +640,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         tk = tokcheck(rows, paths, AutoTokenizer.from_pretrained(a.tokenizer), repo)
         quality["checks"].update(tk["checks"])
         quality["tokens"] = tk["tokens"]
-        write_all(out, rows, quality, paths, repo, "tokcheck")
+        write_all(out, rows, quality, paths, repo, "tokcheck", quality.get("run_id", run_id))
     q = json.loads((out / "quality.json").read_text(encoding="utf-8"))
-    print(f"R081 {a.stage}: G-B {q['gate']}")
+    files = " ".join(f"{n} {v['sha256']}" for n, v in q["files"].items())
+    print(f"{q.get('run_id', run_id)} {a.stage}: G-B {q['gate']} | {files}")
     return 0
 
 

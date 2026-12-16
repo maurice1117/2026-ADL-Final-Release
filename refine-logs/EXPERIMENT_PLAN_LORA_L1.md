@@ -353,6 +353,49 @@ OOM 時優先研究的工程替代方案（需回報後執行）：batch 只放 
 
 ---
 
+### 7.7 R088 搶購感知的重新標籤 SFT（2026-12-17 使用者批准；L1 上限改為 25.0）
+依據：`refine-logs/L1_PRE_FREEZE_PRIORITIES.md` §1（缺貨根因）、§3（設計）；R087 的缺貨分類（L1 的 no_stock 100/100 是同 tick 搶購）。以下在看到任何 R088 結果之前登記。
+
+- **Hypothesis H-L1c**：把訓練標籤從「oracle best」改成「最佳 listing 在看板上 in_stock ≤ 1 時，改選不會被搶的最佳 qty-1 候選」，可以降低搶購造成的 no_stock、增加成功購買數，而且不回退 D、V、W。
+- **Baseline**：R083（目前的 Champion）與 B0（identity + persona_1）。
+- **Variables**：只改標籤規則（`l1data --label-rule avoid_contested`，資料集 R088D）。
+  - 「不會被搶」＝ in_stock > 1 的 listing，或給自己的 offer（offer 只給這個 buyer，別人搶不到）。
+  - 沒有正 net 的替代 → 維持 R081 標籤。
+  - 其餘全部與 R083 相同：同一批 sample id、prompt、persona 分配、切分（Q10 檢查）；同一個 config（`sft_l1_offload.json`）、步數、seed。
+- **資料集事實**（CPU，2026-12-17，不是結果）：
+  - train 882 筆中 269 筆 contested，268 筆改標，1 筆沒有替代；val 297 筆中 85 筆 contested，84 筆改標。
+  - 改標平均放棄 $8.09（train）的 label net。
+  - 舊規則重建與 R081 逐筆相同。
+- **Metrics**：
+  - 離線：D、V、W、R、R_excl_dup（§7.2 定義）。
+  - 新指標，只描述：contested context 中「選了不會被搶的候選」的比例（R088 對 R083）。
+  - 市場：no_stock 率、搶購數、成功購買數、surplus（§7.5、R087 的定義）。
+- **Compute**（L1 上限 25.0，已用 10.227）：
+
+  | 段 | run | 估計 | 宣告 |
+  |---|---|---|---|
+  | 訓練 | R088 | ≈ 3.3（R083 實測 3.24，token 數相同） | 3.6 |
+  | 離線 G-1 | R088E | ≈ 1.2（120 個 context × k=3 × 3 個 adapter = 1,080 次生成） | 2.0 |
+  | 市場 G-2 | R088a–f | ≈ 4.2（E4、E5、E6 × 席位交換 = 6 個市場） | 6 × 1.0 |
+  | 合計 | | ≈ 8.7 | 11.6 → 已用＋宣告 21.8 ≤ 25.0 |
+
+- **分段 gate：有**。理由：前段（訓練）產出的 adapter 後段直接使用；G-E 是便宜又敏感的既有機制指標。門檻沿用 §7.4，不另設新門檻。
+  - **G-1（離線，R088E）**：R088 − B0 的 G-E 第 1–5 條全部成立，而且 R088 的 V 點估計不比 R083（同一次 run）低超過 3 個百分點（§7.4 practical safety 門檻）。
+    - 不跑 persona 相容（第 6 條）與 shortcut 探針。理由：R088 只改了標籤，prompt 與 persona 分配都和 R083 相同（Q10）。
+    - GO → 跑 G-2 市場。
+    - NO-GO → 停止，R083 維持 Champion；回報失敗的條件。
+    - INVALID（生成 infra 失敗 > 1%、adapter 未生效、prompt 重建不一致）→ 修好後重跑。
+  - **G-2（市場，R088a–f）**：只描述，**不設 surplus 門檻**（高雜訊）。
+    - 設計和 R085a/b、R087a–d 完全相同，只把 L1 席位的 adapter 從 R083 換成 R088。
+    - 跟 R083 在同一個 config 的結果逐 run 比較：no_stock 率、搶購數、成功購買數、席位平衡 surplus 差。
+    - 底線同 R085：R088 no_call ≤ 20%。
+  - GO 不代表 R088 有效；NO-GO 不代表無效（AGENTS.md #13）。
+- **凍結決策**：週六由使用者根據 G-1、G-2 決定是否以 R088 取代 R083；趕不上 → 維持 R083。
+- **風險**：
+  - 30% 的訓練標籤改變，可能拉低 D、V 以外的行為（例如更常選次佳）。
+  - 3 個 R088 複本在同一市場可能互搶次佳。
+  - 規則是我們設計的啟發式，不是最佳策略。
+
 ## 8. GPU Budget（3090；硬上限 10.0 GPU-h，含失敗 session）[決定 6]
 
 | Run | 內容 | 依據 | 估計 |
@@ -601,3 +644,15 @@ commit `e1e3bf6`（`expandable_segments`、吞吐守門、G3 reserved 檢查）�
   - E5（itemgen seed 105，`457c6e57…7a11`）、E6（seed 106，`4c0e15ca…4ba2`），登記 holdout false。
   - R087a/b（E5）、R087c/d（E6），各宣告 1.0；合計 7.458 + 4.0 = 11.458 ≤ 12.0，預估實際約 2.4。
   - `l1market` 參數化為 study，並新增 no_stock 分類；對 R085 重算的結果不變。
+- 2026-12-17 R087 完成（使用者批准後在實驗室跑，commit `65c20c9`；本機重算 `analyze --study R087` 與實驗室版逐項相同）：
+  - 已驗證：
+    - 工程 9/9 通過；底線 L1 no_call 0/360 → **L1 可提交**；GPU-h 2.769（R087a–d：0.617、0.697、0.688、0.767）。帳本 7.458 + 2.769 = 10.227，上限 12.0 剩 1.773。
+    - 席位平衡 surplus L1 − B0：E5 +230.5（+142.8、+318.2）、E6 +55.5（+67.4、+43.7）；4 個 run 全為正。加上 R085 的 E4 +63.3，3 個 economy 都是正的。
+    - L1 平均 surplus 140.4（127.3、163.5、144.0、127.0），同市場 TA buyer 平均 92.5；每個 run L1 都高於該 run 的 TA 平均（+39.2、+38.7、+75.6、+38.4）。
+    - L1 qty>1 0、不在效用表的購買 0、M_dup 0；B0 qty>1 6.3／12.0／0.7／0、不在效用表 10／16／2／5。
+    - no_stock 率 L1 29.9%（100/335）、B0 34.9%（120/344）、TA 29.0%（110/379）。L1 的 100 次全是同一 tick 的搶購（55 次被 TA 買走、72 次目標是自己的最佳），看板上沒有 0、重買 0。
+  - 可能的解釋：E5 的大差距主要來自 B0 的浪費（R087b B0 M_dup 242、surplus −154.7），不代表 L1 在 E5 特別強；跟 TA 比，L1 每個 run 約高 $39～$76。
+  - 未回答：每個 economy 只有 1 個市場配置、沒有 CI；正式私有 economy 與評分 TA；R086 held-out；搶購型缺貨能否用 R088 降低。
+- 2026-12-17 使用者批准 R088，實驗室 L1 上限改為 25.0（使用者自己改）。登記見 §7.7（G-1 有 gate、G-2 只描述），ticket 09，runbook §7j：
+  - 訓練段程式完成：`l1data --label-rule avoid_contested`（R088D，Q10 = 與 R081 同一批 sample 與 prompt）、`sft_run --mode relabel`（R088，只接受 G-B PASS 的 R088D）。
+  - 本機 build（CPU）：train 268／882、val 84／297 筆改標；舊規則重建與 R081 逐筆相同。tokcheck 在實驗室跑。

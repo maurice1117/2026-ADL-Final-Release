@@ -1,6 +1,6 @@
-# 08: R087 多 economy 閉環評估（GPU，⛔ 待授權）
+# 08: R087 多 economy 閉環評估（GPU，已完成）
 
-**Status:** 程式完成（2026-12-16）；等使用者批准 GPU 執行
+**Status:** 完成（2026-12-17）：工程 9/9、底線通過（L1 no_call 0/360）、2.769 GPU-h；結果見下方「結果」與計畫 §14.4
 **依據：** `refine-logs/L1_PRE_FREEZE_PRIORITIES.md` §2；設計沿用 R085（計畫 §7.5、ticket 06）
 
 ## 實驗登記
@@ -38,3 +38,10 @@
   - 引擎 dry-run 座位計畫相同且已交換；
   - mock 4 個 run，每個 economy 的席位平衡差 = 0。
 - runbook §7h。
+
+## 結果（2026-12-17，`runs/R087_analysis/summary.md`；本機重算相同）
+- 工程 9/9；L1 no_call 0/360 → L1 可提交；GPU-h 2.769，帳本 10.227 / 12.0。
+- 席位平衡 surplus L1 − B0：E5 +230.5、E6 +55.5（4 個 run 都為正）；E4（R085）+63.3。
+- L1 平均 surplus 140.4，同市場 TA buyer 平均 92.5；每個 run L1 都高於 TA 平均。
+- L1 qty>1 0、不在效用表的購買 0；no_stock 率 L1 29.9%、B0 34.9%、TA 29.0%，L1 的 no_stock 100/100 是同 tick 搶購。
+- 限制：每個 economy 只有 1 個市場配置、無 CI；描述性，不是正式成績。

@@ -156,3 +156,77 @@ def test_truncated_raw_arguments_exclude_the_contexts_that_show_them():
     assert got == [3, 4, 5, 6, 7, 8]                     # the cut turn (tick 2) is in the last 6 entries
     seq = {"m/a": [cut(1), budget(2), budget(3), ok(4)]}
     assert sorted(t for _, t in l1data.truncated_in_window(seq, window=6)) == [4]
+
+
+# ------------------------------------------------------------------- R088D contention-aware relabel ---
+# Expected values: net = utility_of_next_unit - price (diag.oracle_candidates); e.g. P1 util 10 - price 2 = 8,
+# P2 util 7 - price 1 = 6, offer O1 util 7 - 1.5 = 5.5.
+
+def _relabel_ctx(board, offers=None, nxt=None):
+    return _ctx(nxt=nxt or {"P1": 10.0, "P2": 7.0}, board=board, offers=offers)
+
+
+def test_avoid_contested_moves_a_stock_1_best_to_the_best_uncontested():
+    board = [{"seller": "S1", "product_id": "P1", "price": 2.0, "in_stock": 1},     # net 8, contested
+             {"seller": "S2", "product_id": "P2", "price": 1.0, "in_stock": 2}]     # net 6
+    ctx = _relabel_ctx(board)
+    assert l1data.label_call(ctx)[:2] == ("buy_listed", {"seller_id": "S1", "product_id": "P1", "qty": 1})
+    tool, args, lo = l1data.label_call(ctx, "avoid_contested")
+    assert (tool, args) == ("buy_listed", {"seller_id": "S2", "product_id": "P2", "qty": 1})
+    assert lo["contested"] and lo["relabeled"]
+    assert lo["net"] == pytest.approx(6.0) and lo["oracle_net"] == pytest.approx(8.0)
+    sc = diag.score_generation(ctx, tool, args)
+    assert sc["valid"] and not sc["d_error"] and sc["net"] == pytest.approx(lo["net"])
+
+
+def test_avoid_contested_keeps_uncontested_best_and_prefers_offers():
+    board = [{"seller": "S1", "product_id": "P1", "price": 2.0, "in_stock": 2},     # net 8, in_stock 2 -> kept
+             {"seller": "S2", "product_id": "P2", "price": 1.0, "in_stock": 1}]
+    tool, args, lo = l1data.label_call(_relabel_ctx(board), "avoid_contested")
+    assert args["seller_id"] == "S1" and not lo["contested"] and not lo["relabeled"]
+    # contested best, the only uncontested positive candidate is an offer to the buyer (never contested)
+    board = [{"seller": "S1", "product_id": "P1", "price": 2.0, "in_stock": 1},
+             {"seller": "S2", "product_id": "P2", "price": 1.0, "in_stock": 1}]
+    offers = [{"offer_id": "O1", "product_id": "P2", "price": 1.5, "qty": 1}]
+    tool, args, lo = l1data.label_call(_relabel_ctx(board, offers), "avoid_contested")
+    assert (tool, args) == ("accept_offer", {"offer_id": "O1"}) and lo["net"] == pytest.approx(5.5)
+
+
+def test_avoid_contested_without_alternative_keeps_r081_label():
+    board = [{"seller": "S1", "product_id": "P1", "price": 2.0, "in_stock": 1},
+             {"seller": "S2", "product_id": "P2", "price": 8.0, "in_stock": 5}]     # net -1: not an alternative
+    tool, args, lo = l1data.label_call(_relabel_ctx(board), "avoid_contested")
+    assert args["seller_id"] == "S1" and lo["contested"] and not lo["relabeled"]
+    assert l1data.label_call(_relabel_ctx(board, nxt={"P1": 1.0, "P2": 1.0}), "avoid_contested")[0] == "wait"
+    with pytest.raises(ConfigError):
+        l1data.label_call(_relabel_ctx(board), "nope")
+    assert l1data.LABEL_RULES == {"oracle": "R081", "avoid_contested": "R088D"}
+    assert l1data.CONTESTED_MAX_STOCK == 1                     # L1_PRE_FREEZE_PRIORITIES §1.2 "avoid <= 1"
+
+
+def _drow(i, target, relabeled=None, split="train"):
+    meta = {"split": split, "persona": "B0", "primary": "trap", "categories": {"trap": True},
+            "label_net": 6.0, "oracle_label_net": 8.0 if relabeled else 6.0}
+    if relabeled is not None:
+        meta.update(contested=relabeled, relabeled=relabeled)
+    return {"id": f"r{i}", "tools": [], "messages": [{"role": "user", "content": f"m{i}"}],
+            "target": {"t": target}, "meta": meta}
+
+
+def test_compare_base_q10_and_relabel_stats():
+    base = [_drow(0, "a"), _drow(1, "b")]
+    ok = [_drow(0, "a", False), _drow(1, "c", True)]
+    q = l1data.compare_base(ok, base)
+    assert q["ok"] and q["targets_changed"] == 1
+    assert not l1data.compare_base([_drow(0, "z", False), _drow(1, "c", True)], base)["ok"]   # change w/o relabel
+    assert not l1data.compare_base([_drow(0, "a", False)], base)["ok"]                        # sample missing
+    moved = [_drow(0, "a", False), _drow(1, "c", True)]
+    moved[0]["messages"] = [{"role": "user", "content": "other"}]
+    assert not l1data.compare_base(moved, base)["ok"]                                         # prompt changed
+    st = l1data.relabel_stats(ok)
+    assert st["train"]["contexts"] == 2 and st["train"]["relabeled"] == 1
+    assert st["train"]["net_given_up_sum"] == pytest.approx(2.0)          # 8 - 6 on the relabeled row
+    checks = {c: {"ok": True} for c in l1data.INVALID_CHECKS}
+    checks["Q9"] = {"ok": True}
+    checks["Q10"] = {"ok": False}
+    assert l1data.gate_b(checks)["verdict"] == "INVALID"
