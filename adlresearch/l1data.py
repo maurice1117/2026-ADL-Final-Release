@@ -460,6 +460,35 @@ def relabel_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
             for sp, c in sorted(out.items())}
 
 
+def load_base(base: Path) -> dict[str, Any]:
+    """The base dataset (R081) must have passed G-B and still hold the files G-B saw. Reads ``quality.json``
+    when present, else ``manifest.json`` (the lab copy of R081 came from r081_dataset.tar.gz, which carries
+    only train / val / manifest.json; the manifest records the same gate and output hashes). Returns the
+    files, the user's Q9 acceptance (a G-B limitation) and which file was read."""
+    q_path, m_path = base / "quality.json", base / "manifest.json"
+    if q_path.exists():
+        q = json.loads(q_path.read_text(encoding="utf-8"))
+        gate, files, source = q.get("gate") or {}, q.get("files") or {}, "quality.json"
+        q9 = ((q.get("checks") or {}).get("Q9") or {}).get("accepted_by_user")
+    elif m_path.exists():
+        m = json.loads(m_path.read_text(encoding="utf-8"))
+        gate, files, source = m.get("gate") or {}, m.get("outputs") or {}, "manifest.json"
+        pre = "Q9 below minimum, accepted by the user as a limitation ("     # gate_b's wording around the note
+        q9 = next((x[len(pre):-1] if x.startswith(pre) and x.endswith(")") else x
+                   for x in gate.get("limitations", []) if x.startswith("Q9")), None)
+    else:
+        raise ConfigError(f"{base}: neither quality.json nor manifest.json")
+    if gate.get("verdict") != "PASS":
+        raise ConfigError(f"{base}: base dataset G-B is {gate}, not PASS")
+    if set(files) != {"train", "val"}:
+        raise ConfigError(f"{base}/{source}: files {sorted(files)} are not train / val")
+    for name, f in files.items():
+        got = hash_file(base / f"{name}.jsonl.gz")
+        if got != f["sha256"]:
+            raise ConfigError(f"{base}/{name}.jsonl.gz: {got} != G-B's {f['sha256']}")
+    return {"files": files, "q9_accepted": q9, "source": source}
+
+
 def compare_base(rows: list[dict[str, Any]], base_rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Q10: the relabeled dataset has exactly the base dataset's samples, and each sample's tools, messages
     (prompt, persona included), split, persona and category equal the base's; only the target may differ, and
@@ -620,13 +649,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         if a.label_rule != "oracle":
             base = Path(a.base)
             l1audit.guard_source(base)
-            base_q = json.loads((base / "quality.json").read_text(encoding="utf-8"))
-            if base_q.get("gate", {}).get("verdict") != "PASS":
-                raise ConfigError(f"{base}: base dataset G-B is {base_q.get('gate')}, not PASS")
+            bq = load_base(base)
             quality["checks"]["Q10"] = compare_base(res["rows"], read_rows(base))
-            quality["checks"]["Q9"] = {**base_q["checks"]["Q9"], **quality["checks"]["Q9"]}
+            if bq["q9_accepted"]:
+                quality["checks"]["Q9"]["accepted_by_user"] = bq["q9_accepted"]
             quality["relabel"] = relabel_stats(res["rows"])
-            quality["base"] = {"dir": str(base).replace("\\", "/"), "files": base_q["files"]}
+            quality["base"] = {"dir": str(base).replace("\\", "/"), "files": bq["files"], "source": bq["source"]}
         if a.accept_q9:
             quality["checks"]["Q9"]["accepted_by_user"] = a.accept_q9
         write_all(out, res["rows"], quality, paths, repo, "build", run_id)

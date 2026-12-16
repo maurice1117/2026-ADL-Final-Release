@@ -230,3 +230,43 @@ def test_compare_base_q10_and_relabel_stats():
     checks["Q9"] = {"ok": True}
     checks["Q10"] = {"ok": False}
     assert l1data.gate_b(checks)["verdict"] == "INVALID"
+
+
+def _base_dir(tmp_path, with_quality, verdict="PASS"):
+    """A base dataset dir like the lab's R081 (from r081_dataset.tar.gz: train / val / manifest.json only),
+    optionally with quality.json; hashes come from hash_file, the Q9 note is the R081 limitation text."""
+    from adlresearch.hashing import hash_file
+    d = tmp_path / "R081"
+    d.mkdir()
+    files = {}
+    for n in ("train", "val"):
+        (d / f"{n}.jsonl.gz").write_bytes(n.encode())
+        files[n] = {"sha256": hash_file(d / f"{n}.jsonl.gz"), "bytes": len(n)}
+    note = "Q9 below minimum, accepted by the user as a limitation (x)"
+    gate = {"verdict": verdict, "failed": [], "pending": [], "limitations": [note]}
+    (d / "manifest.json").write_text(json.dumps({"run_id": "R081", "gate": gate, "outputs": files}), encoding="utf-8")
+    if with_quality:
+        (d / "quality.json").write_text(json.dumps({"gate": gate, "files": files,
+                                                    "checks": {"Q9": {"accepted_by_user": "x"}}}), encoding="utf-8")
+    return d, note
+
+
+def test_load_base_reads_manifest_when_quality_json_is_missing(tmp_path):
+    """Regression (2026-12-17 lab): the lab's runs/R081 has no quality.json, and build crashed reading it."""
+    d, note = _base_dir(tmp_path, with_quality=False)
+    b = l1data.load_base(d)
+    assert b["source"] == "manifest.json" and b["q9_accepted"] == "x" and set(b["files"]) == {"train", "val"}
+    assert note == f"Q9 below minimum, accepted by the user as a limitation ({b['q9_accepted']})"   # not wrapped twice
+    (d / "train.jsonl.gz").write_bytes(b"changed")
+    with pytest.raises(ConfigError, match="G-B's"):
+        l1data.load_base(d)
+
+
+def test_load_base_prefers_quality_json_and_needs_pass(tmp_path):
+    d, _ = _base_dir(tmp_path, with_quality=True)
+    assert l1data.load_base(d)["source"] == "quality.json" and l1data.load_base(d)["q9_accepted"] == "x"
+    d2, _ = _base_dir(tmp_path / "b", with_quality=False, verdict="PENDING") if (tmp_path / "b").mkdir() is None else None
+    with pytest.raises(ConfigError, match="not PASS"):
+        l1data.load_base(d2)
+    with pytest.raises(ConfigError, match="neither"):
+        l1data.load_base(tmp_path)
