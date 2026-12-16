@@ -9,3 +9,23 @@
 - 種子 `_gen_seed(0, persona_cond, tid, k)`，adapter 不進種子。
 - context-level 與 agent-market cluster bootstrap 兩種 CI。
 - G-E 由程式輸出 GO／NO-GO／REVIEW（V −3 pp、W +3 pp）／INVALID。
+
+## 2026-12-16 實作（CPU；GPU 執行尚未批准）
+- `adlresearch/l1eval.py`（prepare／precheck／run／summarize）與 `tests/test_l1eval.py`（12 個測試）；runbook §7f 是草稿。
+- 本機用真實資料驗證（CPU）：
+  - `prepare`：
+    - main 120（bulk 31、stale 11、wait 4、clean 8、trap 61、other 5）；
+    - compat 40；
+    - probe 27（符合條件的 context 全部只有 27 個，≥ 10，所以會報告比例）；
+    - 共 1,160 次生成（main 720、compat 320、probe 162，與 main 重疊的 7 個 context 不重複生成），上限 1,280；
+    - 預估 1.06 GPU-h（不含啟動）；selection `sha256:c47a6888…`。
+  - `precheck`：173/173 個重建的 prompt 等於 R081 val prompt；3 種 persona 的部署 request 都只有 system message 不同。
+  - `summarize`：用合成生成跑過整條流程（L1 填訓練標籤 → D、R ≈ 0），可以正常產出 summary.md。
+- 計畫沒寫、由程式決定的地方（已寫在模組 docstring，請使用者確認）：
+  1. 分層採用比例配置（最大餘數法）；
+  2. compat 從 main 沒選到的 context 中抽；
+  3. probe 可以與 main／compat 重疊，重疊的生成共用；
+  4. probe 只看歷史中的 `buy_listed`；
+  5. 「adapter 未生效」定義為 B0／L1 的配對生成全部相同；
+  6. B0 用 identity LoRA（計畫 §2），不用 base model；R044／R046 的 B0 是直接用 base model。
+- 2026-12-16：使用者同意上述 6 點，並**批准 R084**（宣告 2.0 GPU-h；L1 已用 5.010 / 12.0）。

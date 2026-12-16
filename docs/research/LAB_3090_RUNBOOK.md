@@ -603,6 +603,54 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r083*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r083*.tar.gz
 ```
 
+## 7f. R084（L1 離線評估；計畫 `EXPERIMENT_PLAN_LORA_L1.md` §7.1–§7.4、ticket 05；`adlresearch/l1eval.py`；預估約 1.1 GPU-h + vLLM 啟動；宣告 2.0）——2026-12-16 使用者批准
+
+val（R045a e2_m0）的 context 在同一個 vLLM 裡切換兩個 LoRA，各生成一次：`r084_b0` 是 identity（`agents/example_student/buyer/checkpoint`），`r084_l1` 是 R083 的 adapter。生成筆數：
+- 主評估 120 × 3 × 2 = 720；
+- persona 相容 40 × 2 persona × 2 × 2 = 320；
+- shortcut 探針 27 個 context × 3 × 2 = 162，其中與主評估重疊的部分不重複生成，所以合計 **1,160** 次（上限 1,280）。
+
+G-E 由程式判定 GO／NO-GO／REVIEW／INVALID（計畫 §7.4，門檻不變）。分段 gate：G-E 本身就是 R085 前的 gate；R084 內部不再分段（預估 < 2 GPU-h）。**不讀 R045b。**
+
+**前置**
+- 使用者批准 R084。上限 12.0，已用 5.010 + 宣告 2.0 = 7.01。
+- R083 的 adapter 要在 `~/adl_work/sft/R083_buyer_full/adapter`，safetensors sha256 必須是 `cd8ee04d…87ce`，程式會檢查。
+
+**1. 實驗室 WSL bash：CPU 檢查（不啟動 vLLM、不耗 GPU）**
+```bash
+cd ~/adl && source .venv/bin/activate
+cat runs/R084/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "R084 not started"
+python -m adlresearch.l1eval prepare
+python -m adlresearch.l1eval precheck
+```
+- `prepare` 應印出：`main 120, compat 40, probe 27 (eligible 27); 1160 generations planned {'main': 720, 'compat': 320, 'probe': 162}; selection sha256:c47a6888…`。不一致就 **INVALID**，把 `runs/R084/prepare.json` 帶回來。
+- `precheck` 應印出 `precheck PASSED: 173/173 rebuilt == R081`；不通過時結束碼為 2，判 **INVALID**。
+
+**2. 實驗室 WSL bash：啟動 vLLM（tmux 視窗 1；評分設定加上 runtime LoRA）**
+```bash
+cd ~/adl && source .venv/bin/activate
+nvidia-smi                                            # GPU 必須是空的
+VLLM_ALLOW_RUNTIME_LORA_UPDATING=True vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85 --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder --language-model-only --reasoning-parser qwen3 --max-num-seqs 64 --enable-lora --max-lora-rank 64 --max-loras 8 --max-cpu-loras 64
+```
+
+**3. 實驗室 WSL bash：執行（tmux 視窗 2）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.l1eval run --l1-adapter ~/adl_work/sft/R083_buyer_full/adapter --budget-gpu-h 2.0 --vllm-cmd "<第 2 步的完整指令>"
+# 中斷後續跑：加 --resume --vllm-startup-min 0
+```
+- 結束時印出 `[r084] G-E GO|NO-GO|REVIEW|INVALID`，並寫出 `runs/R084/summary.{json,md}`。
+- 跑完後在視窗 1 按 Ctrl-C 關掉 vLLM。
+
+**4. 打包帶回（最後一步複製到 Windows 桌面）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R084 --out ~/adl_return_r084.tar.gz
+tar czf ~/adl_return_r084_files.tar.gz -C runs R084
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r084*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r084*.tar.gz
+```
+
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
 **機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。
