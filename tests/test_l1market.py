@@ -1,0 +1,188 @@
+"""R085 (LoRA L1) market validation tooling: CPU only, mock-LLM engine, no GPU, no network.
+
+Expected values: the registered numbers come from plan §7.5 / ticket 06; the D2 statistics are counted by hand
+from the short synthetic sequences written next to each assert (no arithmetic beyond counting).
+"""
+import copy
+import json
+import shutil
+import uuid
+from pathlib import Path
+
+import pytest
+
+from adlresearch import BudgetLedger, check_launch
+from adlresearch import itemgen as ig
+from adlresearch import l1market as lm
+from adlresearch import materialize as mz
+from adlresearch.config import parse_config
+from adlresearch.hashing import hash_path
+from adlresearch.registry import FrozenRegistry
+
+REPO = Path(__file__).resolve().parent.parent
+REGISTRY = REPO / "experiments" / "frozen_registry.json"
+needs_adapter = pytest.mark.skipif(not (REPO / lm.L1_ADAPTER / "adapter_model.safetensors").is_file(),
+                                   reason=f"{lm.L1_ADAPTER} (R083 adapter, not in git) is not present")
+
+
+@pytest.fixture
+def out_root():
+    r = f"materialized/_pytest_{uuid.uuid4().hex[:8]}"
+    yield r
+    shutil.rmtree(REPO / r, ignore_errors=True)
+
+
+def _raw(rid):
+    import yaml
+    return yaml.safe_load((REPO / lm.RUNS[rid]).read_text(encoding="utf-8"))
+
+
+def _pair(edit_b=None):
+    a, b = _raw("R085a"), _raw("R085b")
+    if edit_b:
+        edit_b(b)
+    return {"R085a": parse_config(a), "R085b": parse_config(b)}
+
+
+# ----------------------------------------------------------------------------------- spec numbers --
+
+def test_registered_numbers():
+    # plan §7.5: 2 markets (R085a/b), L1 x 3, B0 x 3, TA x 3 anchors + 1 padding; floor no_call <= 20%
+    assert sorted(lm.RUNS) == ["R085a", "R085b"]
+    assert lm.REPLICAS == 3 and lm.STUDENTS == 6 and lm.MARKETS_PER_RUN == 1
+    assert lm.NO_CALL_MAX == 0.20
+    assert (lm.E4_NAME, lm.E4_SEED) == ("E4", 104)                       # plan §3.2
+    for rid in lm.RUNS:
+        cfg = _pair()[rid]
+        assert cfg.compute_budget_gpu_h == 1.0                          # plan §8: R085 1.8 for both
+        assert {v.name: v.replicas for v in cfg.variants} == {"L1": 3, "B0": 3}
+
+
+def test_e4_is_itemgen_seed_104_and_registered_not_holdout(tmp_path):
+    p = tmp_path / "items_E4.json"
+    ig.write_item_list(p, lm.E4_SEED, REPO / ig.CATALOG, name_in_file=lm.E4_PATH)
+    assert p.read_bytes() == (REPO / lm.E4_PATH).read_bytes()
+    assert ig.validate_item_list(REPO / lm.E4_PATH, ig.load_catalog(REPO / ig.CATALOG))["ok"]
+    assert hash_path(REPO / lm.E4_PATH) == lm.E4_SHA256
+    name, entry = FrozenRegistry(REGISTRY, base_dir=REPO).find(lm.E4_PATH)
+    assert name == "E4" and entry["holdout"] is False and entry["sha256"] == lm.E4_SHA256
+
+
+# ------------------------------------------------------------------------------------- pair rules --
+
+def test_pair_rules_accept_the_committed_configs():
+    r = lm.check_pair(_pair())
+    assert r["seats"] == {"R085a": {"L1": "SA", "B0": "SB"}, "R085b": {"L1": "SB", "B0": "SA"}}
+
+
+@pytest.mark.parametrize("edit,needle", [
+    (lambda b: [v.update(seat_name={"SA": "SB", "SB": "SA"}[v["seat_name"]]) for v in b["variants"]], "not swapped"),
+    (lambda b: b.update(seed=1), "seed"),
+    (lambda b: b["variants"][0]["lora_ref"].update(sha256=None), "L1 LoRA"),
+    (lambda b: b.update(item_list={"path": "scenarios/public/items_example.json"}), "E4"),
+    (lambda b: b["variants"][1].update(replicas=2), "replicas"),
+])
+def test_pair_rules_refuse(edit, needle):
+    with pytest.raises(lm.L1MarketError, match=needle):
+        lm.check_pair(_pair(edit))
+
+
+# ----------------------------------------------------------------------------------- D2 / floor --
+
+def _t(tool, err=None, decision=True):
+    return {"decision": decision, "tool": tool, "result_ok": err is None and tool in lm.PURCHASE_TOOLS,
+            "result_error": err}
+
+
+def test_purchase_stats_counts_streaks_in_decision_order():
+    rows = [_t("buy_listed", "no_stock"), _t("buy_listed", "no_stock"), _t("wait"),
+            _t("buy_listed", "no_stock"), _t("accept_offer", "no_stock"), _t("buy_listed", "no_stock"),
+            _t("buy_listed"), _t("buy_listed", "not_listed"),
+            _t("buy_listed", "no_stock", decision=False)]          # forced/infra: not a decision
+    s = lm.purchase_stats(rows)
+    # purchase decisions: 7 (positions 1,2,4,5,6,7,8); no_stock: 5; ok: 1; longest run: 4,5,6 -> 3
+    assert s == {"purchase_calls": 7, "no_stock": 5, "no_stock_rate": 5 / 7, "no_stock_streak_max": 3,
+                 "purchase_success_rate": 1 / 7}
+    assert lm.purchase_stats([_t("wait")])["no_stock_rate"] is None
+
+
+def _runs_for_floor(l1):
+    return {rid: {"groups": {"L1": {"decisions": n, "no_call_rate": r}}} for rid, (n, r) in l1.items()}
+
+
+def test_floor_is_pooled_over_both_runs_and_inclusive():
+    # 20/100 + 10/50 = 30/150 = 0.20 -> pass (<= 20%)
+    assert lm.floor_check(_runs_for_floor({"R085a": (100, 0.20), "R085b": (50, 0.20)}))["pass"]
+    # 30/100 + 2/50 = 32/150 = 0.2133 -> fail, though R085b alone is 0.04
+    f = lm.floor_check(_runs_for_floor({"R085a": (100, 0.30), "R085b": (50, 0.04)}))
+    assert not f["pass"] and f["l1_no_call_rate"] == pytest.approx(32 / 150)
+
+
+def test_stale_copy_uses_only_the_history_window_the_engine_showed(tmp_path):
+    m = tmp_path / "markets" / "e0_m0"
+    m.mkdir(parents=True)
+    (m / "agents.jsonl").write_text(json.dumps({"agent": "SA_r1_buyer_p1", "owner": "SA_r1", "role": "buyer"}) + "\n",
+                                    encoding="utf-8")
+    need = {"you": {"utility_of_next_unit": {"P02": 5}}}
+    ev = [  # turn 1 mentions P01; turn 3 buys P01 (not needed) with window 1 -> sees only turn 2: not stale
+        {"llm": {"text": "P01 looks good", "history_turns_shown": 0}, "tool": "wait", "args": {}},
+        {"llm": {"text": "nothing", "history_turns_shown": 1}, "tool": "wait", "args": {}},
+        {"llm": {"text": "", "history_turns_shown": 1}, "tool": "buy_listed", "args": {"product_id": "P01"}},
+        # turn 4: window 3 -> sees turns 1-3: P01 mentioned and not needed -> stale
+        {"llm": {"text": "", "history_turns_shown": 3}, "tool": "buy_listed", "args": {"product_id": "P01"}},
+        # turn 5: P02 is needed -> never stale
+        {"llm": {"text": "", "history_turns_shown": 6}, "tool": "buy_listed", "args": {"product_id": "P02"}},
+        # turn 6: P011 is another product (word boundary) -> not stale
+        {"llm": {"text": "", "history_turns_shown": 6}, "tool": "buy_listed", "args": {"product_id": "P011"}},
+    ]
+    with open(m / "events.jsonl", "w", encoding="utf-8") as f:
+        for e in ev:
+            f.write(json.dumps({"type": "turn", "role": "buyer", "agent": "SA_r1_buyer_p1", "observation": need,
+                                "result": {"ok": True}, **e}) + "\n")
+    x = lm.turn_extras(tmp_path, {"agents": [{"owner": "SA_r1", "agent_id": "SA_r1_buyer"}]})
+    assert [x[("e0_m0", "SA_r1_buyer_p1", i)]["stale_copy"] for i in range(1, 7)] == [0, 0, 0, 1, 0, 0]
+
+
+def test_variant_of_maps_engine_ids_through_the_manifest():
+    mf = {"agents": [{"agent_id": "SA_r1_buyer", "variant": "L1"}, {"agent_id": "SB_r1_buyer", "variant": "B0"}]}
+    assert lm.variant_of("SA_r1_buyer_p1", mf) == "L1"
+    assert lm.variant_of("SB_r1_buyer_p1", mf) == "B0"
+    assert lm.variant_of("ta_buyer_p1", mf) is None
+
+
+# ---------------------------------------------------------------------- engine (mock-LLM, CPU) --
+
+@needs_adapter
+def test_dry_run_plans_identical_and_swapped(out_root):
+    r = lm.dry_run_plans(_pair(), repo_root=REPO, registry_path=REGISTRY, out_root=out_root)
+    assert r["markets"] == ["e0_m0"]
+    buyers = r["plan"][0]["buyers"]
+    assert len(buyers) == 10 and sum(b.startswith("ta_") for b in buyers) == 4
+    assert r["focal"]["R085a"] == {f"SA_r{k}_buyer": "L1" for k in (1, 2, 3)} | {f"SB_r{k}_buyer": "B0" for k in (1, 2, 3)}
+    assert r["focal"]["R085b"] == {f"SB_r{k}_buyer": "L1" for k in (1, 2, 3)} | {f"SA_r{k}_buyer": "B0" for k in (1, 2, 3)}
+
+
+@needs_adapter
+def test_mock_pair_analysis_seat_balanced(tmp_path, out_root):
+    cfgs = _pair()
+    reg = FrozenRegistry(REGISTRY, base_dir=REPO)
+    for rid, cfg in cfgs.items():
+        plan = check_launch(cfg, ledger=BudgetLedger(tmp_path / "ledger"), registry=reg, base_dir=REPO)
+        mz.run_all(cfg, plan, repo_root=REPO, runs_dir=tmp_path / "runs", out_root=out_root, expect_students=6)
+    s = lm.analyze(runs_dir=tmp_path / "runs", repo_root=REPO, allow_mock=True)
+    assert s["engineering"]["ok"], s["engineering"]
+    assert s["floor"]["pass"] and s["verdict"].startswith("L1 可提交")
+    # the mock LLM ignores the LoRA, so the groups only differ by seat: swapping seats swaps the numbers and
+    # the seat-balanced L1 - B0 is exactly 0
+    a, b = s["runs"]["R085a"]["groups"], s["runs"]["R085b"]["groups"]
+    assert a["L1"]["final_surplus"] == b["B0"]["final_surplus"]
+    assert s["diffs"]["final_surplus_mean"]["seat_balanced"] == pytest.approx(0.0)
+    assert s["diffs"]["final_surplus_mean"]["per_run"]["R085a"] == pytest.approx(
+        -s["diffs"]["final_surplus_mean"]["per_run"]["R085b"])
+    md = lm.summary_markdown(s)
+    assert "R085a" in md and "底線" in md
+
+
+def test_analyze_refuses_missing_runs(tmp_path):
+    with pytest.raises(lm.L1MarketError, match="no manifest"):
+        lm.analyze(runs_dir=tmp_path, repo_root=REPO)

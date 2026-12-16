@@ -651,6 +651,53 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r084*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r084*.tar.gz
 ```
 
+## 7g. R085（L1 市場驗證：E4、對稱席位交換；計畫 `EXPERIMENT_PLAN_LORA_L1.md` §7.5、ticket 06；`adlresearch/l1market.py`；每個 run 宣告 1.0，合計約 1.8 GPU-h）——2026-12-16 使用者批准
+
+同一個市場配置（E4 = itemgen seed 104、市場 seed 0、`rotate: false`）跑 2 次。每次 10 位 buyer：L1 × 3、B0 × 3、TA × 3（錨點）＋ TA × 1（補位），5 位 TA seller。兩次只交換席位組：
+- R085a：L1 坐 `SA_r1..3`，B0 坐 `SB_r1..3`；
+- R085b：L1 坐 `SB_r1..3`，B0 坐 `SA_r1..3`。
+
+L1 與 B0 用同一個 persona（官方範例 persona_1），只差 LoRA。分段 gate：無（2 個市場，surplus 是高雜訊指標）。唯一的規則是底線：L1 no_call ≤ 20%（兩個 run 的 L1 決策合計），超過就不可提交。**不讀 R045b。** E4 只用於本 run，不得當訓練資料。
+
+**前置**
+- 2026-12-16 使用者批准 R085。上限 12.0，已用 6.276；R085a、R085b 各宣告 1.0：6.276 + 2.0 = 8.276 ≤ 12.0；預估實際約 1.8，跑完約 8.1。
+- R083 的 adapter 要放到 repo 裡的 `runs/sft/R083_buyer_full/adapter`（`runs/` 不進 git）。config 釘了整個目錄的 hash `sha256:4ac4791a…cf9b`，與 R084 manifest 記錄的相同；不一致時 `materialize` 會拒絕，不耗 GPU。
+- 引擎自己啟動 vLLM（`--launch-vllm`），**不要**另外開 vLLM；開始前 GPU 必須是空的。
+
+**1. 實驗室 WSL bash：更新程式碼、CPU 檢查（不耗 GPU）**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -n "L1:" experiments/lab_caps.yaml
+for r in R085a R085b; do cat runs/$r/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "$r not started"; done
+mkdir -p runs/sft/R083_buyer_full && cp -rn ~/adl_work/sft/R083_buyer_full/adapter runs/sft/R083_buyer_full/
+python -m adlresearch.l1market check
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `check` 應印出 `[r085] pair OK: seats {'R085a': {'L1': 'SA', 'B0': 'SB'}, 'R085b': {'L1': 'SB', 'B0': 'SA'}}; seat plan identical ['e0_m0']; buyers [...]`，buyers 有 10 個（其中 4 個 `ta_`）。
+
+**2. 實驗室 WSL bash：執行（tmux；兩個 run 依序，各約 0.8–0.9 h）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R085a_l1_market.yaml --expect-students 6 --real
+python -m adlresearch.materialize experiments/R085b_l1_market.yaml --expect-students 6 --real
+# 中斷後續跑：把該 run 的 --real 換成 --resume（半途的市場整個重跑，時數照算）
+```
+- 兩個 run 必須是同一個 commit（`analyze` 會檢查）。
+- 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 60 分鐘 → 停下回報。
+
+**3. 實驗室 WSL bash：分析、打包、複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.l1market analyze --out runs/R085_analysis
+python -m adlresearch.sync pack runs/R085a runs/R085b --include-transcripts --out ~/adl_return_r085.tar.gz
+tar czf ~/adl_return_r085_files.tar.gz -C runs R085a R085b R085_analysis
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r085*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r085*.tar.gz
+```
+- `analyze` 印出 `[r085] L1 可提交（底線通過）`、`L1 不可提交（no_call > 20%）` 或 `INVALID`（工程檢查不通過），並寫出 `runs/R085_analysis/summary.{json,md}`。
+
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
 **機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。

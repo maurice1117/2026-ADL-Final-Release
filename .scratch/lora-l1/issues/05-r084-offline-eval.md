@@ -1,6 +1,6 @@
 # 05: R084 離線評估（GPU，⛔ 待授權）
 
-**Status:** needs-info
+**Status:** done（G-E GO，2026-12-16）
 **Blocked by:** 04
 **依據：** 計畫 §7.1、§7.2、§7.4
 
@@ -30,3 +30,4 @@
   6. B0 用 identity LoRA（計畫 §2），不用 base model；R044／R046 的 B0 是直接用 base model。
 - 2026-12-16：使用者同意上述 6 點，並**批准 R084**（宣告 2.0 GPU-h；L1 已用 5.010 / 12.0）。
 - 2026-12-16 R084 第一次啟動在比對 adapter 時被拒絕：`hash_file` 回傳的值帶 `sha256:` 前綴，登記值是純 hex，所以實際上是同一個檔案。程式在寫 manifest 之前就停了，沒有記任何 GPU-h。已修正（`check_l1_adapter`），並附回歸測試（修正前會失敗）。
+- 2026-12-16 R084 完成（`53fc7f7`，1.266 GPU-h，1,160 次生成，infra 0）：**G-E GO**。主評估 L1 − B0：D −0.278 [−0.355, −0.208]、V +0.122、W −0.052、R −12.77、R_excl_dup −6.92；cluster bootstrap 只有 W 上界碰到 0。L1 主評估 V 1.000、D 0.000、全部 qty 1。probe 買 X：0.309 → 0.926。本機重算 summarize 與實驗室一致。細節見計畫 §14.4、`runs/R084/summary.md`。下一步 R085 需要使用者決定與批准。
