@@ -1,6 +1,6 @@
 # 06: R085 市場驗證 E4（GPU，⛔ 待授權）
 
-**Status:** ready-for-human（2026-12-16 已批准，等實驗室執行）
+**Status:** done（底線通過，2026-12-16）
 **Blocked by:** 05（G-E = GO）
 **依據：** 計畫 §3.2、§7.5
 
@@ -24,3 +24,4 @@
   6. L1 adapter 放在 repo 內 `runs/sft/R083_buyer_full/adapter`，config 釘目錄 hash（= R084 manifest 的記錄）。
 - runbook §7g。
 - 2026-12-16：使用者同意上述 6 點，並**批准 R085**（R085a、R085b 各宣告 1.0 GPU-h；L1 已用 6.276 / 12.0）。
+- 2026-12-16 R085 完成（`5b68a51`，1.182 GPU-h，工程檢查 9/9）：**底線通過，L1 可提交**。L1 no_call 0；席位平衡 surplus L1 − B0 = +$63.3（+95.0、+31.6）；L1 qty>1 與不在效用表的購買都是 0；L1 no_stock 率略高（0.40／0.47 vs 0.38／0.35）。細節見計畫 §14.4、`runs/R085_analysis/summary.md`。

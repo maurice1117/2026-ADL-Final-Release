@@ -1,0 +1,50 @@
+# R087 (LoRA L1, refine-logs/L1_PRE_FREEZE_PRIORITIES.md §2, ticket 08): multi-economy closed-loop
+# evaluation, the R085 design on E6 (itemgen seed 106). Descriptive; staged gate: none. R087d and R087c
+# are one market configuration played twice with the L1 / B0 seat groups swapped. Pair + analysis:
+# python -m adlresearch.l1market --study R087. The L1 adapter must be at runs/sft/R083_buyer_full/adapter.
+#   python -m adlresearch.materialize experiments/R087d_l1_market.yaml --expect-students 6 --real
+run_id: R087d
+milestone: L1
+hypothesis: >
+  Descriptive (plan §7.5): in a live Phase 2 buyer market on an economy unseen in training (E6), the R083
+  buyer LoRA (L1) keeps the offline mechanism (no qty>1, fewer dominated buys) without a no_call or
+  no_stock failure mode; L1 vs B0 surplus is read per seat-swapped run, not claimed as an effect.
+baseline: B0 (identity LoRA + official example persona) in the same market, seat groups swapped between R087c and R087d
+variables:
+  - "LoRA of 3 focal buyer seats: R083 L1 adapter vs identity (B0); persona identical (official example persona_1)"
+  - "seat group (SA / SB), swapped between R087c and R087d"
+metrics:
+  - "floor: L1 no_call <= 20% (M4 gate)"
+  - "no_stock rate, longest consecutive no_stock streak, successful purchase rate (D2)"
+  - "qty>1, M_dup, M_miss, stale-copy, W, output tokens, final buyer surplus, TA anchor grade (descriptive)"
+success_criteria: >
+  Engineering: 1 market finishes, seat plan identical between R087c and R087d with L1 / B0 swapped,
+  persona hash verified in every focal system prompt, infra failures < 1% of focal calls. Floor: L1
+  no_call <= 20% or L1 is not deliverable. Research: descriptive only, no surplus claim.
+compute_budget_gpu_h: 1.0   # R085 measured 0.545-0.637 GPU-h per run incl. vLLM start
+role: buyer
+phase: 2
+item_list:
+  path: scenarios/generated/items_E6.json   # E6: market evaluation only, never training data
+  sha256: "sha256:4c0e15ca13315f64f4110a40b56eba5dc3bfb5808fdc601b45998d7cedd24ba2"
+rotate: false
+seed: 0
+variants:
+  - name: L1
+    seat_name: SB
+    lora_ref:
+      path: runs/sft/R083_buyer_full/adapter
+      sha256: "sha256:4ac4791aa79b90110f91a6c6c96103781e4cdc0ce5a4bae3d9cb2de130f6cf9b"
+    persona_ref:
+      path: agents/example_student/buyer/persona_1.md
+      sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"
+    replicas: 3
+  - name: B0
+    seat_name: SA
+    lora_ref:
+      path: agents/example_student/buyer/checkpoint
+      sha256: "sha256:2434a636d5271a625765f47d8c2b70851e68e57e7a7492f8da6af4900d4619c9"
+    persona_ref:
+      path: agents/example_student/buyer/persona_1.md
+      sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"
+    replicas: 3

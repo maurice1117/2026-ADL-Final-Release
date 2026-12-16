@@ -1,4 +1,5 @@
-"""R085 (LoRA L1): market validation on E4 with a symmetric seat swap (EXPERIMENT_PLAN_LORA_L1.md §7.5, ticket 06).
+"""R085 / R087 (LoRA L1): market validation with a symmetric seat swap (EXPERIMENT_PLAN_LORA_L1.md §7.5, ticket 06;
+R087 = the same design on E5 and E6, refine-logs/L1_PRE_FREEZE_PRIORITIES.md §2, ticket 08).
 
 Descriptive; staged gate: none (2 markets; surplus is a high-noise metric, B0 replica SD about $114). R085a and
 R085b are one market configuration (seed, item list E4, seat ids, TA opponents) played twice; only the seat group
@@ -7,13 +8,17 @@ not deliverable. Nothing here is a surplus claim.
 
     python -m adlresearch.l1market check                       # CPU: pair rules + seat dry-runs of R085a/b
     python -m adlresearch.l1market analyze --out runs/R085_analysis
+    python -m adlresearch.l1market check --study R087          # the two pairs R087a/b (E5) and R087c/d (E6)
+    python -m adlresearch.l1market analyze --study R087        # -> runs/R087_analysis
     python -m adlresearch.l1market analyze --runs-dir tmp/r085_mock --allow-mock --out tmp/r085_mock/analysis
 
 Definitions are reused, never redefined: per-decision V, D, R, R_excl_dup, W, N, no_call and the action taken come
 from ``explore.extract_turns`` (diag §11.3, diag_ctx §11.6.5); M_dup, M_miss and the final surplus from
 ``analyzer`` (§4.2); the grade from the engine's own ``standings.json`` (official TA-anchor line, one market).
 New here (D2): no_stock rate, longest consecutive no_stock streak and successful purchase rate per agent-market,
-and the live-market stale-copy (§14.5 rule applied to the history the engine showed).
+and the live-market stale-copy (§14.5 rule applied to the history the engine showed). New for R087: the no_stock
+breakdown of refine-logs/L1_PRE_FREEZE_PRIORITIES.md §1 (race = the listing was on the board with stock and was
+bought earlier in the same tick; absent / showed 0 = a model error; repeat = the same listing failed before).
 """
 from __future__ import annotations
 
@@ -31,11 +36,34 @@ from .config import ExperimentConfig, config_hash, load_config
 from .errors import ResearchError
 from . import explore as ex
 
-RUNS = {"R085a": "experiments/R085a_l1_market.yaml", "R085b": "experiments/R085b_l1_market.yaml"}
 VARIANTS = ("L1", "B0")
 SEATS = ("SA", "SB")
 E4_NAME, E4_SEED, E4_PATH = "E4", 104, "scenarios/generated/items_E4.json"
 E4_SHA256 = "sha256:41db4e87a67c474679ea685043e36689029ba007d7f093945a21d93b1504965f"
+# economy -> (itemgen seed, path, pinned sha256); all registered holdout false, market evaluation only
+ECONOMIES = {
+    "E4": (E4_SEED, E4_PATH, E4_SHA256),
+    "E5": (105, "scenarios/generated/items_E5.json",
+           "sha256:457c6e57591cef1da6db80c1cec9184c7fbe786be87d7d10f205acd45ec27a11"),
+    "E6": (106, "scenarios/generated/items_E6.json",
+           "sha256:4c0e15ca13315f64f4110a40b56eba5dc3bfb5808fdc601b45998d7cedd24ba2"),
+}
+# study -> economy -> (run with L1 on SA, run with L1 on SB)
+STUDIES = {
+    "R085": {"E4": ("R085a", "R085b")},
+    "R087": {"E5": ("R087a", "R087b"), "E6": ("R087c", "R087d")},
+}
+
+
+def study_runs(study: str) -> dict[str, str]:
+    return {rid: f"experiments/{rid}_l1_market.yaml" for pair in STUDIES[study].values() for rid in pair}
+
+
+def economy_of(study: str, run_id: str) -> str:
+    return next(e for e, pair in STUDIES[study].items() if run_id in pair)
+
+
+RUNS = study_runs("R085")
 L1_ADAPTER = "runs/sft/R083_buyer_full/adapter"
 L1_ADAPTER_SHA256 = "sha256:4ac4791aa79b90110f91a6c6c96103781e4cdc0ce5a4bae3d9cb2de130f6cf9b"   # R084 manifest
 REPLICAS = 3
@@ -56,6 +84,17 @@ LIMITS = [
 ]
 
 
+DISCLAIMER_R087 = ("描述性（L1_PRE_FREEZE_PRIORITIES §2，分段 gate：無）：2 個新 economy（E5、E6）× 席位交換 = 4 個市場；"
+                   "surplus 是高雜訊指標，不宣稱 L1 的 surplus 效果，也不是正式成績。底線同 R085：L1 no_call ≤ 20%。")
+LIMITS_R087 = [
+    "每個 economy 只有 1 個市場配置（seed 0）跑 2 次；跨 economy 只有 2 個（加上 R085 的 E4 共 3 個），沒有 CI。",
+    "grade 用每個市場自己的 TA 錨點，錨點本身有雜訊；不是正式成績。",
+    "E5、E6 是 itemgen 依 ITEMS.md 規則產生的 economy；正式的 2 個私有 economy 結構未知。",
+    "TA 對手是公開 TA，不是正式評分 TA。",
+    "no_stock 分類（搶購／看板上沒有／看板顯示 0／重買）是描述，不是因果。",
+]
+
+
 class L1MarketError(ResearchError):
     pass
 
@@ -66,19 +105,23 @@ def _seat(v) -> str:
     return v.seat_name or v.name
 
 
-def check_pair(cfgs: dict[str, ExperimentConfig]) -> dict[str, Any]:
-    """The rules of the seat-swapped pair (plan §7.5); raises L1MarketError listing every problem."""
+def check_pair(cfgs: dict[str, ExperimentConfig], economy: str = E4_NAME) -> dict[str, Any]:
+    """The rules of one seat-swapped pair (plan §7.5); raises L1MarketError listing every problem."""
     problems: list[str] = []
-    if sorted(cfgs) != sorted(RUNS):
-        raise L1MarketError(f"the pair is {sorted(RUNS)}, got {sorted(cfgs)}")
+    pair = next((p for st in STUDIES.values() for e, p in st.items() if e == economy and sorted(p) == sorted(cfgs)),
+                None)
+    if pair is None:
+        raise L1MarketError(f"no registered pair on {economy} is {sorted(cfgs)} (STUDIES)")
+    ra, rb = pair
+    _, eco_path, eco_sha = ECONOMIES[economy]
     seats: dict[str, dict[str, str]] = {}
     for rid, cfg in cfgs.items():
         if cfg.run_id != rid:
             problems.append(f"{rid}: config run_id is {cfg.run_id}")
         if cfg.milestone != "L1" or cfg.role != "buyer" or cfg.phase != 2 or cfg.rotate:
             problems.append(f"{rid}: must be milestone L1, buyer, phase 2, rotate false")
-        if cfg.item_list.path != E4_PATH or cfg.item_list.sha256 != E4_SHA256:
-            problems.append(f"{rid}: item list must be E4 {E4_PATH} pinned {E4_SHA256}")
+        if cfg.item_list.path != eco_path or cfg.item_list.sha256 != eco_sha:
+            problems.append(f"{rid}: item list must be {economy} {eco_path} pinned {eco_sha}")
         if cfg.allow_holdout:
             problems.append(f"{rid}: allow_holdout must stay false")
         names = [v.name for v in cfg.variants]
@@ -97,15 +140,16 @@ def check_pair(cfgs: dict[str, ExperimentConfig]) -> dict[str, Any]:
         if sorted(seats[rid].values()) != sorted(SEATS):
             problems.append(f"{rid}: seat groups must be {list(SEATS)}, got {seats[rid]}")
     if not problems:
-        a, b = (cfgs[r] for r in sorted(RUNS))
-        if seats["R085a"]["L1"] != seats["R085b"]["B0"] or seats["R085a"]["B0"] != seats["R085b"]["L1"]:
+        if seats[ra]["L1"] != "SA":
+            problems.append(f"{ra} must seat L1 on SA (STUDIES order), got {seats[ra]}")
+        if seats[ra]["L1"] != seats[rb]["B0"] or seats[ra]["B0"] != seats[rb]["L1"]:
             problems.append(f"seat groups are not swapped: {seats}")
-        da, db = (_strip(c) for c in (a, b))
+        da, db = (_strip(cfgs[r]) for r in (ra, rb))
         if da != db:
             diff = sorted(k for k in set(da) | set(db) if da.get(k) != db.get(k))
-            problems.append(f"R085a and R085b may differ only in run_id, hypothesis and the seat swap; also differ: {diff}")
+            problems.append(f"{ra} and {rb} may differ only in run_id, hypothesis and the seat swap; also differ: {diff}")
     if problems:
-        raise L1MarketError("R085 pair rules: " + "; ".join(problems))
+        raise L1MarketError(f"{ra}/{rb} pair rules: " + "; ".join(problems))
     return {"ok": True, "seats": seats, "config_hashes": {r: config_hash(c) for r, c in cfgs.items()}}
 
 
@@ -127,7 +171,7 @@ def load_pair(repo_root: Path, runs: Optional[dict[str, str]] = None) -> dict[st
 
 
 def dry_run_plans(cfgs: dict[str, ExperimentConfig], *, repo_root: Path, registry_path: Path,
-                  out_root: str = "materialized") -> dict[str, Any]:
+                  out_root: str = "materialized", economy: str = E4_NAME) -> dict[str, Any]:
     """Materialize both configs, read the engine's ``--mock-llm --dry-run`` seat plan (CPU) and require the two
     plans to be identical, with 1 market of 10 buyers and the 6 focal seats."""
     from .budget import BudgetLedger
@@ -135,9 +179,10 @@ def dry_run_plans(cfgs: dict[str, ExperimentConfig], *, repo_root: Path, registr
     from . import materialize as mz
     from .registry import FrozenRegistry
     reg = FrozenRegistry(registry_path, base_dir=repo_root)
-    found = reg.find(E4_PATH)
-    if not found or found[0] != E4_NAME or found[1]["holdout"] or found[1]["sha256"] != E4_SHA256:
-        raise L1MarketError(f"{E4_PATH} must be registered as {E4_NAME} (holdout false, {E4_SHA256})")
+    _, eco_path, eco_sha = ECONOMIES[economy]
+    found = reg.find(eco_path)
+    if not found or found[0] != economy or found[1]["holdout"] or found[1]["sha256"] != eco_sha:
+        raise L1MarketError(f"{eco_path} must be registered as {economy} (holdout false, {eco_sha})")
     plans, agents = {}, {}
     for rid, cfg in cfgs.items():
         plan = check_launch(cfg, ledger=BudgetLedger(repo_root / "tmp" / "l1market_no_runs"), registry=reg,
@@ -152,7 +197,7 @@ def dry_run_plans(cfgs: dict[str, ExperimentConfig], *, repo_root: Path, registr
     same = ex.compare_plans(plans)
     if len(same["markets"]) != MARKETS_PER_RUN:
         raise L1MarketError(f"expected {MARKETS_PER_RUN} market per run, got {same['markets']}")
-    return {**same, "focal": agents, "plan": plans["R085a"]}
+    return {**same, "focal": agents, "plan": plans[sorted(plans)[0]]}
 
 
 # ========================================================================================= analysis ===
@@ -222,6 +267,62 @@ def purchase_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "purchase_success_rate": len(ok) / len(calls) if calls else None}
 
 
+STOCKOUT_KEYS = ("buy_listed", "ok", "no_stock", "race", "race_taken_by_ta", "race_target_best", "absent",
+                 "showed_zero", "repeat")
+
+
+def stockout_breakdown(run_dir: Path, manifest: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """``buy_listed`` calls per group (L1, B0, TA), with each ``no_stock`` failure classified
+    (refine-logs/L1_PRE_FREEZE_PRIORITIES.md §1):
+    race = the listing was on the agent's board with stock > 0 and someone bought it earlier in the same tick
+    (``race_taken_by_ta``: one of them was a TA buyer; ``race_target_best``: it was the agent's largest
+    positive net = utility_of_next_unit - price among in-stock, affordable listings); absent = not on the board;
+    showed_zero = on the board with stock 0; repeat = the same listing had failed with no_stock for this agent
+    before (counted in addition to the class above)."""
+    out: dict[str, dict[str, int]] = {}
+    for mdir in sorted(p for p in (run_dir / "markets").iterdir() if p.is_dir()):
+        bought: dict[tuple[Any, Any], list[tuple[tuple[str, str], str]]] = defaultdict(list)   # (round, tick)
+        failed: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        for e in ex._jsonl(mdir / "events.jsonl"):
+            if e.get("type") != "turn" or e.get("role") != "buyer" or e.get("tool") != "buy_listed":
+                continue
+            args = e.get("args") if isinstance(e.get("args"), dict) else {}
+            key = (str(args.get("seller_id")), str(args.get("product_id")))
+            res = e.get("result") or {}
+            agent = e["agent"]
+            grp = variant_of(agent, manifest) or ("TA" if agent.startswith(ex.TA_PREFIX) else "other")
+            c = out.setdefault(grp, {k: 0 for k in STOCKOUT_KEYS})
+            c["buy_listed"] += 1
+            tick = (e.get("round"), e.get("tick"))
+            if res.get("ok"):
+                c["ok"] += 1
+                bought[tick].append((key, agent))
+                continue
+            if res.get("error") != "no_stock":
+                continue
+            c["no_stock"] += 1
+            c["repeat"] += key in failed[agent]
+            failed[agent].add(key)
+            obs = e.get("observation") or {}
+            board = obs.get("board") or []
+            lst = next((b for b in board if (b.get("seller"), b.get("product_id")) == key), None)
+            if lst is None:
+                c["absent"] += 1
+                continue
+            if (lst.get("in_stock") or 0) <= 0:
+                c["showed_zero"] += 1
+                continue
+            takers = [a for k, a in bought[tick] if k == key]
+            c["race"] += bool(takers)
+            c["race_taken_by_ta"] += any(a.startswith(ex.TA_PREFIX) for a in takers)
+            you = obs.get("you") or {}
+            need, cash = you.get("utility_of_next_unit") or {}, you.get("cash") or 0
+            nets = [(need.get(b["product_id"], 0) - b["price"], (b["seller"], b["product_id"])) for b in board
+                    if (b.get("in_stock") or 0) > 0 and b["price"] <= cash and need.get(b["product_id"], 0) > b["price"]]
+            c["race_target_best"] += bool(takers) and bool(nets) and max(nets)[1] == key
+    return out
+
+
 def _student_grades(run_dir: Path) -> dict[str, Optional[float]]:
     p = run_dir / "standings.json"
     if not p.is_file():
@@ -287,6 +388,7 @@ def analyze_run(run_dir: Path, run_id: str, *, persona_text: str, expect_config_
             "persona_check": rd.personas_check, "history_check": rd.history_check,
             "infra_share": (sum(t["infra_failure"] for t in rd.turns) / len(rd.turns)) if rd.turns else None,
             "groups": groups, "agent_markets": am, "anchors": _anchors(run_dir),
+            "stockout": stockout_breakdown(run_dir, mf),
             "ta_buyer_surplus": ta_b, "cost": ex.cost_of(rd)}
 
 
@@ -295,8 +397,10 @@ PAIR_METRICS = ("final_surplus_mean", "grade_mean", "an_wasted_cash_mean", "an_m
                 "stale_copy_mean", "output_tokens_mean_mean")
 
 
-def pair_diffs(runs: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """L1 − B0 per run (each run has L1 on one seat group) and the seat-balanced mean of the two runs."""
+def pair_diffs(runs: dict[str, dict[str, Any]], pairs: Optional[dict[str, tuple[str, str]]] = None
+               ) -> dict[str, Any]:
+    """L1 − B0 per run (each run has L1 on one seat group), the seat-balanced mean of each economy's pair, and
+    the mean over all runs (= the mean of the economies' seat-balanced values: every pair has both seatings)."""
     out = {}
     for k in PAIR_METRICS:
         per = {}
@@ -304,12 +408,17 @@ def pair_diffs(runs: dict[str, dict[str, Any]]) -> dict[str, Any]:
             a, b = r["groups"]["L1"].get(k), r["groups"]["B0"].get(k)
             per[rid] = None if a is None or b is None else a - b
         vals = [v for v in per.values() if v is not None]
-        out[k] = {"per_run": per, "seat_balanced": sum(vals) / len(vals) if len(vals) == len(per) and vals else None}
+        eco = {}
+        for e, (ra, rb) in sorted((pairs or {}).items()):
+            pv = [per.get(ra), per.get(rb)]
+            eco[e] = None if None in pv else sum(pv) / 2
+        out[k] = {"per_run": per, "per_economy": eco,
+                  "seat_balanced": sum(vals) / len(vals) if len(vals) == len(per) and vals else None}
     return out
 
 
 def floor_check(runs: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """L1 no_call over all L1 decisions of both runs <= 20% (plan §7.5)."""
+    """L1 no_call over all L1 decisions of all runs of the study <= 20% (plan §7.5)."""
     n = sum(r["groups"]["L1"]["decisions"] for r in runs.values())
     calls = sum((r["groups"]["L1"]["no_call_rate"] or 0) * r["groups"]["L1"]["decisions"] for r in runs.values())
     rate = calls / n if n else None
@@ -318,16 +427,18 @@ def floor_check(runs: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "per_run": {rid: r["groups"]["L1"]["no_call_rate"] for rid, r in sorted(runs.items())}}
 
 
-def engineering(runs: dict[str, dict[str, Any]], pair: dict[str, Any]) -> dict[str, Any]:
+def engineering(runs: dict[str, dict[str, Any]], pair: dict[str, Any],
+                pairs: Optional[dict[str, tuple[str, str]]] = None) -> dict[str, Any]:
+    pairs = pairs or {E4_NAME: tuple(sorted(runs))}
     plans = {rid: [(p["market"], list(p["sellers"]), list(p["buyers"])) for p in r["plan"]] for rid, r in runs.items()}
-    swapped = all(runs["R085a"]["focal"].get(a) == {"L1": "B0", "B0": "L1"}[v]
-                  for a, v in runs["R085b"]["focal"].items()) and \
-        sorted(runs["R085a"]["focal"]) == sorted(runs["R085b"]["focal"])
+    swap = {"L1": "B0", "B0": "L1"}
+    swapped = all(all(runs[ra]["focal"].get(a) == swap[v] for a, v in runs[rb]["focal"].items())
+                  and sorted(runs[ra]["focal"]) == sorted(runs[rb]["focal"]) for ra, rb in pairs.values())
     commits = sorted({str(r["git_commit"]) for r in runs.values()})
     checks = {
         "completed": all(r["status"] in ("completed", "mock") for r in runs.values()),
         "markets": all(len(r["plan"]) == MARKETS_PER_RUN for r in runs.values()),
-        "seat_plans_identical": plans["R085a"] == plans["R085b"],
+        "seat_plans_identical": all(plans[ra] == plans[rb] for ra, rb in pairs.values()),
         "seat_groups_swapped": swapped,
         "persona_verified": all(r["persona_check"]["ok"] for r in runs.values()),
         "history_own_only": all(r["history_check"]["ok"] for r in runs.values()),
@@ -338,23 +449,36 @@ def engineering(runs: dict[str, dict[str, Any]], pair: dict[str, Any]) -> dict[s
     return {"checks": checks, "ok": all(checks.values()), "commits": commits}
 
 
+def check_study(repo_root: Path, study: str) -> dict[str, Any]:
+    """Pair rules of every economy of the study; config hashes of all its runs."""
+    out: dict[str, Any] = {"seats": {}, "config_hashes": {}, "pairs": STUDIES[study]}
+    for eco, pair in STUDIES[study].items():
+        r = check_pair(load_pair(repo_root, {rid: study_runs(study)[rid] for rid in pair}), eco)
+        out["seats"].update(r["seats"])
+        out["config_hashes"].update(r["config_hashes"])
+    return out
+
+
 def analyze(*, runs_dir: Path, repo_root: Path, allow_mock: bool = False,
-            runs: Optional[dict[str, str]] = None) -> dict[str, Any]:
-    cfgs = load_pair(repo_root, runs)
-    pair = check_pair(cfgs)
-    ptext = (repo_root / cfgs["R085a"].variants[0].persona_ref.path).read_text(encoding="utf-8")
+            runs: Optional[dict[str, str]] = None, study: str = "R085") -> dict[str, Any]:
+    cfgs = load_pair(repo_root, runs or study_runs(study))
+    pair = check_study(repo_root, study) if runs is None else check_pair(cfgs)
+    pairs = STUDIES[study]
+    ptext = (repo_root / cfgs[sorted(cfgs)[0]].variants[0].persona_ref.path).read_text(encoding="utf-8")
     data = {}
-    for rid in sorted(RUNS):
+    for rid in sorted(cfgs):
         rdir = runs_dir / rid
         if not (rdir / "manifest.json").is_file():
             raise L1MarketError(f"{rid}: no manifest in {rdir}")
         data[rid] = analyze_run(rdir, rid, persona_text=ptext, expect_config_hash=pair["config_hashes"][rid],
                                 allow_mock=allow_mock)
-    eng = engineering(data, pair)
+    eng = engineering(data, pair, pairs)
     floor = floor_check(data)
     verdict = ("INVALID" if not eng["ok"] else ("L1 可提交（底線通過）" if floor["pass"] else "L1 不可提交（no_call > 20%）"))
-    return {"schema": "adlresearch.l1market/1", "disclaimer": DISCLAIMER, "limits": LIMITS, "verdict": verdict,
-            "engineering": eng, "floor": floor, "diffs": pair_diffs(data),
+    return {"schema": "adlresearch.l1market/2", "study": study, "pairs": {e: list(p) for e, p in pairs.items()},
+            "disclaimer": DISCLAIMER if study == "R085" else DISCLAIMER_R087,
+            "limits": LIMITS if study == "R085" else LIMITS_R087, "verdict": verdict,
+            "engineering": eng, "floor": floor, "diffs": pair_diffs(data, pairs),
             "runs": {rid: {k: v for k, v in r.items() if k != "agent_markets"} for rid, r in data.items()},
             "agent_markets": [{"run_id": rid, **{k: ex._cell(v) for k, v in a.items()}}
                               for rid, r in data.items() for a in r["agent_markets"]],
@@ -368,7 +492,9 @@ def _f(x: Any, nd: int = 3) -> str:
 
 
 def summary_markdown(s: dict[str, Any]) -> str:
-    L = [f"# R085 L1 市場驗證（E4，席位交換）：**{s['verdict']}**", "", f"> {s['disclaimer']}", "",
+    study = s.get("study", "R085")
+    ecos = "、".join(s.get("pairs", {"E4": []}))
+    L = [f"# {study} L1 市場驗證（{ecos}，席位交換）：**{s['verdict']}**", "", f"> {s['disclaimer']}", "",
          f"GPU-h 合計 {_f(s['gpu_h'])}。", "", "## 底線", "",
          f"- L1 no_call：{_f(s['floor']['l1_no_call_rate'])}（{s['floor']['l1_decisions']} 次決策；上限 "
          f"{s['floor']['max']}）→ {'通過' if s['floor']['pass'] else '**不通過**'}",
@@ -393,10 +519,20 @@ def summary_markdown(s: dict[str, Any]) -> str:
         lo, hi = anc.get("low", {}), anc.get("high", {})
         L.append(f"- {rid}：低錨點 {lo.get('agent')} ${_f(lo.get('raw'), 1)}、高錨點 {hi.get('agent')} "
                  f"${_f(hi.get('raw'), 1)}；TA buyer surplus {', '.join(_f(x, 1) for x in r['ta_buyer_surplus'])}")
-    L += ["", "## L1 − B0（每個 run；兩個 run 平均 = 席位平衡）", "", "| 指標 | R085a | R085b | 席位平衡 |",
-          "|---|---|---|---|"]
+    rids = sorted(s["runs"])
+    ecos_l = sorted(s.get("pairs", {}))
+    L += ["", "## L1 − B0（每個 run；每個 economy 的兩個 run 平均 = 席位平衡；全部 run 平均）", "",
+          "| 指標 | " + " | ".join(rids) + " | " + " | ".join(f"{e} 席位平衡" for e in ecos_l) + " | 全部 |",
+          "|---|" + "---|" * (len(rids) + len(ecos_l) + 1)]
     for k, d in s["diffs"].items():
-        L.append(f"| {k} | {_f(d['per_run'].get('R085a'))} | {_f(d['per_run'].get('R085b'))} | {_f(d['seat_balanced'])} |")
+        L.append(f"| {k} | " + " | ".join(_f(d["per_run"].get(r)) for r in rids) + " | " +
+                 " | ".join(_f(d.get("per_economy", {}).get(e)) for e in ecos_l) + f" | {_f(d['seat_balanced'])} |")
+    L += ["", "## buy_listed 的 no_stock 分類（每個 run 合計；L1_PRE_FREEZE_PRIORITIES §1）", "",
+          "| run | 組 | buy_listed | 成功 | no_stock | 搶購 | 其中被 TA 買走 | 其中目標是自己的最佳 | 看板上沒有 | 看板顯示 0 | 重買 |",
+          "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for rid in rids:
+        for g, c in sorted((s["runs"][rid].get("stockout") or {}).items()):
+            L.append(f"| {rid} | {g} | " + " | ".join(str(c[k]) for k in STOCKOUT_KEYS) + " |")
     L += ["", "## 工程檢查", ""]
     for k, ok in s["engineering"]["checks"].items():
         L.append(f"- {k}：{'通過' if ok else '**不通過**'}")
@@ -414,26 +550,30 @@ def write_outputs(s: dict[str, Any], out: Path) -> Path:
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("cmd", choices=("check", "analyze"))
+    ap.add_argument("--study", choices=sorted(STUDIES), default="R085")
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--runs-dir", default="runs")
     ap.add_argument("--registry", default="experiments/frozen_registry.json")
-    ap.add_argument("--out", default="runs/R085_analysis")
+    ap.add_argument("--out", default=None, help="default runs/<study>_analysis")
     ap.add_argument("--allow-mock", action="store_true", help="analyze --mock-llm runs (smoke test)")
     a = ap.parse_args(argv)
     root = Path(a.repo_root).resolve()
     try:
-        cfgs = load_pair(root)
+        tag = a.study.lower()
         if a.cmd == "check":
-            pair = check_pair(cfgs)
-            plans = dry_run_plans(cfgs, repo_root=root, registry_path=root / a.registry)
-            print(f"[r085] pair OK: seats {pair['seats']}; seat plan identical {plans['markets']}; "
-                  f"buyers {plans['plan'][0]['buyers']}")
+            for eco, pair_ids in STUDIES[a.study].items():
+                cfgs = load_pair(root, {rid: study_runs(a.study)[rid] for rid in pair_ids})
+                pair = check_pair(cfgs, eco)
+                plans = dry_run_plans(cfgs, repo_root=root, registry_path=root / a.registry, economy=eco)
+                print(f"[{tag}] {eco} pair OK: seats {pair['seats']}; seat plan identical {plans['markets']}; "
+                      f"buyers {plans['plan'][0]['buyers']}")
             return 0
         rd = Path(a.runs_dir)
-        s = analyze(runs_dir=rd if rd.is_absolute() else root / rd, repo_root=root, allow_mock=a.allow_mock)
-        out = Path(a.out)
+        s = analyze(runs_dir=rd if rd.is_absolute() else root / rd, repo_root=root, allow_mock=a.allow_mock,
+                    study=a.study)
+        out = Path(a.out or f"runs/{a.study}_analysis")
         md = write_outputs(s, out if out.is_absolute() else root / out)
-        print(f"[r085] {s['verdict']} -> {md}")
+        print(f"[{tag}] {s['verdict']} -> {md}")
         return 0
     except ResearchError as exc:
         print(f"FAILED: {exc}", file=sys.stderr)

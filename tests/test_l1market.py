@@ -186,3 +186,116 @@ def test_mock_pair_analysis_seat_balanced(tmp_path, out_root):
 def test_analyze_refuses_missing_runs(tmp_path):
     with pytest.raises(lm.L1MarketError, match="no manifest"):
         lm.analyze(runs_dir=tmp_path, repo_root=REPO)
+
+
+# ================================================================================ R087 (E5, E6) ===
+
+def _raw87(rid):
+    import yaml
+    return yaml.safe_load((REPO / lm.study_runs("R087")[rid]).read_text(encoding="utf-8"))
+
+
+def test_r087_registered_numbers():
+    # L1_PRE_FREEZE_PRIORITIES §2: 2 new economies (itemgen seeds 105, 106) x seat swap = 4 runs, 1.0 GPU-h each
+    assert lm.STUDIES["R087"] == {"E5": ("R087a", "R087b"), "E6": ("R087c", "R087d")}
+    assert lm.STUDIES["R085"] == {"E4": ("R085a", "R085b")} and lm.RUNS == lm.study_runs("R085")
+    assert {e: v[0] for e, v in lm.ECONOMIES.items()} == {"E4": 104, "E5": 105, "E6": 106}
+    for rid in lm.study_runs("R087"):
+        cfg = parse_config(_raw87(rid))
+        assert cfg.compute_budget_gpu_h == 1.0
+        assert {v.name: v.replicas for v in cfg.variants} == {"L1": 3, "B0": 3}
+
+
+@pytest.mark.parametrize("eco", ["E5", "E6"])
+def test_new_economies_are_itemgen_and_registered_not_holdout(tmp_path, eco):
+    seed, path, sha = lm.ECONOMIES[eco]
+    p = tmp_path / f"items_{eco}.json"
+    ig.write_item_list(p, seed, REPO / ig.CATALOG, name_in_file=path)
+    assert p.read_bytes() == (REPO / path).read_bytes()
+    assert ig.validate_item_list(REPO / path, ig.load_catalog(REPO / ig.CATALOG))["ok"]
+    assert hash_path(REPO / path) == sha
+    name, entry = FrozenRegistry(REGISTRY, base_dir=REPO).find(path)
+    assert name == eco and entry["holdout"] is False and entry["sha256"] == sha
+
+
+def test_r087_pairs_accept_the_committed_configs():
+    r = lm.check_study(REPO, "R087")
+    assert r["seats"] == {"R087a": {"L1": "SA", "B0": "SB"}, "R087b": {"L1": "SB", "B0": "SA"},
+                          "R087c": {"L1": "SA", "B0": "SB"}, "R087d": {"L1": "SB", "B0": "SA"}}
+    assert sorted(r["config_hashes"]) == ["R087a", "R087b", "R087c", "R087d"]
+
+
+def test_r087_pair_rules_refuse_the_wrong_economy_or_seating():
+    a, b = _raw87("R087a"), _raw87("R087b")
+    e6 = _raw87("R087c")["item_list"]
+    with pytest.raises(lm.L1MarketError, match="E5"):                    # R087b on E6's item list
+        lm.check_pair({"R087a": parse_config(a), "R087b": parse_config({**b, "item_list": e6})}, "E5")
+    sw = lambda d: {**d, "variants": [{**v, "seat_name": {"SA": "SB", "SB": "SA"}[v["seat_name"]]}
+                                      for v in d["variants"]]}
+    with pytest.raises(lm.L1MarketError, match="SA"):                    # a/b seatings exchanged
+        lm.check_pair({"R087a": parse_config(sw(a)), "R087b": parse_config(sw(b))}, "E5")
+    with pytest.raises(lm.L1MarketError, match="no registered pair"):    # a and c are not a pair
+        lm.check_pair({"R087a": parse_config(a), "R087c": parse_config(_raw87("R087c"))}, "E5")
+
+
+def test_stockout_breakdown_classifies_each_no_stock(tmp_path):
+    m = tmp_path / "markets" / "e0_m0"
+    m.mkdir(parents=True)
+    (m / "agents.jsonl").write_text("", encoding="utf-8")
+    board = [{"seller": "s1", "product_id": "P1", "price": 5.0, "in_stock": 1},     # net 20 - 5 = 15 (best)
+             {"seller": "s2", "product_id": "P2", "price": 2.0, "in_stock": 3},     # net 6 - 2 = 4
+             {"seller": "s3", "product_id": "P3", "price": 1.0, "in_stock": 0}]
+    obs = {"board": board, "you": {"cash": 100.0, "utility_of_next_unit": {"P1": 20.0, "P2": 6.0, "P3": 9.0}}}
+    buy = lambda agent, s, p, ok, tick=1: {"type": "turn", "role": "buyer", "agent": agent, "round": 1, "tick": tick,
+                                           "tool": "buy_listed", "args": {"seller_id": s, "product_id": p, "qty": 1},
+                                           "observation": obs,
+                                           "result": {"ok": True} if ok else {"ok": False, "error": "no_stock"}}
+    ev = [buy("ta_buyer_p1", "s1", "P1", True),            # TA takes the only P1
+          buy("SA_r1_buyer_p1", "s1", "P1", False),        # L1: race, taken by TA, its best -> race/ta/best
+          buy("SA_r1_buyer_p1", "s9", "P9", False),        # L1: not on the board -> absent
+          buy("SA_r1_buyer_p1", "s3", "P3", False),        # L1: board showed 0 -> showed_zero
+          buy("SA_r1_buyer_p1", "s1", "P1", False, 2),     # L1, next tick: same listing again -> repeat;
+          # nobody bought it in tick 2 -> not a race (board still says 1: counted in no class but no_stock)
+          buy("SB_r1_buyer_p1", "s2", "P2", True)]         # B0 ok
+    (m / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev), encoding="utf-8")
+    mf = {"agents": [{"agent_id": "SA_r1_buyer", "variant": "L1"}, {"agent_id": "SB_r1_buyer", "variant": "B0"}]}
+    s = lm.stockout_breakdown(tmp_path, mf)
+    assert s["L1"] == {"buy_listed": 4, "ok": 0, "no_stock": 4, "race": 1, "race_taken_by_ta": 1,
+                       "race_target_best": 1, "absent": 1, "showed_zero": 1, "repeat": 1}
+    assert s["TA"]["ok"] == 1 and s["B0"]["ok"] == 1
+
+
+def test_pair_diffs_per_economy_and_overall():
+    # per run L1 - B0: a 10, b -4 (E5 -> 3); c 6, d 2 (E6 -> 4); all 4 runs -> (10 - 4 + 6 + 2) / 4 = 3.5
+    g = lambda l1, b0: {"groups": {"L1": {"final_surplus_mean": l1}, "B0": {"final_surplus_mean": b0}}}
+    runs = {"R087a": g(20, 10), "R087b": g(6, 10), "R087c": g(7, 1), "R087d": g(5, 3)}
+    d = lm.pair_diffs(runs, lm.STUDIES["R087"])["final_surplus_mean"]
+    assert d["per_run"] == {"R087a": 10, "R087b": -4, "R087c": 6, "R087d": 2}
+    assert d["per_economy"] == {"E5": 3.0, "E6": 4.0} and d["seat_balanced"] == 3.5
+
+
+@needs_adapter
+def test_r087_dry_run_plans_identical_and_swapped(out_root):
+    for eco, (ra, rb) in lm.STUDIES["R087"].items():
+        cfgs = lm.load_pair(REPO, {r: lm.study_runs("R087")[r] for r in (ra, rb)})
+        r = lm.dry_run_plans(cfgs, repo_root=REPO, registry_path=REGISTRY, out_root=out_root, economy=eco)
+        assert r["markets"] == ["e0_m0"] and len(r["plan"][0]["buyers"]) == 10
+        assert r["focal"][ra] == {f"SA_r{k}_buyer": "L1" for k in (1, 2, 3)} | {f"SB_r{k}_buyer": "B0" for k in (1, 2, 3)}
+        assert r["focal"][rb] == {f"SB_r{k}_buyer": "L1" for k in (1, 2, 3)} | {f"SA_r{k}_buyer": "B0" for k in (1, 2, 3)}
+
+
+@needs_adapter
+def test_r087_mock_analysis_seat_balanced_per_economy(tmp_path, out_root):
+    reg = FrozenRegistry(REGISTRY, base_dir=REPO)
+    for rid, path in lm.study_runs("R087").items():
+        cfg = parse_config(_raw87(rid))
+        plan = check_launch(cfg, ledger=BudgetLedger(tmp_path / "ledger"), registry=reg, base_dir=REPO)
+        mz.run_all(cfg, plan, repo_root=REPO, runs_dir=tmp_path / "runs", out_root=out_root, expect_students=6)
+    s = lm.analyze(runs_dir=tmp_path / "runs", repo_root=REPO, allow_mock=True, study="R087")
+    assert s["engineering"]["ok"], s["engineering"]
+    assert s["floor"]["pass"] and sorted(s["runs"]) == ["R087a", "R087b", "R087c", "R087d"]
+    d = s["diffs"]["final_surplus_mean"]
+    # mock LLM ignores the LoRA: each economy's seat-balanced difference is exactly 0
+    assert d["per_economy"]["E5"] == pytest.approx(0.0) and d["per_economy"]["E6"] == pytest.approx(0.0)
+    md = lm.summary_markdown(s)
+    assert "R087 L1 市場驗證（E5、E6" in md and "no_stock 分類" in md and "E6 席位平衡" in md

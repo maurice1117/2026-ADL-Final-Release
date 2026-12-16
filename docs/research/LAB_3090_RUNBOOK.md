@@ -698,6 +698,57 @@ cp ~/adl_return_r085*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r085*.tar.gz
 ```
 - `analyze` 印出 `[r085] L1 可提交（底線通過）`、`L1 不可提交（no_call > 20%）` 或 `INVALID`（工程檢查不通過），並寫出 `runs/R085_analysis/summary.{json,md}`。
 
+## 7h. R087（L1 多 economy 閉環評估：E5、E6 × 對稱席位交換；`refine-logs/L1_PRE_FREEZE_PRIORITIES.md` §2、ticket 08；`adlresearch/l1market.py --study R087`；每個 run 宣告 1.0，合計約 2.4 GPU-h）——⛔ 待使用者批准
+
+R085 的設計搬到 2 個新 economy：E5 = itemgen seed 105、E6 = itemgen seed 106，都已登記 `holdout: false`，只用於市場評估，不得當訓練資料。每個 economy 一個市場配置（市場 seed 0、`rotate: false`）跑 2 次，只交換席位組：
+- E5：R087a（L1 = `SA_r1..3`，B0 = `SB_r1..3`）、R087b（交換）；
+- E6：R087c（L1 = SA）、R087d（交換）。
+
+每次 10 位 buyer：L1 × 3、B0 × 3、TA × 3（錨點）＋ TA × 1（補位），5 位 TA seller。L1 = R083（目前的 Champion），與 B0 用同一個 persona（官方範例 persona_1）。
+
+- 分段 gate：無。理由：surplus 是高雜訊指標，每個 run 都是可單獨使用的資料單位。
+- 底線同 R085：4 個 run 的 L1 決策合計 no_call ≤ 20%。
+- 新增描述：buy_listed 的 no_stock 分類（搶購／看板上沒有／看板顯示 0／重買）。
+- **不讀 R045b。**
+
+**前置**
+- 上限：`lab_caps.yaml` 的 `L1: 12.0`，已用 7.458；4 個 run 各宣告 1.0：7.458 + 4.0 = 11.458 ≤ 12.0。預估實際約 2.4（R085 每 run 0.545–0.637），跑完約 9.9。
+- R083 adapter 已在 `runs/sft/R083_buyer_full/adapter`（R085 時放的）；config 釘了目錄 hash `sha256:4ac4791a…cf9b`。
+- 引擎自己啟動 vLLM（`--launch-vllm`），開始前 GPU 必須是空的。
+
+**1. 實驗室 WSL bash：更新程式碼、CPU 檢查（不耗 GPU）**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -n "L1:" experiments/lab_caps.yaml
+for r in R087a R087b R087c R087d; do cat runs/$r/manifest.json 2>/dev/null | grep -E '"status"|"gpu_h"' || echo "$r not started"; done
+ls runs/sft/R083_buyer_full/adapter
+python -m adlresearch.l1market check --study R087
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `check` 應印出 2 行：`[r087] E5 pair OK: ...` 與 `[r087] E6 pair OK: ...`。座位是 R087a／R087c 的 L1 坐 SA、R087b／R087d 的 L1 坐 SB，buyers 各 10 個（其中 4 個 `ta_`）。
+
+**2. 實驗室 WSL bash：執行（tmux；4 個 run 依序，各約 35–40 分鐘）**
+```bash
+cd ~/adl && source .venv/bin/activate
+for r in R087a R087b R087c R087d; do python -m adlresearch.materialize experiments/${r}_l1_market.yaml --expect-students 6 --real || break; done
+# 中斷後續跑：已完成的 run 跳過，中斷的那個把 --real 換成 --resume（半途的市場整個重跑，時數照算）
+```
+- 4 個 run 必須是同一個 commit（`analyze` 會檢查）。
+- 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 60 分鐘 → 停下回報。
+
+**3. 實驗室 WSL bash：分析、打包、複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.l1market analyze --study R087
+python -m adlresearch.sync pack runs/R087a runs/R087b runs/R087c runs/R087d --include-transcripts --out ~/adl_return_r087.tar.gz
+tar czf ~/adl_return_r087_files.tar.gz -C runs R087a R087b R087c R087d R087_analysis
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r087*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r087*.tar.gz
+```
+- `analyze` 印出 `[r087] L1 可提交（底線通過）`、`L1 不可提交（no_call > 20%）` 或 `INVALID`，並寫出 `runs/R087_analysis/summary.{json,md}`（每個 run、每個 economy 的席位平衡、4 個 run 平均，以及 no_stock 分類）。
+
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
 **機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。

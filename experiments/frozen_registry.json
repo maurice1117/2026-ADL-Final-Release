@@ -18,6 +18,18 @@
       "path": "scenarios/generated/items_E4.json",
       "sha256": "sha256:41db4e87a67c474679ea685043e36689029ba007d7f093945a21d93b1504965f"
     },
+    "E5": {
+      "holdout": false,
+      "kind": "item_list",
+      "path": "scenarios/generated/items_E5.json",
+      "sha256": "sha256:457c6e57591cef1da6db80c1cec9184c7fbe786be87d7d10f205acd45ec27a11"
+    },
+    "E6": {
+      "holdout": false,
+      "kind": "item_list",
+      "path": "scenarios/generated/items_E6.json",
+      "sha256": "sha256:4c0e15ca13315f64f4110a40b56eba5dc3bfb5808fdc601b45998d7cedd24ba2"
+    },
     "H1": {
       "holdout": true,
       "kind": "item_list",

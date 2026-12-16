@@ -299,6 +299,58 @@ OOM 時優先研究的工程替代方案（需回報後執行）：batch 只放 
 - **內容**：R045b 的 263 個 focal 決策（P-AB persona，自產歷史）× {B0, L1} × k = 2 = **1,052** 次生成；指標同 §7.2；比較同 §7.4 的 1–5 條，**只報告**。
 - **不得**用於 checkpoint 選擇、persona 選擇、或任何後續優化。結果寫入 Research Wiki。
 
+### 7.6a R086 預先登記（2026-12-16，工程準備；**未凍結、未授權讀取 R045b**）
+程式：`adlresearch/l1heldout.py`；測試：`tests/test_l1heldout.py`（只用 synthetic 的 R045b 副本）。
+
+**凍結（週六，使用者決定交付模型之後才做）**
+- `python -m adlresearch.l1heldout freeze --adapter <dir> --label <名稱> --source-run <訓練 run> --decision "<交付決定>"` 寫出 `experiments/R086_freeze.json`，commit 並 push 後才可上實驗室。
+- 凍結內容：
+  - 候選 adapter 的目錄 hash 與 safetensors hash（程式裡沒有寫死任何候選）；
+  - B0 identity LoRA 的目錄 hash、P-AB persona hash；
+  - evaluator hash：8 個決定 R086 量什麼的程式檔（`l1heldout`、`l1eval`、`replay46`、`diag`、`diag_ctx`、`l1data`、`adlmarket/policies`、`adlmarket/prompts`），CRLF 正規化後計算；
+  - 設計數字（263、k = 2、1,052、seed 0、生成參數、infra 門檻）；
+  - 交付決定原文；
+  - 承諾原文：「R086 的結果只報告，不參與 checkpoint 選擇、persona 選擇、交付決定或任何後續優化」。
+- 凍結檔只寫一次。R086 讀過 R045b 之後就不能再取代。
+- 開跑前可用 `verify`（不讀 R045b）確認凍結檔與目前的程式碼和 adapter 一致。
+
+**讀 R045b 之前必須全部通過（任一不過就拒絕，R045b 不會被開啟）**
+1. 凍結檔存在、格式正確。
+2. evaluator hash、候選 adapter hash、B0 hash、P-AB hash、設計數字都等於凍結值；不一致時列出哪個檔案改了。
+3. 一次性規則（見下）允許。
+4. `--vllm-cmd` 有填、預算 gate（`lab_caps.yaml` 的 L1 上限）通過。
+5. 兩個 LoRA 都已由 vLLM 載入。
+
+**讀取收據**：開啟 R045b 之前先寫 `runs/R086/heldout_access.json`。收據記錄每次開啟的時間、freeze hash、git commit 和每次 resume。
+
+**資料定義**
+- focal 決策 = R045b 中 `B0_*` 座位、錄下結果為 `accepted` 的 buyer 回合，也就是 R046 `load_sources` 的規則。同一規則在 R045a 上得到計畫記載的 270 筆，已在測試中確認。
+- persona 用 P-AB，也就是 R045b focal 座位實際用的 persona。限制：這不是交付用的 persona_1。
+
+**判讀**
+- 指標、bootstrap（context 2000 次為主，agent-market cluster 為敏感度分析）與 R084 相同。
+- 比較列出 §7.4 第 1–5 條「成立／不成立」和 practical safety 門檻，**不作 GO／NO-GO**。
+- 報告格式見 `summary_markdown`：
+  1. 承諾與交付決定；
+  2. 工程檢查；
+  3. 各條件指標；
+  4. 候選 − B0 的差與 CI；
+  5. 第 1–5 條描述；
+  6. 8 類錯誤分類；
+  7. 解讀限制。
+
+**恢復規則**（同一個 freeze hash 視為同一次評估）
+| 情況 | 處理 |
+|---|---|
+| 中斷、當機、vLLM 掛掉、預算用完 | `run --resume`，freeze 不能變。已完成的生成保留；最後一行若寫到一半就丟掉重生；infra 失敗用相同 seed 最多重試 2 次。 |
+| 檔案中間有壞行 | 判定為損毀並停止，回報使用者。 |
+| focal 數 ≠ 263，或錄下的 prompt 不是 P-AB | 不生成任何一筆就停止（INVALID），回報使用者。 |
+| 跑完後工程檢查未過（重試後 infra > 1%、adapter 未生效或未載入、生成不完整） | **指標不計算、不顯示**。修好後用 `run --reissue` 重來一次，只允許評估同一個候選 adapter。 |
+| 指標已經報告 | 評估結束，之後任何 run 都拒絕。 |
+
+- 預估：1,052 次 × R084 速率（1.266 GPU-h／1,160 次，含 vLLM 啟動）≈ **1.15 GPU-h**；宣告值在凍結時決定。
+- 分段 gate：無。理由：< 2 GPU-h，而且只報告。
+
 ---
 
 ## 8. GPU Budget（3090；硬上限 10.0 GPU-h，含失敗 session）[決定 6]
@@ -523,3 +575,29 @@ commit `e1e3bf6`（`expandable_segments`、吞吐守門、G3 reserved 檢查）�
   - E4 = itemgen seed 104，登記 `E4`（holdout false，`41db4e87…965f`）；R085a／R085b 各宣告 1.0 GPU-h，合計 2.0，跑完約 8.3 / 12.0。
   - 本機 dry-run：兩個 run 的座位計畫相同、L1／B0 席位組交換正確；mock 兩個 run 的席位平衡差 = 0。
 - 2026-12-16 使用者同意 ticket 06 的 6 個實作決定，並**批准 R085**（各宣告 1.0 GPU-h）。
+- 2026-12-16 **R085 結果：底線通過（L1 可提交）**（commit `5b68a51`，R085a 0.637 + R085b 0.545 = 1.182 GPU-h；工程檢查 9/9 通過；本機重算與實驗室一致，只差 < 1e-9 的浮點誤差）。描述性，不宣稱 surplus 效果。
+  - 已驗證的事實（每組 3 人）：
+    - L1 no_call 0.000（180 次決策）；L1 qty>1 0、不在效用表的購買 0；B0 分別是 qty>1 平均 6.7／0、不在效用表的購買 13／9。
+    - surplus 平均：R085a L1 $123.5 vs B0 $28.5；R085b L1 $138.7 vs B0 $107.2；席位平衡 L1 − B0 = +$63.3（逐 run +95.0、+31.6，同號）。
+    - M_dup（浪費現金）L1 $11.7／$0 vs B0 $57.7／$10.4；D L1 0／0 vs B0 0.379／0.106；R L1 1.41／1.78 vs B0 13.36／6.60。
+    - L1 的 no_stock 率較高（0.402／0.471 vs B0 0.379／0.353），購買成功率較低；最長連續 no_stock 5／6（B0 5／7）。
+    - TA buyer 中位數（高錨點）：R085a $95.8、R085b $153.7。L1 平均 $131.1 vs 兩個 run 的 TA 中位數平均 $124.8。
+    - 引擎 grade（單一市場錨點）：R085a L1 1.23–1.90；R085b 錨點間距只有 $5.1，L1 −5.98～+5.67。
+  - 可能的解釋：L1 的離線機制（只買 1 件、不買不需要的商品）在新 economy 的真實市場仍然成立，避免了 B0 的大額浪費；no_stock 偏高可能是 L1 集中買同一批最佳商品、和別人搶貨。
+  - 尚未回答：surplus 差異有多少來自 L1（只有 1 個市場配置、2 次）；正式私有 economy 與正式 TA 下的表現；R045b 一次性評估（R086）。
+  - 預算：L1 已用 6.276 + 1.182 = **7.458 / 12.0** GPU-h。
+- 2026-12-16 使用者指示：
+  - 同意 R086 的工程準備，但**暫不凍結、不授權讀取 R045b**；凍結延到 12/19（六），R083 暫定為 Champion。
+  - GPU 上限暫時不受 12 GPU-h 限制，但仍須追蹤消耗、提供預估（`lab_caps.yaml` 仍由使用者修改）。
+  - R086 工程準備完成（CPU，未讀 R045b）：
+    - 程式 `adlresearch/l1heldout.py`：凍結檔、hash 驗證、讀取收據、一次性防護、恢復規則；候選 adapter 不寫死。
+    - 測試 `tests/test_l1heldout.py` 18 個，只用 synthetic 的 R045b 副本。
+    - 預先登記見 §7.6a，ticket 07。
+  - R085 缺貨根因分析（CPU；R085a/b、R045a、R011）與凍結前的研究優先順序：`refine-logs/L1_PRE_FREEZE_PRIORITIES.md`。
+    - 已驗證：L1 的 76 次 no_stock 中有 75 次是同一 tick 稍早被別人買走（56 次被 TA 買走），66 次的目標是自己 net 最大的 listing，0 次重買失敗過的 listing；TA buyer 的缺貨率 43%，與 L1 的 44% 相近。
+    - 可能的解釋：同一 tick 內大家看到同一張看板快照，都去搶庫存少的最佳 listing。
+    - 靜態反事實：「最佳 listing 庫存 ≤ 1 時改買庫存 > 1 的」在 4 份資料中有 3 份 +$42～+$54／agent，R085b 約 0。動態效果尚未回答。
+- 2026-12-16 使用者要求先寫 R087（不先跑 R086：R086 必須在週六凍結之後才跑）。R087 程式完成（CPU；**GPU 執行尚未批准**），細節見 ticket 08、runbook §7h：
+  - E5（itemgen seed 105，`457c6e57…7a11`）、E6（seed 106，`4c0e15ca…4ba2`），登記 holdout false。
+  - R087a/b（E5）、R087c/d（E6），各宣告 1.0；合計 7.458 + 4.0 = 11.458 ≤ 12.0，預估實際約 2.4。
+  - `l1market` 參數化為 study，並新增 no_stock 分類；對 R085 重算的結果不變。
