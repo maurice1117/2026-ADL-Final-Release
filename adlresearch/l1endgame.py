@@ -15,7 +15,8 @@ Registered design (plan §7.8, before any R091-R094 result):
 - G-1: R093 - B0 passes G-E rules 1-5 (plan §7.4, unchanged); R093's V point estimate is not more than 3 pp below
   R088's; on the endgame set the R093 - R088 difference of D_gen has a 95% CI wholly below 0 (rule 1's form).
   D_gen = D-error purchases / generations (D's numerator over every generation: D itself is per purchase and is
-  undefined for an adapter that always waits, the behaviour the fix aims at; plan §7.8 amendment 2026-12-17).
+  undefined for an adapter that always waits, the behaviour the fix aims at; plan §7.8 amendment, user-approved
+  2026-12-17).
   INVALID: infra > 1%, prompt rebuild, adapters not effective / not loaded, or R088's endgame D_gen CI is not
   wholly above 0 (the offline set does not reproduce the market failure, so it cannot measure a fix).
 GO does not mean R093 works; NO-GO does not mean it does not (AGENTS.md #13). R045b is never read.
