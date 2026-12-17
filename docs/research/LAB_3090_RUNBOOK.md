@@ -824,6 +824,83 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r089*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r089*.tar.gz
 ```
 
+## 7k. R091–R094（L1 收尾行為修正：DAgger 式補資料；計畫 `EXPERIMENT_PLAN_LORA_L1.md` §7.8、ticket 10）——2026-12-17 使用者核准，L1 上限 33.0
+
+R088 在收尾情境（看板上已沒有划算的商品）幾乎不 wait，會買已經擁有的商品。做法：讓 R088 在新的訓練用 economy E7（itemgen seed 107，只當訓練資料）玩 4 場，收集它自己走到的情境，用 R088D 的標籤規則補標，加進 R088D 再訓練一次（R093）。**不讀 R045b。** E4–E6 只做評估。
+
+帳本：已用 18.651；宣告 R091a–d 4 × 1.0、R093 5.0、R094 3.0、R093a/b 2 × 1.0 → 32.651 ≤ 33.0。預估實際：收資料約 2.8、訓練約 4.6、R094 約 2.2、小型市場約 1.4。
+
+分段 gate（看結果之前登記）：
+- **G-0**（R092 資料集）：G-B PASS，且新增資料的收尾 wait 標籤 ≥ 20。不足 → STOP 回報，不自動多跑市場。
+- **G-1**（R094）：R093 − B0 的 G-E 第 1–5 條；V 不比 R088 低超過 3 個百分點；收尾集 R093 − R088 的 D_gen 差 CI 完全 < 0。GO 才跑 R093a/b。
+- R093a/b 只描述；底線 no_call ≤ 20%。
+
+**第一趟：R091a–d → R092 → R093 → R094（可以連續跑，約 10 小時）**
+
+**1. 實驗室 WSL bash：更新、檢查（CPU）**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -n "L1:" experiments/lab_caps.yaml
+for r in R091a R091b R091c R091d R092 R093 R094; do ls runs/$r/manifest.json 2>/dev/null || echo "$r not started"; done
+ls -d runs/R088D/quality.json runs/R011/markets runs/R045a/markets runs/R084/prepare.json runs/R085a runs/R087a runs/R088a
+ls ~/adl_work/sft/R083_buyer_full/adapter ~/adl_work/sft/R088_buyer_full/adapter
+python -m adlresearch.l1dagger check
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `L1: 33.0`；7 個 run 都是 `not started`；`l1dagger check` 印出 4 行 `R091x OK`。
+
+**2. 實驗室 WSL bash：收資料（tmux，約 2.8 小時；materialize 自己啟動 vLLM，GPU 必須是空的）**
+```bash
+cd ~/adl && source .venv/bin/activate
+for r in R091a R091b R091c R091d; do python -m adlresearch.materialize experiments/${r}_l1_collect.yaml --expect-students 6 --real || break; done
+python -m adlresearch.l1dagger check-runs
+```
+- 中斷：已完成的跳過；中斷的那個把 `--real` 換成 `--resume`。
+- `check-runs` 印出 4 行 `usable`。
+
+**3. 實驗室 WSL bash：R092 資料集（CPU）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.l1data build --label-rule avoid_contested --base runs/R088D --add-runs runs/R091a runs/R091b runs/R091c runs/R091d --out runs/R092
+python -m adlresearch.l1data tokcheck --label-rule avoid_contested --add-runs runs/R091a runs/R091b runs/R091c runs/R091d --out runs/R092 --tokenizer ~/adl_cache/model/Qwen3.5-4B
+grep -n "G-0" runs/R092/quality.md
+```
+- tokcheck 必須印出 `R092 tokcheck: G-B {'verdict': 'PASS', ...}`。`STOP`（G-0 不足）或 `INVALID` → 停下回報，不要訓練。
+
+**4. 實驗室 WSL bash：訓練 R093（tmux，約 4.6 小時）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sft_run --milestone L1 --mode dagger --l1-config offload --approved-full --declared-gpu-h 5.0 --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
+mkdir -p runs/sft/R093_buyer_full && cp -rn ~/adl_work/sft/R093_buyer_full/adapter runs/sft/R093_buyer_full/
+```
+- 中斷時同一行重跑會接續 checkpoint。發散或 NaN → INVALID，回報。
+
+**5. 實驗室 WSL bash：R094（G-1；tmux 視窗 1 vLLM，視窗 2 執行）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.l1endgame prepare
+python -m adlresearch.l1endgame precheck --tokenizer ~/adl_cache/model/Qwen3.5-4B
+```
+- `prepare` 應印出 `main 120 x 3 + endgame 108 x 3 adapters, k=3 = 2052 generations ... (R084: same)`；`precheck` 應印出 `precheck PASSED`（token check on、mismatches 0）。
+- 視窗 1：與 §7j-2 相同的 vLLM 指令（`--enable-lora --max-lora-rank 64 --max-loras 8 --max-cpu-loras 64`）。
+- 視窗 2：`python -m adlresearch.l1endgame run --r083-adapter ~/adl_work/sft/R083_buyer_full/adapter --r088-adapter ~/adl_work/sft/R088_buyer_full/adapter --r093-adapter ~/adl_work/sft/R093_buyer_full/adapter --budget-gpu-h 3.0 --vllm-cmd "<視窗 1 的完整指令>"`；中斷續跑加 `--resume --vllm-startup-min 0`。
+- 印出 `[r094] G-1 GO|NO-GO|INVALID`。跑完在視窗 1 按 Ctrl-C 關掉 vLLM。
+
+**6. 實驗室 WSL bash：打包、複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R091a runs/R091b runs/R091c runs/R091d runs/R093 runs/R094 --include-transcripts --out ~/adl_return_r093.tar.gz
+tar czf ~/adl_return_r093_files.tar.gz -C runs R094 R092/quality.json R092/quality.md R092/manifest.json -C ~/adl_work R093/sft_run.log sft/R093_buyer_full
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r093*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r093*.tar.gz
+```
+
+**第二趟：R093a/b（只在 R094 = GO 時）**
+- 本機：用回傳的 adapter 算目錄 hash，釘在 `l1market.R093_ADAPTER_SHA256`，`python -m adlresearch.l1market make-r093 --adapter-sha <hash>` 產生 config，commit、push。
+- 實驗室：`python -m adlresearch.l1market check --study R093 && for r in R093a R093b; do python -m adlresearch.materialize experiments/${r}_l1_market.yaml --expect-students 6 --real || break; done`，再 `analyze --study R093`、打包、複製到桌面。
+
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 
 **機制檢查，不是利潤證據。** 從 `runs/R010` 的 3 個 B0 seller 重建 90 個 context，固定歷史、只換 persona（S1 = B0 原文、S2a、S2b），各生成 4 次，共 1,080 筆；量 M1／M2／M3 與安全指標 X1–X3（§5–§6 已登記，sha256 `724fa6c6…25a6929`，不得修改）。PASS 只代表「行為改變符合設計」。分段 gate：無（預計 < 2 GPU-h，計畫 §7）。**不讀 R045b。** 不使用 TA context 的次要描述（2026-12-13 使用者決定刪除，計畫 §12 修訂 2）。

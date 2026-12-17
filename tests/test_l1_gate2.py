@@ -572,7 +572,8 @@ def test_l1_full_r083_needs_l1_config_and_trains_with_it(tmp_path, monkeypatch):
     INVALID), the offload config passed R082c (refine-logs/L1_MEMORY_E0_REPORT.md §11)."""
     monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
     _caps(tmp_path, "milestones:\n  L1: 12.0\n")
-    assert sft_run.L1_CONFIG_MODES == ("recheck_mem", "full", "relabel")     # R088 = R083 recipe (plan §7.7)
+    # R088 (plan §7.7) and R093 (plan §7.8) = the R083 recipe on another dataset
+    assert sft_run.L1_CONFIG_MODES == ("recheck_mem", "full", "relabel", "dagger")
     with pytest.raises(ResearchError, match="needs --l1-config"):
         _l1(tmp_path, mode="full", declared_gpu_h=3.5, approved_full=True)
     assert not (tmp_path / "runs" / "R083" / "manifest.json").exists()      # refused before any manifest
@@ -602,10 +603,10 @@ def test_l1_cli_full_needs_l1_config(tmp_path, monkeypatch):
 
 
 
-def _r088d(tmp_path, verdict="PASS", run_id="R088D"):
-    """A minimal R088D dir: quality.json with the files' real hashes (hash_file) and the given G-B verdict."""
+def _r088d(tmp_path, verdict="PASS", run_id="R088D", dirname="R088D"):
+    """A minimal dataset dir: quality.json with the files' real hashes (hash_file) and the given G-B verdict."""
     from adlresearch.hashing import hash_file
-    d = tmp_path / "runs" / "R088D"
+    d = tmp_path / "runs" / dirname
     d.mkdir(parents=True, exist_ok=True)
     files = {}
     for n in ("train", "val"):
@@ -664,3 +665,45 @@ def test_l1_cli_relabel_needs_declared_and_l1_config(tmp_path, monkeypatch):
     assert sft_run.main(["--milestone", "L1", "--mode", "relabel", "--l1-config", "offload", "--approved-full",
                          "--declared-gpu-h", "3.6", *base]) == 0
     assert seen["mode"] == "relabel" and seen["l1_config"] == "offload" and seen["declared_gpu_h"] == 3.6
+
+
+def test_l1_dagger_r093_trains_on_a_passed_r092(tmp_path, monkeypatch):
+    """R093 (plan §7.8) = the R088 recipe on runs/R092 (R088D + R088's own E7 contexts); refused unless R092's
+    G-B is PASS with unchanged files; a dataset that is not R092 (e.g. R088D) is refused."""
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
+    _caps(tmp_path, "milestones:\n  L1: 33.0\n")
+    assert sft_run.L1_RUN_IDS["dagger"] == "R093" and sft_run.L1_SAMPLES["dagger"] == "R092"
+    assert sft_run.L1_STEPS["dagger"] == sft_run.L1_STEPS["relabel"] and "dagger" in sft_run.L1_TRAIN_MODES
+    kw = dict(mode="dagger", declared_gpu_h=5.0, l1_config="offload")
+    with pytest.raises(ResearchError, match="approved-full"):
+        _l1(tmp_path, **kw)
+    _r088d(tmp_path, dirname="R092", verdict="STOP", run_id="R092")
+    with pytest.raises(ResearchError, match="not PASS"):
+        _l1(tmp_path, approved_full=True, **kw)
+    _r088d(tmp_path, dirname="R092", run_id="R088D")
+    with pytest.raises(ResearchError, match="expected R092"):
+        _l1(tmp_path, approved_full=True, **kw)
+    assert not (tmp_path / "runs" / "R093" / "manifest.json").exists()
+    _r088d(tmp_path, dirname="R092", run_id="R092")
+    seen = []
+    monkeypatch.setattr(sft_run, "_sh", lambda argv, cwd, log: seen.append([str(a) for a in argv]))
+    with pytest.raises(FileNotFoundError):        # the fake trainer writes no metadata.json
+        _l1(tmp_path, approved_full=True, steps=("train",), **kw)
+    train = seen[0]
+    assert train[train.index("--samples-dir") + 1] == str(tmp_path / "runs" / "R092")
+    assert train[train.index("--out") + 1] == str(tmp_path / "work" / "sft" / "R093_buyer_full")
+    m = json.loads((tmp_path / "runs" / "R093" / "manifest.json").read_text(encoding="utf-8"))
+    assert m["run_id"] == "R093" and m["mode"] == "dagger" and m["inputs"]["dataset"]["run_id"] == "R092"
+
+
+def test_l1_cli_dagger(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sft_run, "run_l1", lambda mode, **k: seen.update(mode=mode, **k) or tmp_path)
+    base = ["--cache-dir", str(tmp_path), "--work-dir", str(tmp_path)]
+    with pytest.raises(SystemExit):
+        sft_run.main(["--milestone", "L1", "--mode", "dagger", "--approved-full", "--declared-gpu-h", "5.0", *base])
+    with pytest.raises(SystemExit):
+        sft_run.main(["--role", "buyer", "--mode", "dagger", "--declared-gpu-h", "5.0", *base])
+    assert sft_run.main(["--milestone", "L1", "--mode", "dagger", "--l1-config", "offload", "--approved-full",
+                         "--declared-gpu-h", "5.0", *base]) == 0
+    assert seen["mode"] == "dagger" and seen["declared_gpu_h"] == 5.0

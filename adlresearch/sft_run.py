@@ -26,6 +26,7 @@ L1 (EXPERIMENT_PLAN_LORA_L1; buyer, lab 3090 only, milestone ``L1`` in experimen
     python -m adlresearch.sft_run --milestone L1 --mode full --l1-config offload --approved-full --declared-gpu-h <h> ...
         R083 (ticket 04): sft.train --samples-dir runs/R081 --config training/configs/sft_l1_offload.json + adapter checks
         R088 (--mode relabel, plan §7.7): as R083 with runs/R088D (contention-aware labels; G-B PASS required)
+        R093 (--mode dagger, plan §7.8): as R088 with runs/R092 (R088D + R088's own E7 contexts; G-B PASS required)
 """
 from __future__ import annotations
 
@@ -240,14 +241,15 @@ L1_MILESTONE = "L1"
 # R082 = Gate 2 (ticket 03); R082b = hf1-only recheck after the R082 WSL slowdown (G1/G3/G4/G6/G7,
 # plan §14.2); R082m = E1 memory probe (refine-logs/L1_MEMORY_E0_REPORT.md §4); R082c = the same hf1
 # recheck under the fixed 22 GiB PyTorch budget, with the memory config the user picks after R082m
-# (--l1-config); R083 = pilot SFT; R088 = R083 with the contention-aware labels of runs/R088D (plan §7.7)
+# (--l1-config); R083 = pilot SFT; R088 = R083 with the contention-aware labels of runs/R088D (plan §7.7);
+# R093 = R088 with runs/R092 (DAgger endgame data, plan §7.8)
 L1_RUN_IDS = {"gate": "R082", "recheck": "R082b", "recheck_mem": "R082c", "probe": "R082m", "full": "R083",
-              "relabel": "R088"}
+              "relabel": "R088", "dagger": "R093"}
 L1_STEPS = {"gate": ("download", "gate2"), "recheck": ("download", "gate2"), "recheck_mem": ("download", "gate2"),
             "probe": ("download", "probe"), "full": ("download", "train", "adapter_check"),
-            "relabel": ("download", "train", "adapter_check")}
-L1_TRAIN_MODES = ("full", "relabel")            # spend the training budget: --approved-full, ckpt dir
-L1_SAMPLES = {"full": "R081", "relabel": "R088D"}   # default dataset per mode (runs/<id>)
+            "relabel": ("download", "train", "adapter_check"), "dagger": ("download", "train", "adapter_check")}
+L1_TRAIN_MODES = ("full", "relabel", "dagger")   # spend the training budget: --approved-full, ckpt dir
+L1_SAMPLES = {"full": "R081", "relabel": "R088D", "dagger": "R092"}   # default dataset per mode (runs/<id>)
 L1_GATE2_ARGS = {"gate": [], "recheck": ["--phases", "hf1", "--scope", "hf1", "--run-id", "R082b"],
                  "recheck_mem": ["--phases", "hf1", "--scope", "hf1", "--run-id", "R082c"]}
 L1_DEFAULT_DECLARED = {"gate": 1.0, "recheck": 0.6, "recheck_mem": 0.3,
@@ -256,7 +258,7 @@ L1_DEFAULT_DECLARED = {"gate": 1.0, "recheck": 0.6, "recheck_mem": 0.3,
 # 22 GiB PyTorch budget on the longest samples (R082b G3 INVALID; R082c PASS with offload, E0 report
 # §11); gate / recheck / probe keep sft_l1.json and refuse the flag
 L1_CONFIGS = {"offload": "sft_l1_offload.json", "tiled": "sft_l1_tiled.json"}
-L1_CONFIG_MODES = ("recheck_mem", "full", "relabel")
+L1_CONFIG_MODES = ("recheck_mem", "full", "relabel", "dagger")
 
 
 def check_l1_dataset(samples_dir: Path, expect_run_id: str) -> dict:
@@ -312,7 +314,7 @@ def run_l1(mode: str, *, repo: Path, cache_dir: Path, work_dir: Path, runs_dir: 
     training = repo / "training"
     model_dir = cache_dir / "model" / "Qwen3.5-4B"
     samples_dir = samples_dir or repo / "runs" / L1_SAMPLES.get(mode, "R081")
-    dataset_q = check_l1_dataset(samples_dir, "R088D") if mode == "relabel" else None
+    dataset_q = (check_l1_dataset(samples_dir, L1_SAMPLES[mode]) if mode in ("relabel", "dagger") else None)
     config = training / "configs" / (L1_CONFIGS[l1_config] if l1_config else "sft_l1.json")
     l1_work = work_dir / run_id
     out_dir = run_dir if mode in L1_GATE2_ARGS or mode == "probe" else work_dir / "sft" / f"{run_id}_buyer_full"
@@ -400,14 +402,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--milestone", default=None, choices=[L1_MILESTONE],
                     help="L1: buyer grounding SFT on the lab 3090 (--mode gate = R082, recheck = R082b, "
-                         "recheck_mem = R082c, probe = R082m, full = R083, relabel = R088)")
+                         "recheck_mem = R082c, probe = R082m, full = R083, relabel = R088, dagger = R093)")
     ap.add_argument("--role", default=None, choices=["seller", "buyer"], help="required unless --milestone L1 (buyer)")
     ap.add_argument("--mode", required=True,
-                    choices=["smoke", "full", "gate", "recheck", "recheck_mem", "probe", "relabel"])
+                    choices=["smoke", "full", "gate", "recheck", "recheck_mem", "probe", "relabel", "dagger"])
     ap.add_argument("--l1-config", default=None, choices=sorted(L1_CONFIGS),
                     help="L1 --mode recheck_mem / full only (required there): training/configs/sft_l1_<name>.json")
     ap.add_argument("--samples-dir", default=None,
-                    help="L1 only: samples (default <repo>/runs/R081; --mode relabel: <repo>/runs/R088D)")
+                    help="L1 only: samples (default <repo>/runs/R081; relabel: runs/R088D; dagger: runs/R092)")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--cache-dir", required=True, help="dataset + model download (~9 GB)")
     ap.add_argument("--work-dir", required=True, help="prepared data, adapter, checkpoints, logs")
@@ -451,7 +453,7 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--role is required")
     if a.l1_config is not None:
         ap.error("--l1-config is only for --milestone L1 --mode recheck_mem / full")
-    if a.mode in ("gate", "recheck", "recheck_mem", "probe", "relabel"):
+    if a.mode in ("gate", "recheck", "recheck_mem", "probe", "relabel", "dagger"):
         ap.error(f"--mode {a.mode} is only for --milestone L1")
     if declared is None:
         if a.mode == "full":

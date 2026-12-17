@@ -30,6 +30,12 @@
       "path": "scenarios/generated/items_E6.json",
       "sha256": "sha256:4c0e15ca13315f64f4110a40b56eba5dc3bfb5808fdc601b45998d7cedd24ba2"
     },
+    "E7": {
+      "holdout": false,
+      "kind": "item_list",
+      "path": "scenarios/generated/items_E7.json",
+      "sha256": "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212"
+    },
     "H1": {
       "holdout": true,
       "kind": "item_list",

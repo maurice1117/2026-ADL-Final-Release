@@ -94,7 +94,10 @@ def adapter_paths(repo: Path, r083: Path, r088: Path) -> dict[str, Path]:
 
 
 def register_adapters(base_url: str, paths: dict[str, Path], repo: Path, cache: Path,
-                      shas: dict[str, str]) -> dict[str, Any]:
+                      shas: dict[str, str], adapters: tuple[str, ...] = ADAPTERS,
+                      served: Optional[dict[str, str]] = None) -> dict[str, Any]:
+    """Load every adapter under its served name (renamed with the graded ``lora_rename``); R094 passes its own."""
+    served = served or SERVED
     import yaml
 
     from adlmarket.serving import _http, cached_adapter, served_models
@@ -105,19 +108,19 @@ def register_adapters(base_url: str, paths: dict[str, Path], repo: Path, cache: 
         raise ResearchError(f"vLLM at {base_url} is not reachable: start it first (runbook §7j)")
     out: dict[str, Any] = {"sha256": shas, "paths": {}}
     root = base_url.removesuffix("/v1")
-    for a in ADAPTERS:
-        path = str(cached_adapter(SERVED[a], paths[a], rename, cache))
+    for a in adapters:
+        path = str(cached_adapter(served[a], paths[a], rename, cache))
         out["paths"][a] = path
-        if have.get(SERVED[a]) == path:
+        if have.get(served[a]) == path:
             continue
-        if SERVED[a] in have:
-            _http("POST", f"{root}/v1/unload_lora_adapter", {"lora_name": SERVED[a]}, timeout=60)
-        st, txt = _http("POST", f"{root}/v1/load_lora_adapter", {"lora_name": SERVED[a], "lora_path": path},
+        if served[a] in have:
+            _http("POST", f"{root}/v1/unload_lora_adapter", {"lora_name": served[a]}, timeout=60)
+        st, txt = _http("POST", f"{root}/v1/load_lora_adapter", {"lora_name": served[a], "lora_path": path},
                         timeout=300)
         if st != 200:
-            raise ResearchError(f"loading {SERVED[a]} failed ({st}): {txt[:300]}")
+            raise ResearchError(f"loading {served[a]} failed ({st}): {txt[:300]}")
     have = served_models(base_url) or {}
-    out["loaded"] = all(have.get(SERVED[a]) == out["paths"][a] for a in ADAPTERS)
+    out["loaded"] = all(have.get(served[a]) == out["paths"][a] for a in adapters)
     return out
 
 
@@ -307,6 +310,55 @@ def run_precheck(*, repo: Path, out_dir: Path, dataset: Path, source: Path,
     return rep
 
 
+def generate(todo: list[tuple[str, str, str, int]], *, ctxs: dict[str, TurnCtx], texts: dict[str, str],
+             specs: dict[str, Any], tools: list, client: Any, mf: Any, gp: Path, gens: list[dict[str, Any]],
+             spent: float, budget_gpu_h: float, workers: int, heartbeat_s: float) -> None:
+    """Run the planned (adapter, persona, tid, k) generations, appending each to ``gp`` and ``gens``; stops at the
+    budget cap or after 10 infra failures in a row (raises; rerun with --resume). Shared by R089 and R094."""
+    stop, lock = threading.Event(), threading.Lock()
+
+    def beat() -> None:
+        while not stop.wait(heartbeat_s):
+            with lock:
+                mf.write()
+
+    threading.Thread(target=beat, daemon=True).start()
+    aborted: list[Optional[str]] = [None]
+    consecutive = [0]
+    status = "completed"
+    fh = gp.open("a", encoding="utf-8")
+
+    def work(task: tuple[str, str, str, int]) -> None:
+        if aborted[0] or spent + mf.elapsed_h() > budget_gpu_h:
+            aborted[0] = aborted[0] or f"cap {budget_gpu_h:g} GPU-h reached"
+            return
+        a, p, tid, k = task
+        mf.note_attempt()
+        s = l1eval.seed_of(p, tid, k)
+        r = {"adapter": a, "persona": p, "tid": tid, "k": k, "seed": s,
+             **diag.generate_one(ctxs[tid], texts[p], client, specs[a], tools, s)}
+        with lock:
+            consecutive[0] = consecutive[0] + 1 if r["infra"] else 0
+            if consecutive[0] >= 10:
+                aborted[0] = "10 model calls in a row failed (is vLLM up at --base-url?)"
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+            fh.flush()
+            gens.append(r)
+
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            list(pool.map(work, todo))
+    except KeyboardInterrupt:
+        aborted[0], status = "interrupted by the user", "interrupted"
+    finally:
+        stop.set()
+        fh.close()
+    if aborted[0]:
+        status = "interrupted" if status == "interrupted" else "failed"
+        mf.write(status=status, exit_code=130 if status == "interrupted" else 1)
+        raise ResearchError(f"run stopped: {aborted[0]}; partial generations are in {gp}; rerun with --resume")
+
+
 def build_config(paths: dict[str, Path], *, budget_gpu_h: float) -> Any:
     from .config import parse_config
     return parse_config({
@@ -374,48 +426,8 @@ def run(*, repo: Path, out_dir: Path, dataset: Path, source: Path, runs_dir: Pat
                                 startup_s=startup_min * 60.0, prior=prior, extra=extra, extra_hashes=extra_hashes)
         mf.session.update(vllm_cmd=vllm_cmd)
         mf.write()
-        stop, lock = threading.Event(), threading.Lock()
-
-        def beat() -> None:
-            while not stop.wait(heartbeat_s):
-                with lock:
-                    mf.write()
-
-        threading.Thread(target=beat, daemon=True).start()
-        aborted: list[Optional[str]] = [None]
-        consecutive = [0]
-        status = "completed"
-        fh = gp.open("a", encoding="utf-8")
-
-        def work(task: tuple[str, str, str, int]) -> None:
-            if aborted[0] or spent + mf.elapsed_h() > budget_gpu_h:
-                aborted[0] = aborted[0] or f"cap {budget_gpu_h:g} GPU-h reached"
-                return
-            a, p, tid, k = task
-            mf.note_attempt()
-            s = l1eval.seed_of(p, tid, k)
-            r = {"adapter": a, "persona": p, "tid": tid, "k": k, "seed": s,
-                 **diag.generate_one(ctxs[tid], texts[p], client, specs[a], tools, s)}
-            with lock:
-                consecutive[0] = consecutive[0] + 1 if r["infra"] else 0
-                if consecutive[0] >= 10:
-                    aborted[0] = "10 model calls in a row failed (is vLLM up at --base-url?)"
-                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-                fh.flush()
-                gens.append(r)
-
-        try:
-            with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-                list(pool.map(work, todo))
-        except KeyboardInterrupt:
-            aborted[0], status = "interrupted by the user", "interrupted"
-        finally:
-            stop.set()
-            fh.close()
-        if aborted[0]:
-            status = "interrupted" if status == "interrupted" else "failed"
-            mf.write(status=status, exit_code=130 if status == "interrupted" else 1)
-            raise ResearchError(f"run stopped: {aborted[0]}; partial generations are in {gp}; rerun with --resume")
+        generate(todo, ctxs=ctxs, texts=texts, specs=specs, tools=tools, client=client, mf=mf, gp=gp, gens=gens,
+                 spent=spent, budget_gpu_h=budget_gpu_h, workers=workers, heartbeat_s=heartbeat_s)
         gens.sort(key=lambda r: (r["adapter"], r["persona"], r["tid"], r["k"]))
         gp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in gens), encoding="utf-8")
         mf.write(status="completed", exit_code=0)

@@ -31,7 +31,7 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from . import diag, l1audit
 from .diag import TurnCtx
@@ -52,6 +52,10 @@ EPS = 1e-6
 # label rule -> dataset run id; R088D = contention-aware relabel (plan §7.7, L1_PRE_FREEZE_PRIORITIES §3)
 LABEL_RULES = {"oracle": "R081", "avoid_contested": "R088D"}
 CONTESTED_MAX_STOCK = 1                     # RCA §1.2: "best listing in_stock <= 1" (the avoid<=1 counterfactual)
+# R092 (plan §7.8): R088D + the R088 agents' own contexts of the R091 E7 collection runs (DAgger, one round)
+DAGGER_RUN_ID, DAGGER_BASE_ID, DAGGER_RULE = "R092", "R088D", "avoid_contested"
+DAGGER_OWNER = "R088"                       # meta.owner of the collected rows (the policy that played)
+G0_ENDGAME_WAIT_MIN = Q9_MIN["wait"]        # plan §7.8 G-0: endgame wait labels >= 20 (Q9's wait minimum)
 
 
 # ===================================================================================== labels (§4.2) ===
@@ -171,7 +175,16 @@ def _sample_id(run: str, ctx: TurnCtx) -> str:
     return f"{run}:{ctx.tid}"
 
 
-def build(run_paths: list[Path], repo: Path, label_rule: str = "oracle") -> dict[str, Any]:
+def is_endgame(ctx: TurnCtx, tool: str) -> bool:
+    """plan §7.8: a later turn (not the agent's first decision, when the board can still be empty) whose label is
+    wait, i.e. the training-label oracle has no positive candidate."""
+    return tool == "wait" and ctx.turn_index > 1
+
+
+def build(run_paths: list[Path], repo: Path, label_rule: str = "oracle",
+          keep: Optional[Callable[[str, TurnCtx], bool]] = None, owner_label: Optional[str] = None) -> dict[str, Any]:
+    """``keep(run, ctx)`` restricts the contexts (R092: only the R088 seats); ``owner_label`` replaces meta.owner
+    and adds ``turn_index`` / ``endgame`` to the rows (R092's collected rows only)."""
     from training.marketdata.qwen3_coder import parse_qwen3_coder, render_tool_call
     texts = _persona_texts(repo)
     spec_off, spec_on = specs()
@@ -186,6 +199,8 @@ def build(run_paths: list[Path], repo: Path, label_rule: str = "oracle") -> dict
         run = R["run"]
         tainted = truncated_in_window(R["seq"])
         for ctx in R["ctxs"]:
+            if keep is not None and not keep(run, ctx):
+                continue
             sid = _sample_id(run, ctx)
             e = R["events"][ctx.tid]
             if (f"{ctx.market}/{ctx.agent}", ctx.tick) in tainted:
@@ -222,12 +237,14 @@ def build(run_paths: list[Path], repo: Path, label_rule: str = "oracle") -> dict
             rows.append({"id": sid, "tools": req["tools"], "messages": _dict_args(req["messages"]),
                          "target": target_message(ctx, tool, args),
                          "meta": {"run": run, "market": ctx.market, "agent": ctx.agent,
-                                  "owner": "TA" if ctx.owner == "ta" else "B0", "tick": ctx.tick,
+                                  "owner": owner_label or ("TA" if ctx.owner == "ta" else "B0"), "tick": ctx.tick,
                                   "split": split_of(run, ctx.market), "categories": cats,
                                   "primary": primary_category(cats), "label_tool": tool,
                                   "label_net": round(label_net, 6), "eval_best": round(best, 6),
                                   "label_ties": lo["ties"], "expected_input_tokens": exp,
                                   "recorded_thinking": ctx.owner == "ta",
+                                  **({} if owner_label is None else {
+                                      "turn_index": ctx.turn_index, "endgame": is_endgame(ctx, tool)}),
                                   **({} if label_rule == "oracle" else {
                                       "label_rule": label_rule, "contested": lo["contested"],
                                       "relabeled": lo["relabeled"],
@@ -516,12 +533,83 @@ def compare_base(rows: list[dict[str, Any]], base_rows: list[dict[str, Any]]) ->
     return {**_chk(bad), "targets_changed": changed}
 
 
+def compare_dagger_base(rows: list[dict[str, Any]], base_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Q10 for R092 (plan §7.8): every base (R088D) row is in the dataset unchanged (the whole row); the only other
+    rows are collected ones (meta.owner = DAGGER_OWNER, split train, ids not in the base); ids are unique."""
+    bad: list[str] = []
+    ids = [r["id"] for r in rows]
+    if len(ids) != len(set(ids)):
+        bad.append("duplicate sample ids")
+    have = {r["id"]: r for r in rows}
+    for b in base_rows:
+        if have.get(b["id"]) != b:
+            bad.append(f"{b['id']}: base row missing or changed")
+    base_ids = {b["id"] for b in base_rows}
+    added = [r for r in rows if r["id"] not in base_ids]
+    for r in added:
+        if r["meta"].get("owner") != DAGGER_OWNER or r["meta"]["split"] != "train":
+            bad.append(f"{r['id']}: added row is not a collected {DAGGER_OWNER} train row")
+    return {**_chk(bad), "base_rows": len(base_rows), "added_rows": len(added)}
+
+
+def g0_check(added: list[dict[str, Any]]) -> dict[str, Any]:
+    """plan §7.8 G-0: endgame wait labels among the collected rows >= G0_ENDGAME_WAIT_MIN (Q9's wait minimum)."""
+    n = sum(1 for r in added if r["meta"].get("endgame"))
+    by_run = Counter(r["meta"]["run"] for r in added if r["meta"].get("endgame"))
+    return {"ok": n >= G0_ENDGAME_WAIT_MIN, "endgame_waits": n, "min": G0_ENDGAME_WAIT_MIN,
+            "by_run": dict(sorted(by_run.items())), "failures": 0 if n >= G0_ENDGAME_WAIT_MIN else 1}
+
+
+def build_dagger(base: Path, add_paths: list[Path], repo: Path) -> dict[str, Any]:
+    """R092: the R088D rows unchanged + the R088 seats' contexts of the R091 E7 collection runs, labelled with
+    the R088D rule; personas rotated among the collected rows only (plan §5.1 rule, own strata)."""
+    from . import l1dagger
+    bq = load_base(base)
+    bm = json.loads((base / ("quality.json" if (base / "quality.json").exists() else "manifest.json"))
+                    .read_text(encoding="utf-8"))
+    if bm.get("run_id") != DAGGER_BASE_ID:
+        raise ConfigError(f"{base}: base dataset is {bm.get('run_id')!r}, not {DAGGER_BASE_ID}")
+    prefixes: dict[str, set[str]] = {}
+    for p in add_paths:
+        prefixes[p.name] = set(l1dagger.check_collection_run(p)["agents"])
+    res = build(add_paths, repo, DAGGER_RULE,
+                keep=lambda run, ctx: l1dagger.is_collect_agent(ctx.agent, prefixes.get(run, set())),
+                owner_label=DAGGER_OWNER)
+    base_rows = read_rows(base)
+    added = res["rows"]
+    rows = base_rows + added
+    checks = res["checks"]
+    checks["Q10"] = compare_dagger_base(rows, base_rows)
+    checks["G0"] = g0_check(added)
+    report = distribution(rows)
+    q9 = {c: {"train": report["category_by_split"]["train"].get(c, 0), "min": m,
+              "ok": report["category_by_split"]["train"].get(c, 0) >= m} for c, m in Q9_MIN.items()}
+    checks["Q9"] = {"by_category": q9, "ok": all(v["ok"] for v in q9.values())}
+    if not checks["Q9"]["ok"] and bq["q9_accepted"]:
+        checks["Q9"]["accepted_by_user"] = bq["q9_accepted"]
+    split_mk: dict[str, set] = defaultdict(set)
+    for r in rows:
+        split_mk[r["meta"]["split"]].add(f"{r['meta']['run']}:{r['meta']['market']}")
+    added_report = distribution(added)
+    return {"rows": rows, "checks": checks, "report": report, "base": bq,
+            "split_markets": {k: sorted(v) for k, v in split_mk.items()},
+            "dagger": {"base": str(base).replace("\\", "/"), "add_runs": sorted(prefixes),
+                       "agents": {k: sorted(v) for k, v in prefixes.items()}, "added_rows": len(added),
+                       "added_labels": added_report["labels"].get("train", {}),
+                       "added_categories": added_report["category_by_split"].get("train", {}),
+                       "added_contested": sum(bool(r["meta"].get("contested")) for r in added),
+                       "added_relabeled": sum(bool(r["meta"].get("relabeled")) for r in added),
+                       "endgame_waits": checks["G0"]["endgame_waits"]}}
+
+
 def gate_b(checks: dict[str, Any]) -> dict[str, Any]:
     missing = [c for c in INVALID_CHECKS if c not in checks]
     bad = [c for c in INVALID_CHECKS + RELABEL_CHECKS if c in checks and not checks[c]["ok"]]
     if bad:
         return {"verdict": "INVALID", "failed": bad, "pending": missing}
     limits = []
+    if "G0" in checks and not checks["G0"]["ok"]:
+        return {"verdict": "STOP", "failed": ["G0"], "pending": missing}
     if not checks["Q9"]["ok"]:
         acc = checks["Q9"].get("accepted_by_user")
         if not acc:
@@ -577,7 +665,9 @@ def quality_markdown(q: dict[str, Any]) -> str:
     c, g, rep = q["checks"], q["gate"], q["report"]
     rid = q.get("run_id", RUN_ID)
     L = [f"# {rid} 資料集品質檢查（LoRA L1，CPU）", "",
-         "依計畫 §5（事前登記）。只讀 R011、R045a；未讀 R045b、E4。G-B 只決定是否繼續，不是研究結論。", ""]
+         ("依計畫 §7.8（事前登記）。R088D 原封不動，加上 R091（E7，只當訓練資料）中 R088 席位的情境；"
+          "未讀 R045b、E4–E6。G-B／G-0 只決定是否繼續，不是研究結論。" if "dagger" in q else
+          "依計畫 §5（事前登記）。只讀 R011、R045a；未讀 R045b、E4。G-B 只決定是否繼續，不是研究結論。"), ""]
     if q.get("label_rule", "oracle") != "oracle":
         L += [f"標籤規則：`{q['label_rule']}`（計畫 §7.7）：R081 的標籤是看板 in_stock ≤ {CONTESTED_MAX_STOCK} 的 listing 時，"
               "改標不會被搶的最佳 qty-1 候選（in_stock > 1 的 listing 或給自己的 offer）；沒有正 net 的替代就維持 R081 標籤。"
@@ -599,6 +689,16 @@ def quality_markdown(q: dict[str, Any]) -> str:
         L += [f"| {k} | {v.get('contexts', 0)} | {v.get('contested', 0)} | {v.get('relabeled', 0)} | "
               f"{v.get('contested_no_alternative', 0)} | {v['net_given_up_sum']} | {_f(v['net_given_up_mean'])} |"
               for k, v in q["relabel"].items()]
+        L += ["", "| 檢查 | 結果 |", "|---|---|"]
+    if "dagger" in q:
+        d = q["dagger"]
+        g0 = c.get("G0", {})
+        L += ["", f"## DAgger 補資料（計畫 §7.8）", "",
+              f"- base：`{d['base']}`（原封不動，Q10）；新增 run：{', '.join(d['add_runs'])}；新增 {d['added_rows']} 筆"
+              f"（只收 {DAGGER_OWNER} 的席位）",
+              f"- 新增資料的標籤：{d['added_labels']}；contested {d['added_contested']}、改標 {d['added_relabeled']}",
+              f"- G-0：收尾情境的 wait 標籤 {g0.get('endgame_waits')}（下限 {g0.get('min')}）→ "
+              f"{'通過' if g0.get('ok') else '**不足（STOP）**'}；每個 run {g0.get('by_run')}"]
         L += ["", "| 檢查 | 結果 |", "|---|---|"]
     L += [f"| Q4c 標籤在 evaluation oracle 下 regret > 0 | {c['Q4c']['label_regret_gt0']} / {c['Q4c']['contexts']}（合計 {c['Q4c']['label_regret_sum']}） |",
           f"| Q7 去重 | 移除 {c['Q7']['duplicates_removed']} |",
@@ -629,20 +729,37 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("stage", choices=("build", "tokcheck"))
     ap.add_argument("--runs", nargs="+", default=["runs/R011", "runs/R045a"])
     ap.add_argument("--label-rule", default="oracle", choices=sorted(LABEL_RULES))
-    ap.add_argument("--base", default=None, help="avoid_contested: the R081 dataset dir the samples must equal (Q10)")
-    ap.add_argument("--out", default=None, help="default runs/<R081|R088D> by --label-rule")
+    ap.add_argument("--base", default=None, help="avoid_contested: the R081 dataset dir the samples must equal (Q10); "
+                                                 "with --add-runs: the R088D dataset dir kept unchanged")
+    ap.add_argument("--add-runs", nargs="+", default=None,
+                    help="R092 (plan §7.8): the R091 E7 collection runs whose R088 contexts are added to --base")
+    ap.add_argument("--out", default=None, help="default runs/<R081|R088D|R092>")
     ap.add_argument("--tokenizer", default=MODEL)
     ap.add_argument("--accept-q9", default=None, metavar="NOTE",
                     help="record the user's decision to accept a Q9 shortfall as a limitation (plan §13.3)")
     a = ap.parse_args(argv)
-    run_id = LABEL_RULES[a.label_rule]
+    dagger = bool(a.add_runs)
+    if dagger and a.label_rule != DAGGER_RULE:
+        ap.error(f"--add-runs (R092) uses --label-rule {DAGGER_RULE}")
+    run_id = DAGGER_RUN_ID if dagger else LABEL_RULES[a.label_rule]
     repo, out = Path.cwd(), Path(a.out or f"runs/{run_id}")
     if a.label_rule != "oracle" and a.stage == "build" and not a.base:
-        ap.error("--label-rule avoid_contested needs --base <R081 dataset dir> (Q10)")
+        ap.error("--label-rule avoid_contested needs --base <R081 or R088D dataset dir> (Q10)")
     paths = [Path(p) for p in a.runs]
-    for p in paths:
+    add = [Path(p) for p in (a.add_runs or [])]
+    for p in paths + add:
         l1audit.guard_source(p)
-    if a.stage == "build":
+    if a.stage == "build" and dagger:
+        base = Path(a.base)
+        l1audit.guard_source(base)
+        res = build_dagger(base, add, repo)
+        quality = {"run_id": run_id, "label_rule": a.label_rule, "checks": res["checks"], "report": res["report"],
+                   "split_markets": res["split_markets"], "relabel": relabel_stats(res["rows"]),
+                   "dagger": res["dagger"],
+                   "base": {"dir": str(base).replace("\\", "/"), "files": res["base"]["files"],
+                            "source": res["base"]["source"]}}
+        write_all(out, res["rows"], quality, add, repo, "build", run_id)
+    elif a.stage == "build":
         res = build(paths, repo, a.label_rule)
         quality = {"run_id": run_id, "label_rule": a.label_rule, "checks": res["checks"], "report": res["report"],
                    "split_markets": res["split_markets"]}
@@ -665,10 +782,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             raise ConfigError("transformers is required for tokcheck") from exc
         quality = json.loads((out / "quality.json").read_text(encoding="utf-8"))
         rows = read_rows(out)
-        tk = tokcheck(rows, paths, AutoTokenizer.from_pretrained(a.tokenizer), repo)
+        tk = tokcheck(rows, paths + add, AutoTokenizer.from_pretrained(a.tokenizer), repo)
         quality["checks"].update(tk["checks"])
         quality["tokens"] = tk["tokens"]
-        write_all(out, rows, quality, paths, repo, "tokcheck", quality.get("run_id", run_id))
+        write_all(out, rows, quality, add or paths, repo, "tokcheck", quality.get("run_id", run_id))
     q = json.loads((out / "quality.json").read_text(encoding="utf-8"))
     files = " ".join(f"{n} {v['sha256']}" for n, v in q["files"].items())
     print(f"{q.get('run_id', run_id)} {a.stage}: G-B {q['gate']} | {files}")

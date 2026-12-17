@@ -1,0 +1,43 @@
+# R091 data collection (LoRA L1, plan EXPERIMENT_PLAN_LORA_L1.md §7.8, ticket 10): the R088 adapter plays
+# market seed 3 of E7 (a training-data economy); its own contexts become R092 rows. Not an evaluation.
+#   python -m adlresearch.materialize experiments/R091d_l1_collect.yaml --expect-students 6 --real
+run_id: R091d
+milestone: L1
+hypothesis: >
+  Data collection (plan §7.8, DAgger one round): the contexts R088 reaches on its own, endgame included,
+  labelled with the avoid_contested rule, fill the gap of R081 / R088D (4 endgame contexts in 882).
+baseline: none (data collection; same market design as R088a with B0 on the other seat group)
+variables:
+  - "market seed 3 of E7 (R091a-d use seeds 0-3)"
+metrics:
+  - "endgame contexts of the R088 agents (later turn, no positive candidate) -> G-0 needs >= 20 wait labels"
+success_criteria: >
+  Engineering: 1 market finishes, persona hash verified, infra failures < 1% of focal calls. The rows
+  must pass G-B (R092). No research claim from these runs.
+compute_budget_gpu_h: 1.0   # plan §7.8: 4 x 1.0
+role: buyer
+phase: 2
+item_list:
+  path: scenarios/generated/items_E7.json   # E7: training data only (plan §7.8), never evaluation
+  sha256: "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212"
+rotate: false
+seed: 3
+variants:
+  - name: L1
+    seat_name: SA
+    lora_ref:
+      path: runs/sft/R088_buyer_full/adapter
+      sha256: "sha256:60d70743aa6c72839da0a5eee3ee95ff9c4fb73e2bdd4fe52826fbbfabdf2e0e"
+    persona_ref:
+      path: agents/example_student/buyer/persona_1.md
+      sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"
+    replicas: 3
+  - name: B0
+    seat_name: SB
+    lora_ref:
+      path: agents/example_student/buyer/checkpoint
+      sha256: "sha256:2434a636d5271a625765f47d8c2b70851e68e57e7a7492f8da6af4900d4619c9"
+    persona_ref:
+      path: agents/example_student/buyer/persona_1.md
+      sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"
+    replicas: 3
