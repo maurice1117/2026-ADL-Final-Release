@@ -34,3 +34,5 @@ _Append-only timeline._
 - 2026-12-16 L1：R085 缺貨根因分析（CPU）。L1 的 no_stock 幾乎全是同一 tick 的搶購（75/76），不是模型錯誤；TA buyer 的缺貨率相同。「避開只剩 1 件的最佳 listing」的靜態反事實在 4 份資料中有 3 份 +$42～+$54／agent（動態未驗證）。見 `refine-logs/L1_PRE_FREEZE_PRIORITIES.md`。R086 工程準備完成，未讀 R045b（計畫 §7.6a）。
 - `2026-12-16T19:21:30Z` add_experiment: added exp:r087 [verdict=partial confidence=low]
 - `2026-12-16T19:21:31Z` R087 (L1 market, E5/E6, seat swap) done: floor passed (no_call 0/360), engineering 9/9, 2.769 GPU-h (ledger 10.227/12.0). Seat-balanced L1-B0 E5 +230.5, E6 +55.5 (all 4 runs positive); L1 mean 140.4 vs TA mean 92.5; L1 no_stock 29.9% all same-tick races.
+- `2026-12-17T12:53:24Z` add_experiment: added exp:r088 [verdict=partial confidence=low]
+- `2026-12-17T12:53:24Z` R088 done: G-1 (R089) GO, G-2 floor passed (no_call 0/540), 9/9 engineering. vs R083 in same 6 configs: no_stock 26.9% vs 34.4%, surplus 137.5 vs 137.3 (flat), grade 2.60 vs 2.14. Ledger L1 18.651/25.0.

@@ -1,6 +1,6 @@
 # 09: R088 搶購感知的重新標籤 SFT（GPU，2026-12-17 使用者批准）
 
-**Status:** R088 訓練完成（3.238 GPU-h，val loss 0.011）；R088a–f config 已產生並釘 hash；等 R089（G-1）
+**Status:** done（2026-12-17）。R089 G-1 GO；R088a–f 底線通過；對 R083：no_stock 26.9% vs 34.4%、surplus 137.5 vs 137.3（持平）。Champion 由使用者在 12/19 決定
 **依據：** 計畫 §7.7；`refine-logs/L1_PRE_FREEZE_PRIORITIES.md` §1、§3；R087 缺貨分類
 **使用者決定（2026-12-17）：** 啟動 R088；實驗室 `lab_caps.yaml` 的 L1 上限改為 25.0（使用者自己改）
 
@@ -43,3 +43,9 @@
 1. 解開 `adl_return_r088*`，核對 `runs/R088/manifest.json` 的 adapter hash。
 2. 計算 adapter 目錄 hash（與 R083 的 `4ac4791a…` 同一個函式 `hash_path`），填入 `R088_ADAPTER_SHA256`，`make-r088` 產生 6 個 config，跑測試，commit、push。
 3. 給實驗室指令：G-1 → GO 才 G-2 → 打包。
+
+## 結果（2026-12-17）
+- R089（G-1）：GO，1.134 GPU-h；`runs/R089/summary.md`。contested context 中 R088 改買不會被搶的替代 98.2%（R083 3.5%）；V 1.000（與 R083 相同）。
+- R088a–f（G-2）：底線通過（no_call 0/540）、工程 9/9、4.054 GPU-h；`runs/R088_analysis/summary.md`。
+- 對 R083（同配置、跨 run，描述）：no_stock 26.9% vs 34.4%（5/6 較低）；surplus 137.5 vs 137.3（3/6 較高）；grade 2.60 vs 2.14；R088 在 5/6 run 高於 TA buyer 平均（76.6）。
+- 帳本：L1 18.651／25.0。
