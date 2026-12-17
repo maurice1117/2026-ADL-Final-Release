@@ -658,3 +658,4 @@ commit `e1e3bf6`（`expandable_segments`、吞吐守門、G3 reserved 檢查）�
   - 本機 build（CPU）：train 268／882、val 84／297 筆改標；舊規則重建與 R081 逐筆相同。tokcheck 在實驗室跑。
   - 實驗室 R088D：build hash 與本機相同、tokcheck G-B PASS；第一次 build 因實驗室的 R081 沒有 `quality.json` 而中斷（已修，改讀 manifest，附回歸測試）。R088 訓練 2026-12-17 開始。
   - G-1／G-2 程式（訓練期間寫，未看任何 R088 結果）：`adlresearch/l1gate1.py`（R089）、`l1market --study R088`（R088a–f，`check` 要求 R089 GO；`make-r088` 在 adapter 回來後產生 config 並釘 hash；`analyze` 加上逐 run 對 R083）。用 R084 的生成重算，R083 − B0 與 R084 相同（D −0.278、V +0.122）。
+  - R088 訓練完成（2026-12-17）：367 步、3.238 GPU-h（帳本 13.465／25.0）；val loss 0.196 → 0.011（R083 0.179 → 0.008）；adapter_check ok；safetensors `1ccd7266…ed0e` 與 manifest 一致。實驗室在訓練結束後重開機，不影響結果。目錄 hash `60d70743…2e0e` 釘入 `l1market`，`make-r088` 產生 R088a–f（與 R085／R087 config 只差 adapter 與 run id；dry-run 座位計畫相同）。

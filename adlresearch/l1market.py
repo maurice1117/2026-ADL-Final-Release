@@ -76,7 +76,7 @@ L1_ADAPTER = "runs/sft/R083_buyer_full/adapter"
 L1_ADAPTER_SHA256 = "sha256:4ac4791aa79b90110f91a6c6c96103781e4cdc0ce5a4bae3d9cb2de130f6cf9b"   # R084 manifest
 R088_ADAPTER = "runs/sft/R088_buyer_full/adapter"
 # directory hash of the R088 adapter (as R083's above), pinned after R088 trains; None = not registered yet
-R088_ADAPTER_SHA256: Optional[str] = None
+R088_ADAPTER_SHA256: Optional[str] = "sha256:60d70743aa6c72839da0a5eee3ee95ff9c4fb73e2bdd4fe52826fbbfabdf2e0e"   # R088 lab adapter dir
 REPLICAS = 3
 STUDENTS = len(VARIANTS) * REPLICAS          # 6 focal buyers + 3 TA anchors + 1 TA padding = 10 per market
 MARKETS_PER_RUN = 1
@@ -144,8 +144,9 @@ def require_g1_go(runs_dir: Path) -> dict[str, Any]:
 
 def make_r088_configs(repo_root: Path, adapter_sha: str) -> dict[str, Path]:
     """Write experiments/R088{a..f}_l1_market.yaml from their R085 / R087 base configs: the same file with the
-    header comment rewritten, R083 -> R088 in the body (run id, adapter path, hypothesis / variables text) and the
-    L1 adapter's pinned directory hash replaced. Nothing else changes (check_pair compares)."""
+    header comment rewritten, R083 -> R088 in the body (adapter path, hypothesis / variables text), the base
+    pair's run ids -> the R088 pair's (run_id, baseline / success text) and the L1 adapter's pinned directory
+    hash replaced. Nothing else changes (check_pair compares)."""
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", adapter_sha):
         raise L1MarketError(f"adapter sha must be sha256:<64 hex>, got {adapter_sha!r}")
     out = {}
@@ -154,7 +155,9 @@ def make_r088_configs(repo_root: Path, adapter_sha: str) -> dict[str, Path]:
         head, body = text.split("run_id:", 1)
         if body.count(L1_ADAPTER_SHA256) != 1 or body.count(L1_ADAPTER) != 1:
             raise L1MarketError(f"{base}: expected exactly one R083 adapter path / hash")
-        body = body.replace(L1_ADAPTER_SHA256, adapter_sha).replace(f" {base}\n", f" {rid}\n", 1).replace("R083", "R088")
+        body = body.replace(L1_ADAPTER_SHA256, adapter_sha).replace("R083", "R088")
+        for b, r in R088_BASE.items():          # every run id of the base pair -> the R088 pair (run_id, texts)
+            body = body.replace(r, b)
         eco = economy_of("R088", rid)
         hdr = (f"# R088 G-2 (LoRA L1, plan EXPERIMENT_PLAN_LORA_L1.md §7.7, ticket 09): {base} with the L1 seats on the\n"
                f"# R088 relabel adapter ({eco}). Descriptive; runs only after the R089 G-1 gate is GO\n"

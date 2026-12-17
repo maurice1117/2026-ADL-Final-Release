@@ -784,11 +784,45 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r088*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r088*.tar.gz
 ```
 
-### 7j-2. R089（G-1 離線 gate）與 R088a–f（G-2 市場）——R088 adapter 回來、本機釘好 hash 並 push 之後才給指令
+### 7j-2. R089（G-1 離線 gate）→ GO 才跑 R088a–f（G-2 市場）；計畫 §7.7、ticket 09
 
-- G-1：`python -m adlresearch.l1gate1 prepare|precheck|run`；vLLM 啟動指令同 §7f 第 2 步；`run --r083-adapter ~/adl_work/sft/R083_buyer_full/adapter --r088-adapter ~/adl_work/sft/R088_buyer_full/adapter --budget-gpu-h 2.0 --vllm-cmd "<完整指令>"`。印出 `[r089] G-1 GO|NO-GO|INVALID`。
-- G-1 GO 才跑 G-2：先關掉 G-1 的 vLLM；`mkdir -p runs/sft/R088_buyer_full && cp -rn ~/adl_work/sft/R088_buyer_full/adapter runs/sft/R088_buyer_full/`；`python -m adlresearch.l1market check --study R088`（G-1 不是 GO 時拒絕）；`for r in R088a R088b R088c R088d R088e R088f; do python -m adlresearch.materialize experiments/${r}_l1_market.yaml --expect-students 6 --real || break; done`。
-- 分析與打包：`l1market analyze --study R088`（需要 `runs/R085_analysis`、`runs/R087_analysis`）；`sync pack runs/R089 runs/R088a … runs/R088f --include-transcripts`；複製到 Windows 桌面。
+R088 已完成（3.238 GPU-h；adapter safetensors `1ccd7266…ed0e`，目錄 hash `60d70743…2e0e` 已釘在 `l1market.R088_ADAPTER_SHA256` 與 R088a–f config）。帳本：已用 13.465；R089 宣告 2.0、R088a–f 各宣告 1.0 → 21.465 ≤ 25.0。預估實際：R089 約 1.0、市場約 4.2。
+
+**1. 實驗室 WSL bash：更新、放 adapter、CPU 檢查**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -n "L1:" experiments/lab_caps.yaml
+for r in R089 R088a R088b R088c R088d R088e R088f; do ls runs/$r/manifest.json 2>/dev/null || echo "$r not started"; done
+ls -d runs/R085_analysis runs/R087_analysis runs/R084/prepare.json
+mkdir -p runs/sft/R088_buyer_full && cp -rn ~/adl_work/sft/R088_buyer_full/adapter runs/sft/R088_buyer_full/
+python -m adlresearch.l1gate1 prepare
+python -m adlresearch.l1gate1 precheck
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `prepare` 應印出 `1080 generations ... (R084: same)`；`precheck` 應印出 `precheck PASSED: 120/120 rebuilt == R081`。
+
+**2. 實驗室 WSL bash：G-1（tmux；視窗 1 vLLM，視窗 2 執行）**
+- 視窗 1：與 §7f 第 2 步相同的 vLLM 指令。
+- 視窗 2：`python -m adlresearch.l1gate1 run --r083-adapter ~/adl_work/sft/R083_buyer_full/adapter --r088-adapter ~/adl_work/sft/R088_buyer_full/adapter --budget-gpu-h 2.0 --vllm-cmd "<視窗 1 的完整指令>"`；中斷續跑加 `--resume --vllm-startup-min 0`。
+- 印出 `[r089] G-1 GO|NO-GO|INVALID`。跑完在視窗 1 按 Ctrl-C 關掉 vLLM。
+
+**3. 實驗室 WSL bash：G-1 = GO 才執行（`check` 在 G-1 不是 GO 時拒絕）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.l1market check --study R088 && for r in R088a R088b R088c R088d R088e R088f; do python -m adlresearch.materialize experiments/${r}_l1_market.yaml --expect-students 6 --real || break; done
+```
+
+**4. 實驗室 WSL bash：分析、打包、複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+ls runs/R088f/manifest.json 2>/dev/null && python -m adlresearch.l1market analyze --study R088
+python -m adlresearch.sync pack runs/R089 $(ls -d runs/R088[a-f] 2>/dev/null) --include-transcripts --out ~/adl_return_r089.tar.gz
+tar czf ~/adl_return_r089_files.tar.gz -C runs R089 $(cd runs && ls -d R088[a-f] R088_analysis 2>/dev/null)
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r089*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r089*.tar.gz
+```
 
 ## 8. R090（Seller V1：seller persona 的離線單步重播；計畫 `refine-logs/EXPERIMENT_PLAN_SELLER_V1.md`、ticket 05；里程碑 `SR-V1`，上限 1.5 GPU-h）
 

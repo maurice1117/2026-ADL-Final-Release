@@ -324,6 +324,9 @@ def test_r088_registered_design():
             bst = "R085" if ba.startswith("R085") else "R087"
             assert lm.STUDIES[bst][eco] == (ba, bb)
     assert lm.R088_ADAPTER == "runs/sft/R088_buyer_full/adapter"
+    # pinned 2026-12-17 from the returned adapter: hash_path(runs/sft/R088_buyer_full/adapter); its
+    # adapter_model.safetensors = 1ccd7266..ed0e = runs/R088/manifest.json artifact_hashes.adapter
+    assert lm.R088_ADAPTER_SHA256 == "sha256:60d70743aa6c72839da0a5eee3ee95ff9c4fb73e2bdd4fe52826fbbfabdf2e0e"
 
 
 def test_make_r088_configs_change_only_the_l1_adapter(tmp_path, monkeypatch):
@@ -332,7 +335,8 @@ def test_make_r088_configs_change_only_the_l1_adapter(tmp_path, monkeypatch):
         lm.make_r088_configs(root, "sha256:short")
     paths = lm.make_r088_configs(root, FAKE_SHA)
     assert sorted(paths) == sorted(lm.R088_BASE)
-    with pytest.raises(lm.L1MarketError, match="not registered"):          # hash constant still None
+    monkeypatch.setattr(lm, "R088_ADAPTER_SHA256", None)
+    with pytest.raises(lm.L1MarketError, match="not registered"):          # hash constant not set
         lm.check_study(root, "R088")
     monkeypatch.setattr(lm, "R088_ADAPTER_SHA256", FAKE_SHA)
     out = lm.check_study(root, "R088")
@@ -341,10 +345,13 @@ def test_make_r088_configs_change_only_the_l1_adapter(tmp_path, monkeypatch):
         c88 = lm.load_pair(root, {rid: f"experiments/{rid}_l1_market.yaml"})[rid].model_dump(mode="json")
         c83 = lm.load_pair(REPO, {base: f"experiments/{base}_l1_market.yaml"})[base].model_dump(mode="json")
         assert c88["run_id"] == rid
+        txt = (root / f"experiments/{rid}_l1_market.yaml").read_text(encoding="utf-8").split("run_id:", 1)[1]
+        body = "\n".join(x.split("#")[0] for x in txt.splitlines())            # YAML values, comments dropped
+        assert not any(b in body for b in lm.R088_BASE.values()) and "R083" not in body   # no base ids left
         l1 = next(v for v in c88["variants"] if v["name"] == "L1")
         assert l1["lora_ref"] == {"path": lm.R088_ADAPTER, "sha256": FAKE_SHA}
         for c in (c88, c83):
-            for k in ("run_id", "hypothesis", "variables"):
+            for k in ("run_id", "hypothesis", "variables", "baseline", "success_criteria"):
                 c.pop(k)
             next(v for v in c["variants"] if v["name"] == "L1").pop("lora_ref")
         assert c88 == c83                                                   # nothing else differs

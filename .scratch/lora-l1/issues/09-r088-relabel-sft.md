@@ -1,6 +1,6 @@
 # 09: R088 搶購感知的重新標籤 SFT（GPU，2026-12-17 使用者批准）
 
-**Status:** R088 訓練中（2026-12-17）；G-1（R089）與 G-2（R088a–f）程式完成，等 adapter 回來後釘 hash、產生 G-2 config
+**Status:** R088 訓練完成（3.238 GPU-h，val loss 0.011）；R088a–f config 已產生並釘 hash；等 R089（G-1）
 **依據：** 計畫 §7.7；`refine-logs/L1_PRE_FREEZE_PRIORITIES.md` §1、§3；R087 缺貨分類
 **使用者決定（2026-12-17）：** 啟動 R088；實驗室 `lab_caps.yaml` 的 L1 上限改為 25.0（使用者自己改）
 
