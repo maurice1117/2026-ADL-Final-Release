@@ -476,3 +476,14 @@ def test_endgame_stats_on_r088f():
     assert lm.endgame_stats(REPO / "runs/R088f", m) == {
         "L1": {"endgame_turns": 17, "wait": 0, "buy_zero_utility": 10},
         "B0": {"endgame_turns": 8, "wait": 7, "buy_zero_utility": 1}}
+
+
+def test_committed_r093_configs_pin_the_lab_adapter(tmp_path):
+    """R093 adapter dir hash computed 2026-12-19 with hashing.hash_dir on the returned adapter (same method that
+    reproduces R088's pinned 60d70743...2e0e); the committed R093a/b are exactly make_r093_configs' output."""
+    assert lm.R093_ADAPTER_SHA256 == "sha256:a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"
+    (tmp_path / "experiments").mkdir()
+    for base in lm.R093_BASE.values():
+        shutil.copy(REPO / f"experiments/{base}_l1_market.yaml", tmp_path / f"experiments/{base}_l1_market.yaml")
+    for rid, p in lm.make_r093_configs(tmp_path, lm.R093_ADAPTER_SHA256).items():
+        assert p.read_text(encoding="utf-8") == (REPO / f"experiments/{rid}_l1_market.yaml").read_text(encoding="utf-8")

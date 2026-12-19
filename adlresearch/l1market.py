@@ -90,7 +90,7 @@ B0_ADAPTER = "agents/example_student/buyer/checkpoint"       # identity LoRA (B0
 B0_ADAPTER_SHA256 = "sha256:2434a636d5271a625765f47d8c2b70851e68e57e7a7492f8da6af4900d4619c9"
 R093_ADAPTER = "runs/sft/R093_buyer_full/adapter"
 # directory hash of the R093 adapter, pinned after R093 trains; None = not registered yet (check refuses)
-R093_ADAPTER_SHA256: Optional[str] = None
+R093_ADAPTER_SHA256: Optional[str] = "sha256:a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"   # R093 lab adapter dir
 REPLICAS = 3
 STUDENTS = len(VARIANTS) * REPLICAS          # 6 focal buyers + 3 TA anchors + 1 TA padding = 10 per market
 MARKETS_PER_RUN = 1
