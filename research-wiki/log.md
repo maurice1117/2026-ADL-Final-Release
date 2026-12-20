@@ -36,3 +36,5 @@ _Append-only timeline._
 - `2026-12-16T19:21:31Z` R087 (L1 market, E5/E6, seat swap) done: floor passed (no_call 0/360), engineering 9/9, 2.769 GPU-h (ledger 10.227/12.0). Seat-balanced L1-B0 E5 +230.5, E6 +55.5 (all 4 runs positive); L1 mean 140.4 vs TA mean 92.5; L1 no_stock 29.9% all same-tick races.
 - `2026-12-17T12:53:24Z` add_experiment: added exp:r088 [verdict=partial confidence=low]
 - `2026-12-17T12:53:24Z` R088 done: G-1 (R089) GO, G-2 floor passed (no_call 0/540), 9/9 engineering. vs R083 in same 6 configs: no_stock 26.9% vs 34.4%, surplus 137.5 vs 137.3 (flat), grade 2.60 vs 2.14. Ledger L1 18.651/25.0.
+- `2026-12-20T07:50:44Z` add_experiment: added exp:r093 [verdict=partial confidence=low]
+- `2026-12-20T07:50:55Z` R093 done: R094 G-1 GO (endgame D_gen R093 0.000 vs R088 0.395), R093a/b floor passed, in-market endgame zero-utility buys 0 vs 18 for R088e/f. Checkpoint 2 calibration (GRADE_ESTIMATION_REPORT §00): P2 full needs $229, P1 $294; R093 + B0 seller est. ~41/80 code points. Ledger L1 28.946/33.0.
