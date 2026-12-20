@@ -981,3 +981,59 @@ Copy-Item runs/R090/summary.json runs/R090/summary_lab.json
 - `compare` 應印 `IDENTICAL`（同樣的 `generations.jsonl`、同樣的 seed 20261213）。不同就先回報，不要用任一份下結論。
 - 本機會用本機的 `runs/R010` 重建 context；`summarize` 不需要 GPU、`lab_caps.yaml` 或 tokenizer。
 - 判定與組合照 `summary.md` 最後的「判定」與「組合」；**不得**在看到結果後改指標、容忍值或判定規則（§5–§6 已登記）。INVALID 要修好工程問題再重跑（12/17 前）；來不及就 B0 × 3。
+
+## 9. R095（buyer 校正）與 R096（seller persona pilot）（計畫 `refine-logs/EXPERIMENT_PLAN_NEXT_PHASE_01.md` §1、§2；ticket `.scratch/next-phase/issues/04`）——2026-12-21 使用者核准
+
+- **R095a／b**：R093a／b 的配置，item 檔換成 E1；里程碑 `NP-CAL`（上限 2.0）。每個 run 的 config 宣告 1.0，合計 2.0 ≤ 2.0；預估實際約 1.3–1.5。分段 gate：無（低於 2 GPU-h，兩場是一組席位交換）。底線：R093 的 no_call ≤ 20%。
+- **R096**：5 個 seller 席位（S-B0、S-B0t、S-A、S-B、S-C，identity LoRA）× 10 個公開 TA buyer，E1、Phase 1、`ta_anchors: false`、5 次 rotation；里程碑 `NP-SELLER`（上限 4.5）。config 宣告 4.5；`--resume` 時自己已用的時數不重複計入。預估實際 3.3–4.0。**分段 gate：有**（計畫 §2.5，看結果前已登記）：先跑 rotation 0，`sellermarket analyze --gate` 判 GO／NO-GO／INVALID；GO 才 `--resume`。
+- `materialize` 沒有 `--budget-gpu-h` 旗標，宣告值是 config 的 `compute_budget_gpu_h`；上限讀 `experiments/lab_caps.yaml`。**`NP-CAL: 2.0`、`NP-SELLER: 4.5` 要由使用者在實驗室機的 `lab_caps.yaml` 加上**（該檔在實驗室有未 commit 的本地修改，repo 的 commit 不動它，避免 checkout 衝突）。
+- 引擎自己啟動 vLLM；開始前 GPU 必須是空的。**不讀 R045b。**
+
+**1. 實驗室 WSL bash：更新程式碼、CPU 檢查（不耗 GPU），貼回輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -nE "L1:|NP-CAL:|NP-SELLER:" experiments/lab_caps.yaml
+for r in R095a R095b R096; do grep -E '"status"|"gpu_h"' runs/$r/manifest.json 2>/dev/null || echo "$r not started"; done
+mkdir -p runs/sft/R093_buyer_full && cp -rn ~/adl_work/sft/R093_buyer_full/adapter runs/sft/R093_buyer_full/
+python -m adlresearch.l1market check --study R095
+python -m adlresearch.sellermarket check
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `grep` 沒印出 `NP-CAL`、`NP-SELLER` 兩行時，使用者自己在 `milestones:` 底下加上 `  NP-CAL: 2.0` 與 `  NP-SELLER: 4.5`（兩個空格縮排）。
+- 預期：`[r095] E1 pair OK: ...`、`[r096] config OK; 5 markets (rotations 0-4), 5 seller seats + 10 TA buyers each, no TA seller; ...`。
+
+**2. 實驗室 WSL bash：R095a、R095b（tmux `np`；各約 0.6–0.75 h）**
+```bash
+tmux new -s np
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R095a_l1_market.yaml --expect-students 6 --real && python -m adlresearch.materialize experiments/R095b_l1_market.yaml --expect-students 6 --real
+python -m adlresearch.l1market analyze --study R095
+```
+- 中斷後續跑：把該 run 的 `--real` 換成 `--resume`。回到視窗：`tmux attach -t np`。
+
+**3. 實驗室 WSL bash：R096 rotation 0 與 gate（約 0.65–0.8 h），貼回 gate 輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R096_seller_persona.yaml --expect-students 5 --real --stop-after-markets 1
+python -m adlresearch.sellermarket analyze --gate
+```
+- GO → 第 4 步；NO-GO → 停，直接到第 5 步打包並回報；INVALID → 貼回訊息，修好再跑。GO 不代表 persona 有效，NO-GO 不代表無效。
+
+**4. 實驗室 WSL bash：R096 其餘 4 次 rotation（只在 GO 時；約 2.6–3.2 h）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R096_seller_persona.yaml --expect-students 5 --resume
+python -m adlresearch.sellermarket analyze
+```
+
+**5. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R095a runs/R095b runs/R096 --include-transcripts --out ~/adl_return_r096.tar.gz
+tar czf ~/adl_return_r096_files.tar.gz -C runs $(cd runs && ls -d R095a R095b R095_analysis R096 R096_gate R096_analysis 2>/dev/null)
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r096*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r096*.tar.gz
+```
+- 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 60 分鐘 → 停下回報。
