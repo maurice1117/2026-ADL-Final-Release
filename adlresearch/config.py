@@ -77,6 +77,16 @@ class ExperimentConfig(BaseModel):
     variants: Annotated[list[Variant], Field(min_length=1)]
     # explicit opt-in required to use a holdout item list (AGENTS.md #10)
     allow_holdout: bool = False
+    # Optional override of the economy copy's ``ta_anchors`` (None = the base economy's value, today's behaviour).
+    # False: no TA seller anchors play among the students (R096 needs 5 student sellers alone in a market).
+    ta_anchors: bool | None = None
+
+    def model_dump(self, *args, **kwargs):
+        """An unset ``ta_anchors`` is left out, so configs written before the field keep their dump and hash."""
+        d = super().model_dump(*args, **kwargs)
+        if d.get("ta_anchors") is None:
+            d.pop("ta_anchors", None)
+        return d
 
     @field_validator("variables", "metrics", mode="before")
     @classmethod

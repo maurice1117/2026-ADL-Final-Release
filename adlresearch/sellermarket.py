@@ -1,0 +1,554 @@
+"""R096 (NEXT_PHASE_01 plan §2, ticket 03): seller persona pilot in the market. Config rules, CPU checks, the
+seller-in-market analysis and the rotation-0 stage gate.
+
+Design (plan §2.2, decided 2026-12-21 with ``ta_anchors: false``): 5 seller seats on the identity LoRA that differ only
+in persona (S-B0 = official persona_1, S-B0t = persona_2, S-A / S-B = E1 price table at 0.79 / 0.70 x value, S-C = no
+table), 10 public TA buyers, Phase 1, E1, ``rotate: true`` -> 5 markets (rotation 0-4), each seat holds a different
+stock group in each rotation. No TA seller plays, so there are no TA anchors, no standings and **no grade**: this
+module never reads ``standings.json``.
+
+    python -m adlresearch.sellermarket check                         # CPU: config + persona hashes + seat plan + stock groups
+    python -m adlresearch.sellermarket analyze --gate                # rotation 0 only -> GO / NO-GO / INVALID (plan §2.5)
+    python -m adlresearch.sellermarket analyze                       # all 5 rotations (needs a completed run)
+    python -m adlresearch.sellermarket analyze --runs-dir tmp/x --allow-mock --out tmp/x/analysis   # mock smoke test
+
+Run it with ``python -m adlresearch.materialize experiments/R096_seller_persona.yaml --expect-students 5 --real
+--stop-after-markets 1`` (rotation 0), analyze --gate, and only on GO continue with ``--resume``.
+
+Definitions are reused, never redefined: M1, M2, X1, X2 and the helpers they need come from
+``adlresearch.seller_replay`` (Seller V1 §5), applied to the market's own decisions (``score_row``). A decision is a
+turn that reached the model (not a forced wait after the round's token budget, not an infrastructure failure).
+``no_call`` = a decision without a tool call (it is also counted in X2, as in Seller V1 §5.2).
+New here, descriptive only: target-price match rate, profit, units, profit per unit, the share of the gain the seller
+kept, the gain-weighted mean tick of the first listing, the tool mix, and the paired tested - S-B0 profit by rotation.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Optional
+
+from . import explore as ex
+from . import seller_replay as sr
+from .config import ExperimentConfig, config_hash, load_config
+from .errors import ResearchError
+from .hashing import hash_path
+
+RUN_ID = "R096"
+CONFIG_PATH = "experiments/R096_seller_persona.yaml"
+MILESTONE = "NP-SELLER"
+E1_PATH = "scenarios/public/items_example.json"
+E1_SHA256 = "sha256:9b3cdca437c97b2f673659d6cbfcb3dd7a4214b06de91daedb428aa7d958eb3c"
+SELLER_LORA = "agents/example_student/seller/checkpoint"
+# variant -> (seat id, persona file, frozen registry name or None for the official example personas)
+VARIANTS = {
+    "S-B0": ("SB0", "agents/example_student/seller/persona_1.md", None),
+    "S-B0t": ("SB0t", "agents/example_student/seller/persona_2.md", None),
+    "S-A": ("SPA", "personas/np_sp_a.md", "np_sp_a"),
+    "S-B": ("SPB", "personas/np_sp_b.md", "np_sp_b"),
+    "S-C": ("SPC", "personas/np_sp_c2.md", "np_sp_c2"),
+}
+BASELINE = "S-B0"
+TESTED = ("S-A", "S-B", "S-C")
+N_SELLERS, N_BUYERS, N_ROTATIONS = 5, 10, 5            # plan §2.2
+DECISIONS_PER_SELLER_MARKET = 30                       # 5 rounds x 6 turns (plan §2.5: "每個 seller 30 個決策")
+NO_CALL_MAX = 0.20                                     # plan §2.5 (M4 gate floor)
+TOL_PP = 0.02                                          # X1, X2: tested - S-B0 <= +2 percentage points (plan §2.5)
+INFRA_MAX = 0.01
+TARGET_TOL = 0.02                                      # target-price match: within 2% (plan §2.4)
+EPS = 1e-9
+GATE_ROTATION = 0
+NO_GRADE = "R096 沒有 TA 錨點（ta_anchors: false，沒有 TA seller），grade 不適用；本模組不讀 standings。"
+DISCLAIMER = ("探索性 pilot（計畫 §2.5：分段 gate 只決定要不要繼續花 GPU）：GO 不代表 persona 有效，NO-GO 不代表無效，"
+              "都不是研究結論。利潤、目標價符合率只描述；每個 persona 只有 5 個 agent-market，不做檢定。")
+LIMITS = [
+    "5 個 seller 同場、互相競爭；結果只在這個組合下成立，兩個 B0 會以 list price 搶走部分銷量。",
+    "對手是公開 TA buyer（thinking 開），不是正式評分的 TA；E1 是公開範例 economy，persona 的價格表就是為它寫的。",
+    "沒有 TA seller 錨點，所以沒有 grade；利潤是單一市場的原始值，seller 的市場間 SD 約 $124。",
+    "「目標價符合率」只描述 persona 是否被照做（價格在目標價 ±2% 內），不是門檻；SP-C 降價後的價格不在原目標價附近。",
+    "X1／X2／M1／M2 沿用 Seller V1 §5 的定義，單位是市場中的決策（每個 seller 每個市場最多 30 個），不是離線重播的 context。",
+]
+
+
+class SellerMarketError(ResearchError):
+    pass
+
+
+# ======================================================================================= config / check ===
+
+def load_r096(repo_root: Path, path: str = CONFIG_PATH) -> ExperimentConfig:
+    return load_config(repo_root / path)
+
+
+def check_config(cfg: ExperimentConfig, repo_root: Path, registry_path: Optional[Path] = None) -> dict[str, Any]:
+    """The design rules of §2.2 / §2.3 on the config; raises listing every problem."""
+    from .registry import FrozenRegistry
+    reg = FrozenRegistry(registry_path or repo_root / "experiments/frozen_registry.json", base_dir=repo_root)
+    problems: list[str] = []
+    if cfg.run_id != RUN_ID or cfg.milestone != MILESTONE:
+        problems.append(f"run_id/milestone must be {RUN_ID}/{MILESTONE}, got {cfg.run_id}/{cfg.milestone}")
+    if (cfg.role, cfg.phase, cfg.rotate, cfg.seed) != ("seller", 1, True, 0):
+        problems.append(f"must be seller, phase 1, rotate true, seed 0, got {(cfg.role, cfg.phase, cfg.rotate, cfg.seed)}")
+    if cfg.ta_anchors is not False:
+        problems.append("ta_anchors must be false (else the engine adds 3 TA sellers: 10 markets, not 5)")
+    if cfg.item_list.path != E1_PATH or cfg.item_list.sha256 != E1_SHA256 or hash_path(repo_root / E1_PATH) != E1_SHA256:
+        problems.append(f"item list must be {E1_PATH} pinned {E1_SHA256}")
+    if cfg.allow_holdout:
+        problems.append("allow_holdout must stay false")
+    by = {v.name: v for v in cfg.variants}
+    if sorted(by) != sorted(VARIANTS) or len(cfg.variants) != N_SELLERS:
+        problems.append(f"variants must be {list(VARIANTS)}, got {[v.name for v in cfg.variants]}")
+    for name, (seat, pfile, reg_name) in VARIANTS.items():
+        v = by.get(name)
+        if v is None:
+            continue
+        if v.replicas != 1 or (v.seat_name or v.name) != seat:
+            problems.append(f"{name}: replicas 1 and seat {seat} expected")
+        if v.lora_ref.path != SELLER_LORA or v.lora_ref.sha256 != hash_path(repo_root / SELLER_LORA):
+            problems.append(f"{name}: LoRA must be the identity adapter {SELLER_LORA} pinned by its hash")
+        if v.persona_ref.path != pfile or v.persona_ref.sha256 != hash_path(repo_root / pfile):
+            problems.append(f"{name}: persona must be {pfile} pinned by its hash")
+        if reg_name is not None:
+            e = reg.entries.get(reg_name)
+            if not e or e["kind"] != "persona" or e["path"] != pfile or e["sha256"] != v.persona_ref.sha256:
+                problems.append(f"{name}: {pfile} is not frozen as {reg_name} with the pinned hash")
+    if problems:
+        raise SellerMarketError(f"{RUN_ID} config rules: " + "; ".join(problems))
+    return {"ok": True, "config_hash": config_hash(cfg)}
+
+
+def seat_plan_problems(plan: list[dict[str, Any]]) -> list[str]:
+    """§2.2 / §2.5 on an engine plan [{market, sellers, buyers}]: 5 markets (rotation 0-4), each with exactly the 5
+    seller seats and 10 TA buyers, no TA seller."""
+    out: list[str] = []
+    seats = sorted(s for s, _, _ in VARIANTS.values())
+    if len(plan) != N_ROTATIONS:
+        out.append(f"{len(plan)} markets, expected {N_ROTATIONS}")
+    if sorted(p["market"] for p in plan) != [f"e0_m0_r{k}" for k in range(N_ROTATIONS)]:
+        out.append(f"markets are {sorted(p['market'] for p in plan)}, expected rotations 0-{N_ROTATIONS - 1}")
+    for p in plan:
+        got = sorted(re.sub(r"_r\d+_seller_p\d+$", "", s) for s in p["sellers"])
+        if got != seats:
+            out.append(f"{p['market']}: seller seats {got}, expected {seats}")
+        if len(p["buyers"]) != N_BUYERS or not all(b.startswith("ta_buyer") for b in p["buyers"]):
+            out.append(f"{p['market']}: {len(p['buyers'])} buyers, expected {N_BUYERS} public TA buyers")
+    return out
+
+
+def stock_groups_problems(stocks: dict[str, dict[str, dict[str, int]]]) -> list[str]:
+    """stocks[seat][market] = the seat's stock at the start. Each seat must hold N_ROTATIONS different stock
+    groups over the rotations, and each market N_SELLERS different ones."""
+    out = []
+    for seat, per in sorted(stocks.items()):
+        if len({json.dumps(v, sort_keys=True) for v in per.values()}) != N_ROTATIONS:
+            out.append(f"{seat}: fewer than {N_ROTATIONS} different stock groups over {sorted(per)}")
+    markets = sorted({m for per in stocks.values() for m in per})
+    for m in markets:
+        if len({json.dumps(per[m], sort_keys=True) for per in stocks.values()}) != N_SELLERS:
+            out.append(f"{m}: the {N_SELLERS} seats do not hold {N_SELLERS} different stock groups")
+    return out
+
+
+def stock_groups_of_run(run_dir: Path) -> dict[str, dict[str, dict[str, int]]]:
+    """seat -> market -> stock at the start, from the recorded ``agents.jsonl`` situations."""
+    out: dict[str, dict[str, dict[str, int]]] = defaultdict(dict)
+    for mdir in sorted(p for p in (run_dir / "markets").iterdir() if p.is_dir()):
+        for a in ex._jsonl(mdir / "agents.jsonl"):
+            if a.get("role") == "seller" and not str(a["agent"]).startswith("ta_"):
+                stock = {p: int(n) for p, n in (a["situation"].get("your_stock") or {}).items() if int(n or 0) > 0}
+                out[str(a["owner"]).split("_")[0]][mdir.name] = stock
+    return dict(out)
+
+
+def check(repo_root: Path, registry_path: Optional[Path] = None, scratch: str = "tmp/sellermarket_check") -> dict[str, Any]:
+    """CPU: config rules, engine dry-run seat plan, and (one mock-LLM engine run, seconds) the stock groups."""
+    import shutil
+    from .budget import BudgetLedger
+    from .launch import check_launch
+    from . import materialize as mz
+    from .registry import FrozenRegistry
+    cfg = load_r096(repo_root)
+    rules = check_config(cfg, repo_root, registry_path)
+    reg = FrozenRegistry(registry_path or repo_root / "experiments/frozen_registry.json", base_dir=repo_root)
+    sc = repo_root / scratch
+    shutil.rmtree(sc, ignore_errors=True)
+    plan = check_launch(cfg, ledger=BudgetLedger(sc / "ledger"), registry=reg, base_dir=repo_root)
+    out_root = f"{scratch}/materialized"
+    res = mz.run_all(cfg, plan, repo_root=repo_root, runs_dir=sc / "runs", out_root=out_root,
+                     expect_students=N_SELLERS)
+    try:
+        seat_problems = seat_plan_problems(res["seats"]["plan"])
+        stocks = stock_groups_of_run(Path(res["run_dir"]))
+        stock_problems = stock_groups_problems(stocks)
+        if seat_problems or stock_problems:
+            raise SellerMarketError(f"{RUN_ID} seat plan: " + "; ".join(seat_problems + stock_problems))
+        return {**rules, "markets": len(res["seats"]["plan"]), "expected": res["seats"]["expected"],
+                "plan": res["seats"]["plan"], "stock_groups": {s: len(v) for s, v in stocks.items()},
+                "distinct_stock_groups_per_seat": {
+                    s: len({json.dumps(x, sort_keys=True) for x in v.values()}) for s, v in stocks.items()}}
+    finally:
+        shutil.rmtree(sc, ignore_errors=True)
+
+
+# ============================================================================================ analysis ===
+
+def _cents(x: Any) -> int:
+    return round(float(x) * 100)
+
+
+def parse_table(persona_text: str) -> dict[str, tuple[int, int]]:
+    """{product: (cost cents, board price cents)} from a persona's PRICE TABLE (empty for personas without one)."""
+    return {pid: (_cents(c), _cents(p)) for pid, c, p in
+            re.findall(r"(P\d+) cost (\d+(?:\.\d+)?) -> (\d+(?:\.\d+)?)", persona_text)}
+
+
+def target_price_cents(variant: str, persona_text: str, pid: str, cost_cents: int, list_cents: int
+                       ) -> Optional[int]:
+    """The price the persona prescribes for a first listing: the table price when the cost matches (rule 1), else
+    1.5 x list price (rule 2). None for the official example personas (they prescribe nothing)."""
+    if variant not in ("S-A", "S-B", "S-C"):
+        return None
+    row = parse_table(persona_text).get(pid)
+    if row is not None and row[0] == cost_cents:
+        return row[1]
+    return round(1.5 * list_cents)
+
+
+def matches_target(price_cents: int, target_cents: Optional[int]) -> Optional[bool]:
+    if target_cents is None:
+        return None
+    return abs(price_cents - target_cents) <= TARGET_TOL * target_cents + EPS
+
+
+def _seat_of(agent: str) -> str:
+    return agent.split("_")[0]
+
+
+def _variant_of_seat(seat: str) -> Optional[str]:
+    return next((v for v, (s, _, _) in VARIANTS.items() if s == seat), None)
+
+
+def decisions_of(events: list[dict[str, Any]], agent: str, agents: dict[str, dict[str, Any]]
+                 ) -> list[dict[str, Any]]:
+    """One row per seller turn of ``agent``: the seller_replay scores of the action (M1, M2, X1, X2) plus turn flags.
+    The observation gets the same-tick stock restore the Seller V1 loader applies (plan §12 revision 3)."""
+    ag = agents[agent]
+    sit = ag["situation"]
+    restore = sr.same_tick_sales(events)
+    seen: set[Any] = set()
+    out = []
+    for i, e in enumerate(events):
+        if e.get("type") != "turn" or e.get("role") != "seller" or e.get("agent") != agent:
+            continue
+        llm = e.get("llm") or {}
+        outcome = llm.get("outcome")
+        forced = outcome == "round_budget_used"
+        infra = outcome not in (None, "accepted") and not forced
+        decision = not forced and not infra
+        obs = sr.restore_stock(e["observation"], restore.get(i, {}))
+        stock = (obs.get("you") or {}).get("stock") or {}
+        never = frozenset(p for p, n in stock.items() if int(n or 0) > 0 and p not in seen)
+        groups = frozenset({"G-all"} | ({"G-unlisted"} if never else set()))
+        c = SimpleNamespace(ctx=SimpleNamespace(obs=obs, agent=agent), situation=sit, groups=groups,
+                            never_listed=never, tid=f"{agent}/{e.get('tick')}")
+        row = {"tool": e.get("tool"), "args": e.get("args") if isinstance(e.get("args"), dict) else {},
+               "persona": agent, "k": 0, "infra": infra, "usage": llm.get("usage"), "tid": c.tid}
+        sc = sr.score_row(c, row) if decision else {}
+        res = e.get("result") if isinstance(e.get("result"), dict) else {}
+        out.append({"tick": e.get("tick"), "round": e.get("round"), "tool": e.get("tool"), "args": row["args"],
+                    "decision": decision, "forced": forced, "infra": infra, "ok": bool(res.get("ok")),
+                    "no_call": int(decision and not e.get("tool")),
+                    **{k: sc.get(k) for k in ("m1", "m2", "m2_status", "x1", "x2")}})
+        if e.get("tool") == "set_price" and res.get("ok"):
+            seen.add(row["args"].get("product_id"))
+    return out
+
+
+def seat_market_record(mdir: Path, agent: str, variant: str, persona_text: str) -> dict[str, Any]:
+    """Everything §2.4 asks for, for one seller in one market."""
+    agents = {a["agent"]: a for a in ex._jsonl(mdir / "agents.jsonl")}
+    events = ex._jsonl(mdir / "events.jsonl")
+    fin = json.loads((mdir / "final.json").read_text(encoding="utf-8"))
+    seller = next(s for s in fin["sellers"] if s["id"] == agent)
+    prods = {p["product_id"]: p for p in fin["schema"]["products"]}
+    val = {pid: round(p["utility"][0] * 100) for pid, p in prods.items()}
+    rows = decisions_of(events, agent, agents)
+    dec = [r for r in rows if r["decision"]]
+    scored = [r["m2"] for r in dec if r["m2_status"] == "scored" and r["m2"] is not None]
+    trades = [t for t in fin["trades"] if t["seller"] == agent]
+    units = sum(t["qty"] for t in trades)
+    profit = seller["revenue"] - seller["cost_of_sold"]
+    gain_sold = sum((val[t["product"]] - seller["cost"][t["product"]]) * t["qty"] for t in trades)
+    init = {p: q for p, q in seller["initial_stock"].items() if q > 0}
+    first: dict[str, int] = {}
+    for r in rows:
+        if r["tool"] == "set_price" and r["ok"]:
+            first.setdefault(r["args"].get("product_id"), int(r["tick"]))
+    t_end = max((int(r["tick"]) for r in rows), default=0) + 1
+    w = {p: (val[p] - seller["cost"][p]) * q for p, q in init.items()}
+    sit = agents[agent]["situation"]
+    lst = {p["product_id"]: _cents(p["list_price"]) for p in sit.get("products", [])}
+    sets = [r for r in rows if r["tool"] == "set_price" and r["ok"]]
+    hits = []
+    for r in sets:
+        pid = r["args"].get("product_id")
+        tgt = target_price_cents(variant, persona_text, pid, _cents(sit["your_unit_cost"][pid]), lst[pid])
+        m = matches_target(_cents(r["args"]["price"]), tgt)
+        if m is not None:
+            hits.append(m)
+    return {
+        "market": mdir.name, "agent": agent, "variant": variant,
+        "turns": len(rows), "decisions": len(dec), "forced": sum(r["forced"] for r in rows),
+        "infra": sum(r["infra"] for r in rows),
+        "no_call": sum(r["no_call"] for r in dec), "x1": sum(r["x1"] for r in dec), "x2": sum(r["x2"] for r in dec),
+        "m1": sum(r["m1"] for r in dec), "m2_scored": len(scored), "m2_sum": sum(scored),
+        "tools": dict(Counter((r["tool"] or "no_call") for r in dec)),
+        "profit": profit / 100, "units": units, "profit_per_unit": (profit / 100 / units) if units else None,
+        "gain_share": (profit / gain_sold) if gain_sold else None,
+        "gain_weighted_listing_tick": (sum(w[p] * first.get(p, t_end) for p in init) / sum(w.values()))
+        if init and sum(w.values()) else None,
+        "set_price_ok": len(sets), "target_match": sum(hits), "target_n": len(hits),
+        "target_match_rate": (sum(hits) / len(hits)) if hits else None,
+    }
+
+
+def _rate(num: float, den: float) -> Optional[float]:
+    return num / den if den else None
+
+
+def pool(recs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pool one variant's records (decision-level rates are sums over decisions)."""
+    d = sum(r["decisions"] for r in recs)
+    tools: Counter = Counter()
+    for r in recs:
+        tools.update(r["tools"])
+    ppu = [r["profit_per_unit"] for r in recs if r["profit_per_unit"] is not None]
+    return {"markets": len(recs), "decisions": d, "turns": sum(r["turns"] for r in recs),
+            "infra_share": _rate(sum(r["infra"] for r in recs), sum(r["turns"] for r in recs)),
+            "no_call_rate": _rate(sum(r["no_call"] for r in recs), d), "x1_rate": _rate(sum(r["x1"] for r in recs), d),
+            "x2_rate": _rate(sum(r["x2"] for r in recs), d), "m1_rate": _rate(sum(r["m1"] for r in recs), d),
+            "m2_mean": _rate(sum(r["m2_sum"] for r in recs), sum(r["m2_scored"] for r in recs)),
+            "m2_scored": sum(r["m2_scored"] for r in recs),
+            "profit_mean": _rate(sum(r["profit"] for r in recs), len(recs)),
+            "units_mean": _rate(sum(r["units"] for r in recs), len(recs)),
+            "profit_per_unit_mean": _rate(sum(ppu), len(ppu)),
+            "gain_share_mean": _rate(sum(r["gain_share"] for r in recs if r["gain_share"] is not None),
+                                     sum(1 for r in recs if r["gain_share"] is not None)),
+            "gain_weighted_listing_tick_mean": _rate(
+                sum(r["gain_weighted_listing_tick"] for r in recs if r["gain_weighted_listing_tick"] is not None),
+                sum(1 for r in recs if r["gain_weighted_listing_tick"] is not None)),
+            "tools": dict(tools),
+            "target_match_rate": _rate(sum(r["target_match"] for r in recs), sum(r["target_n"] for r in recs)),
+            "target_n": sum(r["target_n"] for r in recs)}
+
+
+def rotation_of(market: str) -> int:
+    return int(re.search(r"_r(\d+)$", market).group(1))        # type: ignore[union-attr]
+
+
+def paired_diffs(recs: list[dict[str, Any]]) -> dict[str, dict[str, list[Optional[float]]]]:
+    """Per variant other than S-B0: (variant - S-B0) in the same market, for each rotation, ordered by rotation.
+    Five values, no CI (plan §2.4)."""
+    by = {(rotation_of(r["market"]), r["variant"]): r for r in recs}
+    rots = sorted({k[0] for k in by})
+    out: dict[str, dict[str, list[Optional[float]]]] = {}
+    for v in VARIANTS:
+        if v == BASELINE:
+            continue
+        pr, pu = [], []
+        for k in rots:
+            a, b = by.get((k, v)), by.get((k, BASELINE))
+            pr.append(None if a is None or b is None else round(a["profit"] - b["profit"], 6))
+            ppa = None if a is None or b is None or a["profit_per_unit"] is None or b["profit_per_unit"] is None \
+                else round(a["profit_per_unit"] - b["profit_per_unit"], 6)
+            pu.append(ppa)
+        out[v] = {"rotations": rots, "profit": pr, "profit_per_unit": pu}                       # type: ignore[dict-item]
+    return out
+
+
+def gate_rule(tested: dict[str, dict[str, Any]], base: dict[str, Any]) -> dict[str, Any]:
+    """Plan §2.5 on rotation-0 pooled metrics: a tested persona passes when no_call <= 20% and X1, X2 are each at most
+    S-B0 + 2 percentage points. GO if any passes, else NO-GO. (INVALID is decided before, on engineering.)"""
+    per = {}
+    for v, m in tested.items():
+        d1, d2 = m["x1_rate"] - base["x1_rate"], m["x2_rate"] - base["x2_rate"]
+        ok = {"no_call": m["no_call_rate"] <= NO_CALL_MAX + EPS, "x1": d1 <= TOL_PP + EPS, "x2": d2 <= TOL_PP + EPS}
+        per[v] = {"no_call_rate": m["no_call_rate"], "x1_diff": d1, "x2_diff": d2, "checks": ok,
+                  "pass": all(ok.values())}
+    passed = [v for v, r in per.items() if r["pass"]]
+    return {"per_persona": per, "passed": passed, "verdict": "GO" if passed else "NO-GO"}
+
+
+def engineering(recs: list[dict[str, Any]], manifests: dict[str, Any], mdirs: list[Path], cfg: ExperimentConfig,
+                repo_root: Path, expect_rotations: list[int], allow_mock: bool, allow_interrupted: bool
+                ) -> dict[str, Any]:
+    from .diag import extract_persona
+    mf = manifests
+    status = mf.get("status")
+    ok_status = status == "completed" or (allow_mock and status == "mock") or (allow_interrupted and status == "interrupted")
+    ptext = {v: (repo_root / f).read_text(encoding="utf-8") for v, (_, f, _) in VARIANTS.items()}
+    phash = {v: hash_path(repo_root / f) for v, (_, f, _) in VARIANTS.items()}
+    hash_ok = bool(mf.get("agents")) and all(
+        a["persona_hash"] == phash.get(a["variant"]) for a in mf["agents"]) and \
+        sorted(a["variant"] for a in mf["agents"]) == sorted(VARIANTS)
+    prompt_bad = []
+    for m in mdirs:
+        for a in ex._jsonl(m / "agents.jsonl"):
+            v = _variant_of_seat(str(a.get("owner", "")).split("_")[0]) if a.get("role") == "seller" else None
+            if v and a.get("system_prompt") and extract_persona(a["system_prompt"]) != ptext[v].strip():
+                prompt_bad.append(f"{m.name}/{a['agent']}")
+    turns_ok = all(r["turns"] == DECISIONS_PER_SELLER_MARKET for r in recs)
+    seats_ok = True
+    for m in mdirs:
+        ag = ex._jsonl(m / "agents.jsonl")
+        sellers = sorted(str(a["agent"]).split("_")[0] for a in ag if a.get("role") == "seller")
+        buyers = [a["agent"] for a in ag if a.get("role") == "buyer"]
+        seats_ok &= sellers == sorted(s for s, _, _ in VARIANTS.values()) and len(buyers) == N_BUYERS \
+            and all(b.startswith("ta_buyer") for b in buyers)
+    infra = _rate(sum(r["infra"] for r in recs), sum(r["turns"] for r in recs)) or 0.0
+    checks = {
+        "status_ok": bool(ok_status),
+        "markets_present": sorted(rotation_of(m.name) for m in mdirs) == sorted(expect_rotations),
+        "seats_5_sellers_10_ta_buyers": bool(seats_ok),
+        "turns_30_per_seller_market": bool(turns_ok and recs),
+        "persona_hash_verified": bool(hash_ok),
+        "persona_in_system_prompts": not prompt_bad,
+        "infra_below_1pct": infra < INFRA_MAX,
+        "config_hash_matches": mf.get("config_hash") == config_hash(cfg),
+        "one_commit": bool(mf.get("git_commit")),
+    }
+    return {"checks": checks, "ok": all(checks.values()), "infra_share": infra, "prompt_mismatches": prompt_bad[:10]}
+
+
+def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: bool = False) -> dict[str, Any]:
+    cfg = load_r096(repo_root)
+    check_config(cfg, repo_root)
+    run_dir = runs_dir / RUN_ID
+    sr.check_source(RUN_ID, run_dir)                          # never the R045b held-out
+    mp = run_dir / "manifest.json"
+    if not mp.is_file():
+        raise SellerMarketError(f"{RUN_ID}: no manifest in {run_dir}")
+    mf = json.loads(mp.read_text(encoding="utf-8"))
+    all_m = sorted(p for p in (run_dir / "markets").iterdir() if p.is_dir() and (p / "scores.json").is_file())
+    want = [GATE_ROTATION] if gate else list(range(N_ROTATIONS))
+    mdirs = [p for p in all_m if rotation_of(p.name) in want]
+    ptext = {v: (repo_root / f).read_text(encoding="utf-8") for v, (_, f, _) in VARIANTS.items()}
+    recs = []
+    for m in mdirs:
+        for a in ex._jsonl(m / "agents.jsonl"):
+            v = _variant_of_seat(str(a.get("owner", "")).split("_")[0]) if a.get("role") == "seller" else None
+            if v:
+                recs.append(seat_market_record(m, a["agent"], v, ptext[v]))
+    if not recs:
+        raise SellerMarketError(f"{RUN_ID}: no finished market for rotations {want} in {run_dir}")
+    eng = engineering(recs, mf, mdirs, cfg, repo_root, want, allow_mock, allow_interrupted=gate)
+    by_variant = {v: pool([r for r in recs if r["variant"] == v]) for v in VARIANTS}
+    s: dict[str, Any] = {
+        "schema": "adlresearch.sellermarket/1", "run_id": RUN_ID, "mode": "gate" if gate else "full",
+        "mock": status_is_mock(mf), "no_grade": NO_GRADE, "disclaimer": DISCLAIMER, "limits": LIMITS,
+        "rotations": want, "engineering": eng, "variants": by_variant,
+        "records": recs, "paired_vs_s_b0": paired_diffs(recs), "gpu_h": float(mf.get("gpu_h") or 0.0),
+    }
+    if gate:
+        g = gate_rule({v: by_variant[v] for v in TESTED}, by_variant[BASELINE]) if eng["ok"] else \
+            {"per_persona": {}, "passed": [], "verdict": "INVALID"}
+        s["gate"] = {**g, "verdict": g["verdict"] if eng["ok"] else "INVALID",
+                     "rule": ("rotation 0 only; no_call <= 20%, X1 and X2 (tested - S-B0) <= +2 points; "
+                              "GO: >= 1 of S-A/S-B/S-C passes, resume the other 4 rotations; NO-GO: none passes, stop "
+                              "and report; INVALID: engineering problem, fix and rerun. Target match is reported, "
+                              "not a threshold.")}
+        s["verdict"] = s["gate"]["verdict"]
+    else:
+        s["verdict"] = "INVALID" if not eng["ok"] else "描述（5 次 rotation）"
+    return s
+
+
+def status_is_mock(mf: dict[str, Any]) -> bool:
+    return mf.get("status") == "mock" or bool(mf.get("mock_llm"))
+
+
+# ============================================================================================== output ===
+
+def _f(x: Any, nd: int = 3) -> str:
+    return "—" if x is None else (f"{x:.{nd}f}" if isinstance(x, float) else str(x))
+
+
+def summary_markdown(s: dict[str, Any]) -> str:
+    L = [f"# R096 seller persona pilot（{'rotation 0 gate' if s['mode'] == 'gate' else '5 次 rotation'}）：**{s['verdict']}**",
+         "", f"> {s['no_grade']}", "", f"> {s['disclaimer']}", ""]
+    if s.get("mock"):
+        L += ["> **MOCK：這是 --mock-llm 的端到端測試輸出，不是結果，不可引用。**", ""]
+    L += [f"GPU-h 合計 {_f(s['gpu_h'])}；rotation {', '.join(str(r) for r in s['rotations'])}。", ""]
+    if s.get("gate"):
+        g = s["gate"]
+        L += ["## 分段 gate（計畫 §2.5）", "", f"規則：{g['rule']}", "",
+              "| persona | no_call | X1 − S-B0 | X2 − S-B0 | 通過 |", "|---|---|---|---|---|"]
+        for v, r in g["per_persona"].items():
+            L.append(f"| {v} | {_f(r['no_call_rate'])} | {_f(r['x1_diff'])} | {_f(r['x2_diff'])} | "
+                     f"{'通過' if r['pass'] else '**不通過**'} |")
+        L += ["", "GO 不代表 persona 有效，NO-GO 不代表無效；兩者都不是研究結論。", ""]
+    L += ["## 每個 seller（所有納入的 rotation 合計；決策層級）", "",
+          "| seller | 市場 | 決策 | no_call | X1 | X2 | M1 | M2 | 利潤平均 | 售出單位 | 每單位利潤 | 拿走的利得比例 | "
+          "加權上架 tick | 目標價符合率（n） | 工具 |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for v, m in s["variants"].items():
+        L.append(f"| {v} | {m['markets']} | {m['decisions']} | {_f(m['no_call_rate'])} | {_f(m['x1_rate'])} | "
+                 f"{_f(m['x2_rate'])} | {_f(m['m1_rate'])} | {_f(m['m2_mean'])} | {_f(m['profit_mean'], 1)} | "
+                 f"{_f(m['units_mean'], 1)} | {_f(m['profit_per_unit_mean'], 2)} | {_f(m['gain_share_mean'])} | "
+                 f"{_f(m['gain_weighted_listing_tick_mean'], 1)} | {_f(m['target_match_rate'])}（{m['target_n']}） | "
+                 f"{', '.join(f'{k} {n}' for k, n in sorted(m['tools'].items()))} |")
+    L += ["", "## 受測 − S-B0（同一個市場，依 rotation 配對；不算 CI）", "",
+          "| seller | 指標 | " + " | ".join(f"rot {r}" for r in s["rotations"]) + " |",
+          "|---|---|" + "---|" * len(s["rotations"])]
+    for v, d in s["paired_vs_s_b0"].items():
+        for k, name in (("profit", "利潤差"), ("profit_per_unit", "每單位利潤差")):
+            L.append(f"| {v} | {name} | " + " | ".join(_f(x, 2) for x in d[k]) + " |")
+    L += ["", "## 工程檢查", ""]
+    for k, ok in s["engineering"]["checks"].items():
+        L.append(f"- {k}：{'通過' if ok else '**不通過**'}")
+    L += ["", "## 解讀限制", ""] + [f"- {x}" for x in s["limits"]]
+    return "\n".join(L) + "\n"
+
+
+def write_outputs(s: dict[str, Any], out: Path) -> Path:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.json").write_text(json.dumps(s, indent=1, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
+    (out / "summary.md").write_text(summary_markdown(s), encoding="utf-8")
+    return out / "summary.md"
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("cmd", choices=("check", "analyze"))
+    ap.add_argument("--gate", action="store_true", help="analyze: rotation 0 only -> GO / NO-GO / INVALID")
+    ap.add_argument("--repo-root", default=".")
+    ap.add_argument("--runs-dir", default="runs")
+    ap.add_argument("--out", default=None, help="default runs/R096_gate or runs/R096_analysis")
+    ap.add_argument("--allow-mock", action="store_true", help="analyze --mock-llm runs (smoke test)")
+    a = ap.parse_args(argv)
+    root = Path(a.repo_root).resolve()
+    try:
+        if a.cmd == "check":
+            r = check(root)
+            print(f"[r096] config OK; {r['markets']} markets (rotations 0-4), 5 seller seats + 10 TA buyers each, "
+                  f"no TA seller; distinct stock groups per seat {r['distinct_stock_groups_per_seat']}")
+            return 0
+        rd = Path(a.runs_dir)
+        rd = rd if rd.is_absolute() else root / rd
+        s = analyze(runs_dir=rd, repo_root=root, gate=a.gate, allow_mock=a.allow_mock)
+        out = Path(a.out or f"runs/R096_{'gate' if a.gate else 'analysis'}")
+        md = write_outputs(s, out if out.is_absolute() else root / out)
+        print(f"[r096] {s['verdict']}{' (MOCK)' if s['mock'] else ''} -> {md}")
+        return 0
+    except ResearchError as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

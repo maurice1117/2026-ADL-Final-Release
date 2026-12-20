@@ -119,6 +119,7 @@ def materialize(
     repeats: int = 1,
     opponents: str = "ta",
     overwrite: bool = True,
+    ta_anchors: bool | None = None,
 ) -> Materialized:
     """Write agent folders and the economy config copy. ``plan`` comes from ``check_launch``
     (its hashes are re-verified against what is copied)."""
@@ -176,6 +177,9 @@ def materialize(
     econ["market_count"] = "max"
     econ["rotate"] = cfg.rotate
     econ["repeats"] = repeats
+    ta_override = cfg.ta_anchors if ta_anchors is None else ta_anchors
+    if ta_override is not None:                      # unset: the base economy's value, nothing written
+        econ["ta_anchors"] = ta_override
     econ["save_trajectories"] = True
     econ["personas_per_student"] = PERSONAS_PLAYED
     econ.setdefault("market", {}).setdefault("schema", {})["items"] = plan.artifacts["item_list"]["path"]
@@ -238,6 +242,8 @@ def expected_seats(m: Materialized, *, ta_anchors: int = TA_ANCHORS,
     ``students`` pins the intended number of student agents (e.g. 12 = B0-B3 x 3), so a config
     with the wrong replica count is caught; default: what the config materialized."""
     cfg = m.cfg
+    if cfg.ta_anchors is False and ta_anchors == TA_ANCHORS:
+        ta_anchors = 0                               # no TA anchors play among the students
     per_market = 5 if cfg.role == "seller" else 10
     students = (m.student_count if students is None else students) * PERSONAS_PLAYED
     return {

@@ -38,3 +38,16 @@ _Append-only timeline._
 - `2026-12-17T12:53:24Z` R088 done: G-1 (R089) GO, G-2 floor passed (no_call 0/540), 9/9 engineering. vs R083 in same 6 configs: no_stock 26.9% vs 34.4%, surplus 137.5 vs 137.3 (flat), grade 2.60 vs 2.14. Ledger L1 18.651/25.0.
 - `2026-12-20T07:50:44Z` add_experiment: added exp:r093 [verdict=partial confidence=low]
 - `2026-12-20T07:50:55Z` R093 done: R094 G-1 GO (endgame D_gen R093 0.000 vs R088 0.395), R093a/b floor passed, in-market endgame zero-utility buys 0 vs 18 for R088e/f. Checkpoint 2 calibration (GRADE_ESTIMATION_REPORT §00): P2 full needs $229, P1 $294; R093 + B0 seller est. ~41/80 code points. Ledger L1 28.946/33.0.
+- `2026-12-20` NEXT_PHASE 階段 A 診斷（CPU；`refine-logs/NEXT_PHASE_DIAGNOSIS_01.md`）。FACT：正式 P1 的 B0 seller 27.7 單位、每單位 $7.8，全班前 5% 28.6 單位、$15.7；本機 R010 的 B0 seller 照商品編號上架、掛價約等於 list price、高價值商品上架即賣光。FACT：Checkpoint 2 全班 buyer 的 raw÷normalized 都是 $422.0（= E1 上限）。FACT：R093（E6）$139，靜態貪婪上界 $183、後見之明上界 $203。FACT：不用 LoRA 只用 persona，4 位同學 P2 ≥ $229。HYPOTHESIS：三個 economy 都是 E1；R093 在 E1 約 $180–215（先前估 $125–160 沒有換算 economy 規模）；seller 差距主要是定價。UNKNOWN：正式 TA buyer 在高價下的需求、R093 在 E1 的實際分數、議價是否有效。
+- `2026-12-20` NEXT_PHASE 階段 B／C（`refine-logs/NEXT_PHASE_RESEARCH_BRIEF_01.md`）：22 個構想、8 個方向做文獻查證（摘要層級）。新增文獻線索：Fish 2024 LLM 定價（提示詞改變價格水準）、LEAP（Choudhury & Sodhi 2025，特權老師 + DAgger）、Bergemann 2026（SFT 與 GRPO 互相拉扯；讓步太快 surplus 最低）、Liao 2024（自我對弈在零和設定幾乎無效）、Sprague 2025（CoT 增益集中在數學符號）、Gallego & van Ryzin 1994（需求已知時固定價接近最佳）、Tesauro & Galperin 1996（rollout）。尚未以 research_wiki.py 建立 paper 條目。
+- `2026-12-21` NEXT_PHASE 階段 D（brief §D）。CPU 腳本模擬（`tmp/next_phase/sim/sim.py`，E1，每格 20 個市場，對手全是腳本，不是 LLM）：FACT（僅限腳本對手）seller 訂 0.79×價值在 5 種情境都比類 B0 高 $75–173；0.90×價值在門檻 0.8 的議價型 buyer 面前崩潰（$113、$0）；上架順序只值約 $30–45；低品級只對貪婪 buyer 有效（+$50）。使用者決定：E1 價值表直接寫進 seller persona；buyer persona 先校正再決定；計畫用上限約 20 GPU-h；剩 10 天以上。取消獨立的需求曲線離線量測，改用三種價格 persona 的市場 pilot。
+- `2026-12-20T16:05:55Z` ingest_paper: ingested paper:fish2024_algorithmic_collusion_large (arxiv:)
+- `2026-12-20T16:05:55Z` ingest_paper: ingested paper:choudhury2025_better_than_your (arxiv:)
+- `2026-12-20T16:05:56Z` ingest_paper: ingested paper:bergemann2026_training_language_models (arxiv:)
+- `2026-12-20T16:05:56Z` ingest_paper: ingested paper:liao2024_efficacy_language_model (arxiv:)
+- `2026-12-20T16:05:56Z` ingest_paper: ingested paper:al2025_cot_not_cot (arxiv:)
+- `2026-12-20T16:05:57Z` ingest_paper: ingested paper:gallego1994_optimal_dynamic_pricing (arxiv:)
+- `2026-12-20T16:05:57Z` upsert_idea: added idea:seller-value-anchored-persona [stage=proposed outcome=pending]
+- `2026-12-20T16:05:57Z` upsert_idea: added idea:seller-planner-distillation [stage=proposed outcome=pending]
+- `2026-12-21` NEXT_PHASE 階段 E：實驗計畫草稿 `refine-logs/EXPERIMENT_PLAN_NEXT_PHASE_01.md`（R095 buyer 校正、R096 seller persona pilot、R097–R100 條件式 seller LoRA 蒸餾；約 20 GPU-h，尚未核准、尚未執行）與 `.scratch/next-phase/` 6 張 needs-triage ticket。新增 6 篇 paper 與 2 個 idea（seller-value-anchored-persona、seller-planner-distillation）。
+- `2026-12-21` 使用者核准 R095（buyer 校正，上限 1.5 GPU-h）與 R096（seller persona pilot，上限 4.5 GPU-h）；`.scratch/next-phase/` ticket 01–04 轉 ready-for-agent，05–06 維持 needs-triage。尚未執行。

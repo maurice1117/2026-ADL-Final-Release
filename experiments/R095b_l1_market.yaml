@@ -1,0 +1,51 @@
+# R095b buyer calibration (NEXT_PHASE_01 plan §1, ticket 01): R093b with the item list swapped to E1
+# (the public example economy). The R093 adapter, persona, seats and seed are unchanged. Descriptive only;
+# E1 is the economy R093 was trained on, so this is a calibration, not a generalization test.
+# Check: python -m adlresearch.l1market check --study R095 (milestone NP-CAL must be in lab_caps.yaml).
+#   python -m adlresearch.materialize experiments/R095b_l1_market.yaml --expect-students 6 --real
+run_id: R095b
+milestone: NP-CAL
+hypothesis: >
+  Descriptive (plan NEXT_PHASE_01 §1): in a live Phase 2 buyer market on the public example economy E1 (the
+  economy R093 was trained on), what final surplus do the R093 buyer LoRA seats reach, and where does it lose
+  value (price paid over cost, low grade, missed items, waste). Measured once per seat group (R095a / R095b);
+  not an effect claim and not a generalization test.
+baseline: B0 (identity LoRA + official example persona) in the same market, seat groups swapped between R095a and R095b
+variables:
+  - "LoRA of 3 focal buyer seats: R093 L1 adapter vs identity (B0); persona identical (official example persona_1)"
+  - "seat group (SA / SB), swapped between R095a and R095b"
+metrics:
+  - "floor: L1 no_call <= 20% (M4 gate)"
+  - "no_stock rate, longest consecutive no_stock streak, successful purchase rate (D2)"
+  - "qty>1, M_dup, M_miss, stale-copy, W, output tokens, final buyer surplus, TA anchor grade (descriptive)"
+success_criteria: >
+  Engineering: 1 market finishes, seat plan identical between R095a and R095b with L1 / B0 swapped,
+  persona hash verified in every focal system prompt, infra failures < 1% of focal calls. Floor: L1
+  no_call <= 20% or L1 is not deliverable. Research: descriptive only, no surplus claim.
+compute_budget_gpu_h: 1.0   # R085 measured 0.545-0.637 GPU-h per run incl. vLLM start
+role: buyer
+phase: 2
+item_list:
+  path: scenarios/public/items_example.json   # E1: the public example economy
+  sha256: "sha256:9b3cdca437c97b2f673659d6cbfcb3dd7a4214b06de91daedb428aa7d958eb3c"
+rotate: false
+seed: 0
+variants:
+  - name: L1
+    seat_name: SB
+    lora_ref:
+      path: runs/sft/R093_buyer_full/adapter
+      sha256: "sha256:a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"
+    persona_ref:
+      path: agents/example_student/buyer/persona_1.md
+      sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"
+    replicas: 3
+  - name: B0
+    seat_name: SA
+    lora_ref:
+      path: agents/example_student/buyer/checkpoint
+      sha256: "sha256:2434a636d5271a625765f47d8c2b70851e68e57e7a7492f8da6af4900d4619c9"
+    persona_ref:
+      path: agents/example_student/buyer/persona_1.md
+      sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"
+    replicas: 3

@@ -16,6 +16,8 @@ not deliverable. Nothing here is a surplus claim.
     python -m adlresearch.l1market make-r093 --adapter-sha <dir sha256>   # write R093a/b from R088e/f (plan §7.8)
     python -m adlresearch.l1market check --study R093          # needs runs/R094 G-1 GO (plan §7.8)
     python -m adlresearch.l1market analyze --study R093        # + per run vs R088e/f, endgame behaviour
+    python -m adlresearch.l1market check --study R095          # NEXT_PHASE_01 §1: R093 on E1 (milestone NP-CAL)
+    python -m adlresearch.l1market analyze --study R095        # + the buyer surplus decomposition (buyerdecomp)
     python -m adlresearch.l1market analyze --runs-dir tmp/r085_mock --allow-mock --out tmp/r085_mock/analysis
 
 Definitions are reused, never redefined: per-decision V, D, R, R_excl_dup, W, N, no_call and the action taken come
@@ -40,10 +42,14 @@ import yaml
 
 from .config import ExperimentConfig, config_hash, load_config
 from .errors import ResearchError
+from .hashing import hash_path
+from . import buyerdecomp
 from . import explore as ex
 
 VARIANTS = ("L1", "B0")
 SEATS = ("SA", "SB")
+E1_PATH = "scenarios/public/items_example.json"
+E1_SHA256 = "sha256:9b3cdca437c97b2f673659d6cbfcb3dd7a4214b06de91daedb428aa7d958eb3c"
 E4_NAME, E4_SEED, E4_PATH = "E4", 104, "scenarios/generated/items_E4.json"
 E4_SHA256 = "sha256:41db4e87a67c474679ea685043e36689029ba007d7f093945a21d93b1504965f"
 # economy -> (itemgen seed, path, pinned sha256); all registered holdout false, market evaluation only
@@ -54,6 +60,12 @@ ECONOMIES = {
     "E6": (106, "scenarios/generated/items_E6.json",
            "sha256:4c0e15ca13315f64f4110a40b56eba5dc3bfb5808fdc601b45998d7cedd24ba2"),
 }
+# E1 = the public example economy: not itemgen, not in the frozen registry; pinned by its content hash in the config
+UNREGISTERED_ECONOMIES = {"E1": (None, E1_PATH, E1_SHA256)}
+
+
+def economy_spec(economy: str) -> tuple[Optional[int], str, str]:
+    return ECONOMIES[economy] if economy in ECONOMIES else UNREGISTERED_ECONOMIES[economy]
 # study -> economy -> (run with L1 on SA, run with L1 on SB)
 STUDIES = {
     "R085": {"E4": ("R085a", "R085b")},
@@ -62,7 +74,12 @@ STUDIES = {
     "R088": {"E4": ("R088a", "R088b"), "E5": ("R088c", "R088d"), "E6": ("R088e", "R088f")},
     # R093 = the small market of plan §7.8: the E6 pair (R088 wasted most at the endgame there), L1 = R093
     "R093": {"E6": ("R093a", "R093b")},
+    # R095 = NEXT_PHASE_01 §1: the R093 pair with the item list swapped to the public E1 (buyer calibration)
+    "R095": {"E1": ("R095a", "R095b")},
 }
+STUDY_MILESTONE = {"R095": "NP-CAL"}        # every other study runs under L1
+DECOMP_STUDIES = ("R095",)                  # the buyer surplus decomposition (buyerdecomp) is reported for these
+R095_NEXT_STEP_USD = 200.0                  # plan §1.5: the official line's 0.85 point; resource rule, not a claim
 R088_BASE = {"R088a": "R085a", "R088b": "R085b", "R088c": "R087a", "R088d": "R087b", "R088e": "R087c",
              "R088f": "R087d"}                # same config but the L1 adapter: the R083 run it is compared with
 G1_RUN = "R089"                               # plan §7.7: G-2 only after the G-1 offline gate is GO
@@ -136,8 +153,19 @@ LIMITS_R093 = [
     "收尾情境的數量取決於模型自己買得多順，兩個 run 之間不一定一樣多；比的是比例與次數，不是因果。",
     "grade 用這個市場的 TA 錨點，錨點本身有雜訊；不是正式成績。TA 對手是公開 TA，不是正式評分 TA。",
 ]
+DISCLAIMER_R095 = ("描述性（NEXT_PHASE_01 計畫 §1，分段 gate：無）：R093 的配置，item 檔換成公開的 E1，席位交換；"
+                   "只描述 R093 在 E1 規模市場的 surplus 與損失拆解，不宣稱效果，也不是正式成績。底線同 R085：R093 no_call ≤ 20%。"
+                   "表中的「L1」= R093。")
+LIMITS_R095 = [
+    "E1 是 R093 訓練資料的來源 economy（context 來自 R011／R045a），所以這不是泛化評估。",
+    "對手是公開 TA，不是正式評分 TA；同場有 3 個會重複購買的 B0。",
+    "只有 1 個市場配置（seed 0）跑 2 次，沒有 CI；兩次之間的差異同時包含席位與隨機性。",
+    "grade 用這個市場的 TA 錨點，錨點本身有雜訊；換算成正式 grade 只是情境估計。",
+    "拆解是帳目恆等式（C* − surplus = 付給 seller 的價差 + 浪費 + 低品級損失 + 沒買到 + 殘差），描述用，不是因果。",
+]
 STUDY_TEXT = {"R085": (DISCLAIMER, LIMITS), "R087": (DISCLAIMER_R087, LIMITS_R087),
-              "R088": (DISCLAIMER_R088, LIMITS_R088), "R093": (DISCLAIMER_R093, LIMITS_R093)}
+              "R088": (DISCLAIMER_R088, LIMITS_R088), "R093": (DISCLAIMER_R093, LIMITS_R093),
+              "R095": (DISCLAIMER_R095, LIMITS_R095)}
 
 
 class L1MarketError(ResearchError):
@@ -148,7 +176,7 @@ def study_adapter(study: str) -> tuple[str, Optional[str]]:
     """The L1 LoRA every config of the study must pin (path, directory sha256)."""
     if study == "R088":
         return R088_ADAPTER, R088_ADAPTER_SHA256
-    if study == "R093":
+    if study in ("R093", "R095"):
         return R093_ADAPTER, R093_ADAPTER_SHA256
     return L1_ADAPTER, L1_ADAPTER_SHA256
 
@@ -236,13 +264,14 @@ def check_pair(cfgs: dict[str, ExperimentConfig], economy: str = E4_NAME) -> dic
     adapter, adapter_sha = study_adapter(study)
     if adapter_sha is None:
         raise L1MarketError(f"{study}: the L1 adapter hash is not registered yet (R088_ADAPTER_SHA256)")
-    _, eco_path, eco_sha = ECONOMIES[economy]
+    _, eco_path, eco_sha = economy_spec(economy)
     seats: dict[str, dict[str, str]] = {}
     for rid, cfg in cfgs.items():
         if cfg.run_id != rid:
             problems.append(f"{rid}: config run_id is {cfg.run_id}")
-        if cfg.milestone != "L1" or cfg.role != "buyer" or cfg.phase != 2 or cfg.rotate:
-            problems.append(f"{rid}: must be milestone L1, buyer, phase 2, rotate false")
+        ms = STUDY_MILESTONE.get(study, "L1")
+        if cfg.milestone != ms or cfg.role != "buyer" or cfg.phase != 2 or cfg.rotate:
+            problems.append(f"{rid}: must be milestone {ms}, buyer, phase 2, rotate false")
         if cfg.item_list.path != eco_path or cfg.item_list.sha256 != eco_sha:
             problems.append(f"{rid}: item list must be {economy} {eco_path} pinned {eco_sha}")
         if cfg.allow_holdout:
@@ -302,9 +331,12 @@ def dry_run_plans(cfgs: dict[str, ExperimentConfig], *, repo_root: Path, registr
     from . import materialize as mz
     from .registry import FrozenRegistry
     reg = FrozenRegistry(registry_path, base_dir=repo_root)
-    _, eco_path, eco_sha = ECONOMIES[economy]
+    _, eco_path, eco_sha = economy_spec(economy)
     found = reg.find(eco_path)
-    if not found or found[0] != economy or found[1]["holdout"] or found[1]["sha256"] != eco_sha:
+    if economy in UNREGISTERED_ECONOMIES:
+        if found is not None or hash_path(repo_root / eco_path) != eco_sha:
+            raise L1MarketError(f"{eco_path} must stay unregistered and hash to {eco_sha}")
+    elif not found or found[0] != economy or found[1]["holdout"] or found[1]["sha256"] != eco_sha:
         raise L1MarketError(f"{eco_path} must be registered as {economy} (holdout false, {eco_sha})")
     plans, agents = {}, {}
     for rid, cfg in cfgs.items():
@@ -469,7 +501,7 @@ ENDGAME_STUDIES = ("R093",)                  # plan §7.8: endgame behaviour is 
 
 
 def analyze_run(run_dir: Path, run_id: str, *, persona_text: str, expect_config_hash: Optional[str],
-                allow_mock: bool, endgame: bool = False) -> dict[str, Any]:
+                allow_mock: bool, endgame: bool = False, decomp: bool = False) -> dict[str, Any]:
     rd = ex.load_run(run_dir, run_id, "pair", persona_text=persona_text, expect_config_hash=expect_config_hash,
                      allow_mock=allow_mock)
     mf = rd.manifest
@@ -515,6 +547,7 @@ def analyze_run(run_dir: Path, run_id: str, *, persona_text: str, expect_config_
             "infra_share": (sum(t["infra_failure"] for t in rd.turns) / len(rd.turns)) if rd.turns else None,
             "groups": groups, "agent_markets": am, "anchors": _anchors(run_dir),
             "stockout": stockout_breakdown(run_dir, mf), "endgame": endgame_stats(run_dir, mf) if endgame else None,
+            "decomp": decomp_stats(run_dir, mf) if decomp else None,
             "ta_buyer_surplus": ta_b, "cost": ex.cost_of(rd)}
 
 
@@ -598,11 +631,16 @@ def analyze(*, runs_dir: Path, repo_root: Path, allow_mock: bool = False,
         if not (rdir / "manifest.json").is_file():
             raise L1MarketError(f"{rid}: no manifest in {rdir}")
         data[rid] = analyze_run(rdir, rid, persona_text=ptext, expect_config_hash=pair["config_hashes"][rid],
-                                allow_mock=allow_mock, endgame=study in ENDGAME_STUDIES)
+                                allow_mock=allow_mock, endgame=study in ENDGAME_STUDIES,
+                                decomp=study in DECOMP_STUDIES)
     eng = engineering(data, pair, pairs)
     floor = floor_check(data)
     verdict = ("INVALID" if not eng["ok"] else ("L1 可提交（底線通過）" if floor["pass"] else "L1 不可提交（no_call > 20%）"))
-    return {"schema": "adlresearch.l1market/2", "study": study, "pairs": {e: list(p) for e, p in pairs.items()},
+    extra: dict[str, Any] = {}
+    if study in DECOMP_STUDIES:
+        extra["calibration"] = calibration(data)
+    return {"schema": "adlresearch.l1market/2", "study": study,
+            "mock": any(r["status"] == "mock" for r in data.values()), **extra, "pairs": {e: list(p) for e, p in pairs.items()},
             "disclaimer": disclaimer, "limits": limits, "verdict": verdict,
             "engineering": eng, "floor": floor, "diffs": pair_diffs(data, pairs),
             "runs": {rid: {k: v for k, v in r.items() if k != "agent_markets"} for rid, r in data.items()},
@@ -612,7 +650,29 @@ def analyze(*, runs_dir: Path, repo_root: Path, allow_mock: bool = False,
             **({"vs_base": vs_base(data, runs_dir, pairs, study)} if study in STUDY_BASE else {})}
 
 
+def calibration(data: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Plan §1.5 (R095): the mean final surplus of the 6 R093 agent-markets (3 seats x 2 runs), the registered
+    resource rule at $200, and the loss terms the plan asks to report either way. A resource rule, not a result."""
+    s = [x for r in data.values() for x in r["groups"]["L1"]["final_surplus"]]
+    g = [r["decomp"]["groups"]["L1"] for r in data.values()]
+    n = sum(x["agent_markets"] for x in g)
+    mean = sum(s) / len(s) if s else None
+    return {"l1_agent_markets": len(s), "l1_surplus_mean": mean, "threshold": R095_NEXT_STEP_USD,
+            "next_step": None if mean is None else
+            ("第一輪不動 buyer；保留額度給 seller" if mean >= R095_NEXT_STEP_USD else
+             "開啟 buyer 規則的 CPU 工作（低品級規則重播、預算選品），並請使用者決定是否開放修改 buyer persona"),
+            "lowloss_mean": sum(x["lowloss"] * x["agent_markets"] for x in g) / n if n else None,
+            "species_bought_mean": sum(x["first_units"] * x["agent_markets"] for x in g) / n if n else None}
+
+
 VS_KEYS = ("no_stock_rate", "purchase_success_rate", "final_surplus_mean", "grade_mean", "no_call_rate")
+
+
+def decomp_stats(run_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    """NEXT_PHASE_01 §1.3: the buyer surplus decomposition (buyerdecomp) per focal group (L1, B0) and TA."""
+    def group(agent: str) -> Optional[str]:
+        return variant_of(agent, manifest) or ("TA" if agent.startswith(ex.TA_PREFIX) else None)
+    return buyerdecomp.decompose_run(run_dir, group)
 
 
 def endgame_stats(run_dir: Path, manifest: dict[str, Any]) -> dict[str, dict[str, int]]:
@@ -697,7 +757,10 @@ def _f(x: Any, nd: int = 3) -> str:
 def summary_markdown(s: dict[str, Any]) -> str:
     study = s.get("study", "R085")
     ecos = "、".join(s.get("pairs", {"E4": []}))
-    L = [f"# {study} L1 市場驗證（{ecos}，席位交換）：**{s['verdict']}**", "", f"> {s['disclaimer']}", "",
+    L = [f"# {study} L1 市場驗證（{ecos}，席位交換）：**{s['verdict']}**", "", f"> {s['disclaimer']}", ""]
+    if s.get("mock"):
+        L += ["> **MOCK：這是 --mock-llm 的端到端測試輸出，不是結果，不可引用。**", ""]
+    L += [
          f"GPU-h 合計 {_f(s['gpu_h'])}。", "", "## 底線", "",
          f"- L1 no_call：{_f(s['floor']['l1_no_call_rate'])}（{s['floor']['l1_decisions']} 次決策；上限 "
          f"{s['floor']['max']}）→ {'通過' if s['floor']['pass'] else '**不通過**'}",
@@ -757,6 +820,20 @@ def summary_markdown(s: dict[str, Any]) -> str:
         L += ["", f"| economy | 席位平衡 surplus 差：{n} − B0 | {b} − B0 |", "|---|---|---|"]
         L += [f"| {e} | {_f(d[f'{n}_minus_B0'], 1)} | {_f(d[f'{b}_minus_B0'], 1)} |"
               for e, d in v["per_economy_surplus_gap"].items()]
+    if s.get("calibration"):
+        c = s["calibration"]
+        L += ["", "## 校正（計畫 §1.5；資源分配規則，不是研究結論）", "",
+              f"- R093 的 {c['l1_agent_markets']} 個 agent-market 平均 surplus：${_f(c['l1_surplus_mean'], 1)}"
+              f"（分界 ${_f(c['threshold'], 0)}）→ {c['next_step']}",
+              f"- 低品級損失平均：${_f(c['lowloss_mean'], 1)}；買到的種數平均：{_f(c['species_bought_mean'], 1)}"]
+        L += ["", "## 買方損失拆解（每個 agent-market 平均，美元；C* − surplus = 價差 + 浪費 + 低品級 + 沒買到（有／沒有便宜的看板）+ 殘差）",
+              "", "| run | 組 | agent-market | surplus | 付給 seller 的價差 | 浪費 | 低品級損失 | 沒買到（看板上有） | "
+              "沒買到（沒有便宜的看板） | 殘差 | 買到的種數 |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for rid in rids:
+            for g, d in sorted(((s["runs"][rid].get("decomp") or {}).get("groups") or {}).items()):
+                L.append(f"| {rid} | {g} | {d['agent_markets']} | {_f(d['surplus'], 1)} | {_f(d['margin'], 1)} | "
+                         f"{_f(d['waste'], 1)} | {_f(d['lowloss'], 1)} | {_f(d['miss_avail'], 1)} | "
+                         f"{_f(d['miss_unavail'], 1)} | {_f(d['resid'], 1)} | {_f(d['first_units'], 1)} |")
     L += ["", "## 工程檢查", ""]
     for k, ok in s["engineering"]["checks"].items():
         L.append(f"- {k}：{'通過' if ok else '**不通過**'}")
