@@ -489,7 +489,9 @@ RUNBOOK = ROOT / "docs" / "research" / "LAB_3090_RUNBOOK.md"
 
 def _section8() -> str:
     t = RUNBOOK.read_text(encoding="utf-8")
-    return t[t.index("## 8. R090"):]
+    s = t[t.index("## 8. R090"):]
+    nxt = re.search(r"^## ", s[4:], re.M)               # section 8 only: later sections (## 9. ...) are not R090's
+    return s[:4 + nxt.start()] if nxt else s
 
 
 def test_runbook_rules_agents_14_15_and_deadline():
