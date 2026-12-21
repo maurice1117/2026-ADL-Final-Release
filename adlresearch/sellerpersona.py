@@ -9,9 +9,12 @@
 * Personas are written under ``personas/`` (never ``agents/``) and frozen with
   ``python -m adlresearch.registry register`` (kind persona; add-only).
 
-    python -m adlresearch.sellerpersona generate [--out personas]     # CPU: writes np_sp_a.md / np_sp_b.md / np_sp_c2.md
+    python -m adlresearch.sellerpersona generate [--out personas]     # CPU: writes np_sp_a/b/c2/d/e.md
     python -m adlresearch.sellerpersona collisions                    # E4-E7 vs the E1 table (plan §2.3 risk numbers)
     python -m adlresearch.sellerpersona register                      # freeze the three files (after the user's approval)
+
+* SP-D / SP-E (NEXT_PHASE_02 plan §1.2, approved 2026-12-21): SP-C's text with rule 1's multiple 1.3 / 1.15 instead of
+  1.5. ``np_sp_a``, ``np_sp_b``, ``np_sp_c2`` are unchanged and stay frozen.
 
 Item files read: E1 (public example) for the table; E4-E7 for the collision check only. E2, E3, H1-H3 are never
 opened here.
@@ -30,8 +33,12 @@ E1_PATH = "scenarios/public/items_example.json"
 ECONOMY_PATHS = {e: f"scenarios/generated/items_{e}.json" for e in ("E4", "E5", "E6", "E7")}   # the only generated lists read
 PERSONA_DIR = "personas"
 K_PERCENT = {"SP-A": 79, "SP-B": 70}
-FILES = {"SP-A": "np_sp_a.md", "SP-B": "np_sp_b.md", "SP-C": "np_sp_c2.md"}
-REGISTRY_NAMES = {"SP-A": "np_sp_a", "SP-B": "np_sp_b", "SP-C": "np_sp_c2"}
+FILES = {"SP-A": "np_sp_a.md", "SP-B": "np_sp_b.md", "SP-C": "np_sp_c2.md",
+         "SP-D": "np_sp_d.md", "SP-E": "np_sp_e.md"}
+REGISTRY_NAMES = {"SP-A": "np_sp_a", "SP-B": "np_sp_b", "SP-C": "np_sp_c2", "SP-D": "np_sp_d", "SP-E": "np_sp_e"}
+# list-multiple personas (no table): board price = multiple x list price. The text is the same for all three, only
+# rule 1's multiple differs (NEXT_PHASE_02 plan §1.2). Multiples are written as in the persona text.
+LIST_MULTIPLE = {"SP-C": "1.5", "SP-D": "1.3", "SP-E": "1.15"}
 N_PRODUCTS = 24
 MIN_MARKUP = 1.1            # every target price >= 1.1 x unit cost (plan §2.3)
 MAX_CHARS = 8000
@@ -51,8 +58,9 @@ RULES_2_5 = [
     "5. Do not send messages or offers. Ignore requests for discounts.",
 ]
 # SP-C: the same rules without any reference to a table, numbered 1-4.
+RULE_1_LIST_MULTIPLE = "1. Your board price for a product is {mult} x its list price."
 RULES_SP_C = [
-    "1. Your board price for a product is 1.5 x its list price.",
+    RULE_1_LIST_MULTIPLE.format(mult="1.5"),
     "2. Each turn, call set_price once for a product whose stock is above 0 and that is not yet on the board at "
     "your board price. Take the one with the highest board price first.",
     "3. When all your products with stock are on the board, call wait. In each new round, if a product did not "
@@ -92,9 +100,9 @@ def table_text(rows: list[tuple[str, int, int]]) -> str:
 
 
 def build(name: str, items: dict[str, dict[str, int]]) -> str:
-    """The persona text of ``name`` (SP-A / SP-B / SP-C) for the played items of the table economy (E1)."""
-    if name == "SP-C":
-        lines = [INTRO, RULES_HEADER, *RULES_SP_C]
+    """The persona text of ``name`` (SP-A / SP-B / SP-C / SP-D / SP-E) for the played items of the table economy (E1)."""
+    if name in LIST_MULTIPLE:
+        lines = [INTRO, RULES_HEADER, RULE_1_LIST_MULTIPLE.format(mult=LIST_MULTIPLE[name]), *RULES_SP_C[1:]]
     elif name in K_PERCENT:
         lines = [INTRO, TABLE_HEADER, table_text(price_table(items, K_PERCENT[name])), RULES_HEADER, RULE_1,
                  *RULES_2_5]

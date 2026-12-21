@@ -102,6 +102,18 @@
       "path": "personas/np_sp_c2.md",
       "sha256": "sha256:6b293c232e507f2d3fb88db0cf04d2110a8ca244230d15d2194ddde15707f372"
     },
+    "np_sp_d": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/np_sp_d.md",
+      "sha256": "sha256:32efd27e1bc05d7c4065d7be10fb77278f56df2f98cd081bad29ec333cdfeada"
+    },
+    "np_sp_e": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/np_sp_e.md",
+      "sha256": "sha256:b220f6d449bbe6a467650446a7ed8922210c7155a40c2810e0b52232fd4d711a"
+    },
     "r046_b0_q1": {
       "holdout": false,
       "kind": "persona",

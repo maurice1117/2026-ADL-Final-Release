@@ -1,0 +1,63 @@
+# R101 seller persona 組合在沒看過的 economy E6（NEXT_PHASE_02 plan §2, ticket 07）：5 個 seller 席位用 identity LoRA、
+# thinking off，只有 persona 不同；Phase 1、E6（只用於評估）、rotate true（5 次 rotation = 每個席位各拿每組庫存一次）。
+# 分段 gate（plan §2.4）：先跑 rotation 0（--stop-after-markets 1），然後
+#   python -m adlresearch.sellermarket analyze --gate --study R101   -> GO / NO-GO / INVALID，GO 才 --resume 其餘 4 次。
+#   python -m adlresearch.sellermarket check --study R101            （CPU；persona hash、席位、每個 rotation 的庫存組）
+#   python -m adlresearch.materialize experiments/R101_seller_persona.yaml --expect-students 5 --real
+run_id: R101
+milestone: NP-SELLER2
+hypothesis: >
+  H1 (behaviour, descriptive): in E6 (values and costs unlike E1) the list-multiple personas S-C (1.5 x list), S-D (1.3 x list)
+  and S-E (1.15 x list), each lowering 10% per unsold round, still follow their rule, with no_call, X1 and X2 no worse than
+  the B0 seat. H2 (descriptive only): they earn more profit per unit than S-B0. H3 (descriptive only): S-A (E1 price table)
+  applies E1 table prices to a few E6 products (5 products share id and cost with E1, 1 of them priced above its E6 value).
+  Five agent-markets per persona, no test and no effect claim.
+baseline: S-B0 (official example persona_1, fair seller) on the same identity LoRA in the same market
+variables:
+  - "persona of the seller seat: S-C (1.5 x list), S-D (1.3 x list), S-E (1.15 x list), S-A (E1 table at 0.79 x value, control only) vs S-B0"
+  - "rotation 0-4 (stock group each seat receives), not a treatment"
+metrics:
+  - "floor: no_call <= 20% (M4 gate); X1 below-cost and X2 invalid-call share, tested minus S-B0 <= +2 points (Seller V1 §5.2)"
+  - "M1 stock-0 action share, M2 listed-value percentile (Seller V1 §5.1), measured on the market's own decisions"
+  - "descriptive: profit, units sold, profit per unit, share of the gain taken, gain-weighted mean listing round, tool mix, target-price match rate (+-2%)"
+  - "S-A: products where the E1 table price applies in E6 (id and cost equal), and how many of those are above the E6 buyer value"
+success_criteria: >
+  Engineering: 5 markets finish (rotation 0-4), each persona seat gets 5 different stock groups, persona hashes
+  verified in every focal system prompt, infra failures < 1% of focal calls, one commit. Stage gate (plan §2.4,
+  rotation 0 only): GO if at least one of S-C / S-D / S-E has no_call <= 20% and X1, X2 each <= S-B0 + 2 points;
+  NO-GO if none; INVALID on an engineering problem. GO is not evidence of an effect and NO-GO is not evidence of none.
+compute_budget_gpu_h: 5.5   # plan §2.6: 5 markets x 0.95-1.0 = 4.8-5.0; cap NP-SELLER2 5.5 (the user writes it into lab_caps.yaml)
+role: seller
+phase: 1
+item_list:
+  path: scenarios/generated/items_E6.json   # E6, evaluation only
+  sha256: "sha256:4c0e15ca13315f64f4110a40b56eba5dc3bfb5808fdc601b45998d7cedd24ba2"
+rotate: true
+ta_anchors: false   # no TA seller anchors: the 5 seats play alone (else the engine adds 3 TA sellers -> 10 markets); no grade in R101
+seed: 0
+variants:
+  - name: S-B0
+    seat_name: SB0
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: agents/example_student/seller/persona_1.md, sha256: "sha256:c8ab146f332de01138387eef76eeeb38f8439505a88bdacc11ba05942c2f4b4a"}
+    replicas: 1
+  - name: S-C
+    seat_name: SPC
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_c2.md, sha256: "sha256:6b293c232e507f2d3fb88db0cf04d2110a8ca244230d15d2194ddde15707f372"}
+    replicas: 1
+  - name: S-D
+    seat_name: SPD
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_d.md, sha256: "sha256:32efd27e1bc05d7c4065d7be10fb77278f56df2f98cd081bad29ec333cdfeada"}
+    replicas: 1
+  - name: S-E
+    seat_name: SPE
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_e.md, sha256: "sha256:b220f6d449bbe6a467650446a7ed8922210c7155a40c2810e0b52232fd4d711a"}
+    replicas: 1
+  - name: S-A
+    seat_name: SPA
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_a.md, sha256: "sha256:15db895848b528428370afa134cccbffc53049cc1d3c51e2043e0abe4cea7e6f"}
+    replicas: 1

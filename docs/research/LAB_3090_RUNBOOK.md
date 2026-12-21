@@ -1039,3 +1039,51 @@ cp ~/adl_return_r096*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r096*.tar.gz
 - 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 60 分鐘 → 停下回報。
 - **（2026-12-21，R096）`sellermarket analyze --gate` 回 `FileNotFoundError: runs/R096/markets`：** `--stop-after-markets` 暫停後，已完成的市場留在引擎輸出（manifest 的 `engine_out`，`results/run_economy_*`），要等整個 run 完成才複製進 `runs/R096`。已修正為從引擎輸出讀取（附回歸測試）；更新 commit 後重跑 `analyze --gate` 即可，不需重跑市場。
 - **（2026-12-21，R096）rotation 0 實測 57 分鐘**，高於預估的 39–48 分鐘；5 次 rotation 約 4.75 GPU-h，會超過 `NP-SELLER: 4.5`。續跑前要由使用者決定提高上限或少跑 rotation。
+
+## 10. R101（seller list 倍數組合在沒看過的 economy E6）（計畫 `refine-logs/EXPERIMENT_PLAN_NEXT_PHASE_02.md` §1.2、§2；ticket `.scratch/next-phase/issues/07`）——2026-12-21 使用者核准
+
+- **R101**：5 個 seller 席位（S-B0、S-C＝`np_sp_c2`（1.5 × list）、S-D＝`np_sp_d`（1.3 × list）、S-E＝`np_sp_e`（1.15 × list）、S-A＝`np_sp_a`（E1 價格表，只當對照），identity LoRA）× 10 個公開 TA buyer，**E6（`scenarios/generated/items_E6.json`，只用於評估）**、Phase 1、`ta_anchors: false`、5 次 rotation；里程碑 `NP-SELLER2`（上限 5.5）。config 宣告 5.5；`--resume` 時自己已用的時數不重複計入。預估實際 4.8–5.0（R096 實測每場約 0.95 h）。
+- **分段 gate：有**（計畫 02 §2.4，看結果前已登記）：先跑 rotation 0，`sellermarket analyze --gate --study R101` 判 GO／NO-GO／INVALID；受測者是 S-C、S-D、S-E，比較對象是同場的 S-B0，門檻沿用 R096（no_call ≤ 20%；X1、X2 的受測 − S-B0 ≤ +2 個百分點）。至少一個通過才 GO。GO 不代表 persona 有效，NO-GO 不代表無效；沒有「看起來有效就提早停」的規則。
+- `materialize` 沒有 `--budget-gpu-h` 旗標，宣告值是 config 的 `compute_budget_gpu_h`；上限讀 `experiments/lab_caps.yaml`。**`NP-SELLER2: 5.5` 要由使用者在實驗室機的 `lab_caps.yaml` 加上**（config 的宣告值與該上限要一致，都是 5.5）。
+- 引擎自己啟動 vLLM；開始前 GPU 必須是空的。**不讀 R045b。** 這一節的指令不處理 R095／R096。
+- R101 的分析另外回報 S-A 在 E6 套用 E1 表價格的商品數（id 與成本都和 E1 表相同者），以及其中表價高於 E6 buyer 價值的數量（每個 rotation、各 rotation 相加、不重複的商品）。不重複的商品數預期是 5 與 1（`python -m adlresearch.sellerpersona collisions`，k = 79%，E6：同編號同成本 5 種、其中 1 種高於價值）。
+
+**1. 實驗室 WSL bash：更新程式碼、CPU 檢查（不耗 GPU），貼回輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -nE "NP-SELLER2:" experiments/lab_caps.yaml
+grep -E '"status"|"gpu_h"' runs/R101/manifest.json 2>/dev/null || echo "R101 not started"
+python -m adlresearch.sellermarket check --study R101
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `grep` 沒印出 `NP-SELLER2` 時，使用者自己在 `milestones:` 底下加上 `  NP-SELLER2: 5.5`（兩個空格縮排）。
+- 預期：`[r101] config OK; 5 markets (rotations 0-4), 5 seller seats + 10 TA buyers each, no TA seller; ...`，每個席位 5 組不同庫存。
+- `R101 not started` 才用下一步的 `--real`；若已存在（manifest 有 `status`），改用 `--resume`，不確定時先回報狀態。
+
+**2. 實驗室 WSL bash：R101 rotation 0 與 gate（約 0.95–1.0 h），貼回 gate 輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R101_seller_persona.yaml --expect-students 5 --real --stop-after-markets 1
+python -m adlresearch.sellermarket analyze --gate --study R101
+```
+- GO → 第 3 步；NO-GO → 停，直接到第 4 步打包並回報；INVALID → 貼回訊息，修好再跑。
+
+**3. 實驗室 WSL bash：R101 其餘 4 次 rotation（只在 GO 時；約 3.8–4.0 h）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R101_seller_persona.yaml --expect-students 5 --resume
+python -m adlresearch.sellermarket analyze --study R101
+```
+
+**4. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R101 --include-transcripts --out ~/adl_return_r101.tar.gz
+tar czf ~/adl_return_r101_files.tar.gz -C runs $(cd runs && ls -d R101 R101_gate R101_analysis 2>/dev/null)
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r101*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r101*.tar.gz
+```
+- 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 60 分鐘 → 停下回報。
+- 暫停中的 run（`--stop-after-markets` 之後）的市場在引擎輸出（manifest 的 `engine_out`），`analyze --gate` 會從那裡讀；不需要先複製。
