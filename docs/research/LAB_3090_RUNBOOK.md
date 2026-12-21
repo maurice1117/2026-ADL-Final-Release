@@ -1037,3 +1037,5 @@ DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 
 cp ~/adl_return_r096*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r096*.tar.gz
 ```
 - 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 60 分鐘 → 停下回報。
+- **（2026-12-21，R096）`sellermarket analyze --gate` 回 `FileNotFoundError: runs/R096/markets`：** `--stop-after-markets` 暫停後，已完成的市場留在引擎輸出（manifest 的 `engine_out`，`results/run_economy_*`），要等整個 run 完成才複製進 `runs/R096`。已修正為從引擎輸出讀取（附回歸測試）；更新 commit 後重跑 `analyze --gate` 即可，不需重跑市場。
+- **（2026-12-21，R096）rotation 0 實測 57 分鐘**，高於預估的 39–48 分鐘；5 次 rotation 約 4.75 GPU-h，會超過 `NP-SELLER: 4.5`。續跑前要由使用者決定提高上限或少跑 rotation。

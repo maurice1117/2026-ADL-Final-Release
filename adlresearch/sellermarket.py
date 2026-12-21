@@ -434,7 +434,15 @@ def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: 
     if not mp.is_file():
         raise SellerMarketError(f"{RUN_ID}: no manifest in {run_dir}")
     mf = json.loads(mp.read_text(encoding="utf-8"))
-    all_m = sorted(p for p in (run_dir / "markets").iterdir() if p.is_dir() and (p / "scores.json").is_file())
+    # A paused / interrupted run (--stop-after-markets) keeps its markets in the engine output; materialize copies
+    # them into runs/R096 only when the run completes. Read them where they are (2026-12-21, R096 rotation 0).
+    src = run_dir
+    if not (src / "markets").is_dir() and mf.get("engine_out"):
+        src = repo_root / mf["engine_out"]
+    if not (src / "markets").is_dir():
+        raise SellerMarketError(f"{RUN_ID}: no markets in {run_dir} or in the engine output "
+                                f"{mf.get('engine_out')!r}")
+    all_m = sorted(p for p in (src / "markets").iterdir() if p.is_dir() and (p / "scores.json").is_file())
     want = [GATE_ROTATION] if gate else list(range(N_ROTATIONS))
     mdirs = [p for p in all_m if rotation_of(p.name) in want]
     ptext = {v: (repo_root / f).read_text(encoding="utf-8") for v, (_, f, _) in VARIANTS.items()}

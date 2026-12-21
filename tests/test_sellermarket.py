@@ -291,3 +291,25 @@ def test_gate_is_invalid_when_the_market_is_missing(mock_runs):
 def test_analysis_never_opens_r045b_or_standings():
     src = (REPO / "adlresearch/sellermarket.py").read_text(encoding="utf-8")
     assert "open(" not in src and "standings.json" not in src.split('"""', 2)[2].replace(sm.NO_GRADE, "")
+
+
+def test_gate_reads_a_paused_run_from_its_engine_output(mock_runs):
+    """Regression (2026-12-21, R096 on the lab machine): after ``--stop-after-markets 1`` runs/R096 holds only the
+    manifest; the finished market is in the engine output named by ``engine_out``. ``analyze --gate`` crashed with
+    FileNotFoundError on runs/R096/markets."""
+    tmp, run = mock_runs
+    work = tmp / "p"
+    eng = work / "engine_out"
+    shutil.copytree(run, eng)
+    for k in range(1, 5):
+        shutil.rmtree(eng / "markets" / f"e0_m0_r{k}")
+    rd = work / "R096"
+    rd.mkdir()
+    shutil.copy(run / "manifest.json", rd / "manifest.json")
+    _manifest(rd, status="interrupted", engine_out=str(eng))
+    assert not (rd / "markets").exists()
+    g = sm.analyze(runs_dir=work, repo_root=REPO, gate=True)
+    assert g["rotations"] == [0] and len(g["records"]) == 5 and g["verdict"] == "GO"
+    _manifest(rd, engine_out=None)                          # neither place has markets: a clear error, not a crash
+    with pytest.raises(sm.SellerMarketError, match="no markets"):
+        sm.analyze(runs_dir=work, repo_root=REPO, gate=True)
