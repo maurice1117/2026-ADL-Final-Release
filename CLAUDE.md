@@ -1,19 +1,9 @@
 @AGENTS.md
 
+預設使用繁體中文。
+
 ## Agent skills
 
-### Issue tracker
-
-Issues and specs are local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
-
-### Language
-
-Traditional Chinese in Default
+- **Issue tracker：** issue 與 spec 是 `.scratch/<feature>/` 下的本地 markdown 檔。見 `docs/agents/issue-tracker.md`。
+- **Triage labels：** 預設五個標籤（`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`）。見 `docs/agents/triage-labels.md`。
+- **Domain docs：** 單一 context，repo 根目錄一份 `GLOSSARY.md` 加 `docs/adr/`。見 `docs/agents/domain.md`。
