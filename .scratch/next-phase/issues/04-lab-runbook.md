@@ -20,3 +20,5 @@
 ## Comments
 
 2026-12-21：使用者核准 R095、R096，並把本 ticket 轉為 ready-for-agent。GPU 執行仍要等使用者把里程碑寫入 `lab_caps.yaml`。
+
+2026-12-21：R095a／b 與 R096 在實驗室跑完並回傳（`adl_return_r096*.tar.gz`）。結果與三分法記錄在計畫 §7.1 與 research wiki。途中修正：`sellermarket analyze --gate` 讀不到暫停 run 的市場（commit 533b5ee，附回歸測試）；rotation 0 實測 57 分鐘，使用者把 `NP-SELLER` 提高到 5.5。
