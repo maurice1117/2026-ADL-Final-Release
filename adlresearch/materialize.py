@@ -148,7 +148,7 @@ def materialize(
             owner = f"{v.seat_name or v.name}_r{k}"     # seat_name: same seat ids across matched runs
             folder = agents_dir / owner / role
             folder.mkdir(parents=True)
-            (folder / "agent.yaml").write_text("reasoning: false\n", encoding="utf-8")
+            (folder / "agent.yaml").write_text(f"reasoning: {'true' if v.reasoning else 'false'}\n", encoding="utf-8")
             for i in range(1, N_PERSONA_FILES + 1):
                 shutil.copyfile(persona_src, folder / f"persona_{i}.md")
             _copy_tree(lora_src, folder / "checkpoint")

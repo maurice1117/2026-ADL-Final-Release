@@ -1087,3 +1087,65 @@ cp ~/adl_return_r101*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r101*.tar.gz
 ```
 - 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 60 分鐘 → 停下回報。
 - 暫停中的 run（`--stop-after-markets` 之後）的市場在引擎輸出（manifest 的 `engine_out`），`analyze --gate` 會從那裡讀；不需要先複製。
+
+## 11. R103（seller persona 文字 × thinking 的 2 × 2 市場 pilot，E7）（計畫 `refine-logs/EXPERIMENT_PLAN_NEXT_PHASE_03.md` §1–§3；ticket `.scratch/next-phase/issues/09`）——2026-12-22 使用者核准
+
+- **R103**：5 個 seller 席位（identity LoRA）× 10 個公開 TA buyer，**E7（`scenarios/generated/items_E7.json`；原本只當訓練資料，這次是使用者核准的開發用市場）**、Phase 1、`ta_anchors: false`、5 次 rotation；價格水準固定 1.3 × list。里程碑 `NP-SELLER3`（上限 7.0）。config 宣告 7.0；`--resume` 時自己已用的時數不重複計入。預估實際 5.0–6.5（R101 每場約 0.83 h，兩個 thinking 開的席位估每場 1.0–1.3 h）。
+
+| 席位 | persona | thinking（`agent.yaml`） |
+|---|---|---|
+| S-B0 | 官方 `persona_1` | `reasoning: false` |
+| S-D | `np_sp_d`（現行，1.3 × list） | `reasoning: false`（等於 R101 的 S-D） |
+| S-D2 | `np_sp_d2`（修訂文字） | `reasoning: false` |
+| S-D-T | `np_sp_d` | `reasoning: true` |
+| S-D2-T | `np_sp_d2` | `reasoning: true` |
+
+- **開跑前提**：`personas/np_sp_d2.md` 要先由使用者看過定稿文字，並登記進 `experiments/frozen_registry.json`（`python -m adlresearch.sellerpersona register-d2`，只增不改）；你拿到的 commit 必須已包含這筆登記。沒登記時 `sellermarket check --study R103` 會停下並說 `np_sp_d2 ... is not in experiments/frozen_registry.json yet`，不要繞過。
+- **分段 gate：有**（計畫 03 §2.4，看結果前已登記）：先跑 rotation 0，`sellermarket analyze --gate --study R103` 判 GO／NO-GO／INVALID；受測者是 S-D2、S-D-T、S-D2-T，比較對象是同場的 S-B0，門檻沿用 R096／R101（no_call ≤ 20%；X1、X2 的受測 − S-B0 ≤ +2 個百分點）。至少一個通過才 GO。INVALID 包含 thinking 沒有真的開（thinking 開的席位有決策的 `reasoning_tokens` 為 0）或關著的席位出現推理 token、persona hash 不符。GO 不代表有效，NO-GO 不代表無效；探索性 pilot，沒有「看起來有效就提早停」的規則。
+- `materialize` 沒有 `--budget-gpu-h` 旗標，宣告值是 config 的 `compute_budget_gpu_h`；上限讀 `experiments/lab_caps.yaml`。**`NP-SELLER3: 7.0` 要由使用者在實驗室機的 `lab_caps.yaml` 加上**（config 的宣告值與該上限要一致，都是 7.0；使用者提高上限時，`--resume` 前先確認兩處數字一致）。
+- **rotation 0 跑完後要回報實測時間**（第 2 步的 `gpu_h`）。推估總量 = rotation 0 時數 × 5；超過 7.0 就**停下來回報，不自行續跑**。
+- 引擎自己啟動 vLLM；開始前 GPU 必須是空的。**不讀 R045b。** 這一節的指令不處理 R095／R096／R101。
+- R103 的分析另外回報每個席位市場的 F1–F5（不存在或無庫存的編號、重複掛牌、沿用價格、從未上架的單位、降價執行）與 T1、T2（輸出額度用完被強制 wait 的回合、每回合輸出 token）；定義在 `adlresearch/sellerfidelity.py`，看結果前已凍結。
+
+**1. 實驗室 WSL bash：更新程式碼、CPU 檢查（不耗 GPU），貼回輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -nE "NP-SELLER3:" experiments/lab_caps.yaml
+grep -E '"status"|"gpu_h"' runs/R103/manifest.json 2>/dev/null || echo "R103 not started"
+python -m adlresearch.sellermarket check --study R103
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `grep` 沒印出 `NP-SELLER3` 時，使用者自己在 `milestones:` 底下加上 `  NP-SELLER3: 7.0`（兩個空格縮排）。
+- 預期：`[r103] config OK; 5 markets (rotations 0-4), 5 seller seats + 10 TA buyers each, no TA seller; ...`，每個席位 5 組不同庫存。
+- `R103 not started` 才用下一步的 `--real`；若已存在（manifest 有 `status`），改用 `--resume`，不確定時先回報狀態。
+- 殘留的 `VLLM::EngineCore` 先查 PPID、確認沒有別的實驗在跑才 `kill <PID>`，不用 `pkill`。
+
+**2. 實驗室 WSL bash：R103 rotation 0 與 gate（約 1.0–1.3 h），貼回 gate 輸出與 `gpu_h`**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R103_seller_persona.yaml --expect-students 5 --real --stop-after-markets 1
+python -m adlresearch.sellermarket analyze --gate --study R103
+grep -E '"status"|"gpu_h"' runs/R103/manifest.json
+```
+- GO → 先把 `gpu_h` 回報給使用者；推估總量（× 5）≤ 7.0 才做第 3 步。超過 7.0 → 停，不續跑，回報。
+- NO-GO → 停，直接到第 4 步打包並回報；INVALID → 貼回訊息，修好再跑。
+
+**3. 實驗室 WSL bash：R103 其餘 4 次 rotation（只在 GO 且推估 ≤ 7.0 時；約 4.0–5.2 h）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R103_seller_persona.yaml --expect-students 5 --resume
+python -m adlresearch.sellermarket analyze --study R103
+```
+
+**4. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R103 --include-transcripts --out ~/adl_return_r103.tar.gz
+tar czf ~/adl_return_r103_files.tar.gz -C runs $(cd runs && ls -d R103 R103_gate R103_analysis 2>/dev/null)
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r103*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r103*.tar.gz
+```
+- 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 90 分鐘（兩個席位開 thinking，預估每場 60–78 分鐘）→ 停下回報。
+- 暫停中的 run（`--stop-after-markets` 之後）的市場在引擎輸出（manifest 的 `engine_out`），`analyze --gate` 會從那裡讀；不需要先複製。

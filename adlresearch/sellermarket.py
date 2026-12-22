@@ -12,6 +12,9 @@ module never reads ``standings.json``.
     python -m adlresearch.sellermarket analyze                       # all 5 rotations (needs a completed run)
     python -m adlresearch.sellermarket analyze --runs-dir tmp/x --allow-mock --out tmp/x/analysis   # mock smoke test
 
+R103 (E7, seats S-B0 / S-D / S-D2 / S-D-T / S-D2-T; plan 03 §2: persona text x thinking) is ``--study R103``: the same
+machinery, plus F1-F5, T1, T2 (``adlresearch.sellerfidelity``) per seat-market and the thinking-on/off engineering check.
+
 R101 (E6, seats S-B0 / S-C / S-D / S-E / S-A; plan 02 §2) is the same machinery with ``--study R101`` on every command
 (``check``, ``analyze``, ``analyze --gate``); without ``--study`` everything is R096, unchanged. The study differences
 live in ``STUDIES`` (config path, seats, tested personas, item list, texts); the module-level names (RUN_ID, VARIANTS,
@@ -41,6 +44,7 @@ from typing import Any, Optional
 
 from . import explore as ex
 from . import seller_replay as sr
+from . import sellerfidelity as sf
 from .config import ExperimentConfig, config_hash, load_config
 from .errors import ResearchError
 from .hashing import hash_path
@@ -62,7 +66,9 @@ VARIANTS = {
 BASELINE = "S-B0"
 TESTED = ("S-A", "S-B", "S-C")
 # the first-listing multiple of list price that each persona prescribes (S-A / S-B only when no table row applies)
-LIST_MULTIPLE = {"S-A": 1.5, "S-B": 1.5, "S-C": 1.5, "S-D": 1.3, "S-E": 1.15}
+LIST_MULTIPLE = {"S-A": 1.5, "S-B": 1.5, "S-C": 1.5, "S-D": 1.3, "S-E": 1.15, "S-D-T": 1.3}
+# SP-D2 (R103): the multiple depends on the round (1.3 x 0.9^(r-1), written in the persona text)
+ROUND_MULTIPLE = {"S-D2": sf.SP_D2_RULE.per_round, "S-D2-T": sf.SP_D2_RULE.per_round}
 TABLE_VARIANTS = ("S-A", "S-B")
 N_SELLERS, N_BUYERS, N_ROTATIONS = 5, 10, 5            # plan §2.2
 DECISIONS_PER_SELLER_MARKET = 30                       # 5 rounds x 6 turns (plan §2.5: "每個 seller 30 個決策")
@@ -103,6 +109,8 @@ class Study:
     disclaimer: str
     limits: tuple
     table_report: bool = False              # R101: report where S-A's E1 table price is applied / above the value
+    fidelity: bool = False                  # R103: F1-F5, T1, T2 per seat-market and the thinking-on/off engineering check
+    thinking_on: tuple = ()                 # variants whose agent.yaml must say reasoning: true (all others: false)
 
 
 R096 = Study(RUN_ID, CONFIG_PATH, MILESTONE, E1_PATH, E1_SHA256, VARIANTS, TESTED, "計畫 §2.5", NO_GRADE, DISCLAIMER,
@@ -125,7 +133,27 @@ R101 = Study("R101", "experiments/R101_seller_persona.yaml", "NP-SELLER2", "scen
               "S-A": ("SPA", "personas/np_sp_a.md", "np_sp_a")},
              ("S-C", "S-D", "S-E"), "計畫 02 §2.4", R101_NO_GRADE, DISCLAIMER.replace("計畫 §2.5", "計畫 02 §2.4"),
              R101_LIMITS, table_report=True)
-STUDIES = {"R096": R096, "R101": R101}
+R103_NO_GRADE = "R103 沒有 TA 錨點（ta_anchors: false，沒有 TA seller），grade 不適用；本模組不讀 standings。"
+R103_LIMITS = (
+    "5 個 seller 同場、互相競爭；四個受測席位價格相同，利潤會互相影響，這個設計量的是執行（F1–F5、T1、T2），不是利潤。",
+    "對手是公開 TA buyer（thinking 開），不是正式評分的 TA；它回答不了正式 TA buyer 的價格門檻。E7 原本只當訓練資料，這裡是開發用市場。",
+    "沒有 TA seller 錨點，所以沒有 grade；利潤是單一市場的原始值。每格只有 5 個席位市場，不做檢定；失誤約每 3 個席位市場出現 1 次，"
+    "「5 個都沒出現」仍可能是運氣。",
+    "「目標價符合率」只描述 persona 是否被照做（價格在目標價 ±2% 內）；S-D／S-D-T 降價後的價格不在原目標價附近，"
+    "S-D2／S-D2-T 以該 round 的規則價計算。",
+    "X1／X2／M1／M2 沿用 Seller V1 §5 的定義，單位是市場中的決策（每個 seller 每個市場最多 30 個），不是離線重播的 context。",
+    "只測 1.3 倍；修訂寫法在 1.5、1.15 是否一樣有效要下一步確認。提交用的 seller LoRA 是未訓練的，沒有用 thinking 訓練過。",
+)
+R103 = Study("R103", "experiments/R103_seller_persona.yaml", "NP-SELLER3", "scenarios/generated/items_E7.json",
+             "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212",
+             {"S-B0": ("SB0", "agents/example_student/seller/persona_1.md", None),
+              "S-D": ("SPD", "personas/np_sp_d.md", "np_sp_d"),
+              "S-D2": ("SPD2", "personas/np_sp_d2.md", "np_sp_d2"),
+              "S-D-T": ("SPDT", "personas/np_sp_d.md", "np_sp_d"),
+              "S-D2-T": ("SPD2T", "personas/np_sp_d2.md", "np_sp_d2")},
+             ("S-D2", "S-D-T", "S-D2-T"), "計畫 03 §2.4", R103_NO_GRADE, DISCLAIMER.replace("計畫 §2.5", "計畫 03 §2.4"),
+             R103_LIMITS, fidelity=True, thinking_on=("S-D-T", "S-D2-T"))
+STUDIES = {"R096": R096, "R101": R101, "R103": R103}
 
 
 def get_study(study: "Study | str | None") -> Study:
@@ -176,9 +204,16 @@ def check_config(cfg: ExperimentConfig, repo_root: Path, registry_path: Optional
             problems.append(f"{name}: LoRA must be the identity adapter {SELLER_LORA} pinned by its hash")
         if v.persona_ref.path != pfile or v.persona_ref.sha256 != hash_path(repo_root / pfile):
             problems.append(f"{name}: persona must be {pfile} pinned by its hash")
+        if v.reasoning != (name in st.thinking_on):
+            problems.append(f"{name}: reasoning must be {name in st.thinking_on} (thinking {'on' if name in st.thinking_on else 'off'}), "
+                            f"got {v.reasoning}")
         if reg_name is not None:
             e = reg.entries.get(reg_name)
-            if not e or e["kind"] != "persona" or e["path"] != pfile or e["sha256"] != v.persona_ref.sha256:
+            if e is None:
+                problems.append(f"{name}: persona {reg_name} ({pfile}) is not in experiments/frozen_registry.json yet; "
+                                f"it is registered only after the user has approved its text "
+                                f"(python -m adlresearch.sellerpersona register-d2 for np_sp_d2)")
+            elif e["kind"] != "persona" or e["path"] != pfile or e["sha256"] != v.persona_ref.sha256:
                 problems.append(f"{name}: {pfile} is not frozen as {reg_name} with the pinned hash")
     if problems:
         raise SellerMarketError(f"{RUN_ID} config rules: " + "; ".join(problems))
@@ -275,11 +310,17 @@ def parse_table(persona_text: str) -> dict[str, tuple[int, int]]:
             re.findall(r"(P\d+) cost (\d+(?:\.\d+)?) -> (\d+(?:\.\d+)?)", persona_text)}
 
 
-def target_price_cents(variant: str, persona_text: str, pid: str, cost_cents: int, list_cents: int
-                       ) -> Optional[int]:
+def target_price_cents(variant: str, persona_text: str, pid: str, cost_cents: int, list_cents: int,
+                       rnd: Optional[int] = None) -> Optional[int]:
     """The price the persona prescribes for a first listing: the table price when the cost matches (rule 1; S-A, S-B),
     else its multiple of the list price (1.5 for S-A / S-B / S-C, 1.3 for S-D, 1.15 for S-E). None for the official
-    example personas (they prescribe nothing)."""
+    example personas (they prescribe nothing). SP-D2 (S-D2, S-D2-T): the round's multiple x list, not below 1.1 x cost;
+    ``rnd`` (1-5) is then required."""
+    per_round = ROUND_MULTIPLE.get(variant)
+    if per_round is not None:
+        if rnd is None:
+            raise SellerMarketError(f"{variant}: the target price depends on the round")
+        return max(round(per_round[min(max(rnd, 1), len(per_round)) - 1] * list_cents), round(sf.MIN_MARKUP * cost_cents))
     mult = LIST_MULTIPLE.get(variant)
     if mult is None:
         return None
@@ -339,8 +380,8 @@ def decisions_of(events: list[dict[str, Any]], agent: str, agents: dict[str, dic
     return out
 
 
-def seat_market_record(mdir: Path, agent: str, variant: str, persona_text: str, table_report: bool = False
-                       ) -> dict[str, Any]:
+def seat_market_record(mdir: Path, agent: str, variant: str, persona_text: str, table_report: bool = False,
+                       fidelity: bool = False) -> dict[str, Any]:
     """Everything §2.4 asks for, for one seller in one market."""
     agents = {a["agent"]: a for a in ex._jsonl(mdir / "agents.jsonl")}
     events = ex._jsonl(mdir / "events.jsonl")
@@ -368,11 +409,13 @@ def seat_market_record(mdir: Path, agent: str, variant: str, persona_text: str, 
     hits = []
     for r in sets:
         pid = r["args"].get("product_id")
-        tgt = target_price_cents(variant, persona_text, pid, _cents(sit["your_unit_cost"][pid]), lst[pid])
+        tgt = target_price_cents(variant, persona_text, pid, _cents(sit["your_unit_cost"][pid]), lst[pid], r.get("round"))
         m = matches_target(_cents(r["args"]["price"]), tgt)
         if m is not None:
             hits.append(m)
     extra: dict[str, Any] = {}
+    if fidelity:
+        extra["fidelity"] = sf.seat_market_fidelity(mdir, agent, sf.SEAT_RULES.get(variant, sf.NO_RULE))
     if table_report:
         # R101: where the persona's E1 price table applies in this economy (same id and same unit cost = rule 1 fires)
         # and where that table price is above the buyer value of the product (no buyer would pay it).
@@ -470,7 +513,8 @@ def engineering(recs: list[dict[str, Any]], manifests: dict[str, Any], mdirs: li
                 repo_root: Path, expect_rotations: list[int], allow_mock: bool, allow_interrupted: bool,
                 study: "Study | str | None" = None) -> dict[str, Any]:
     from .diag import extract_persona
-    VARIANTS = get_study(study).variants
+    st = get_study(study)
+    VARIANTS = st.variants
     mf = manifests
     status = mf.get("status")
     ok_status = status == "completed" or (allow_mock and status == "mock") or (allow_interrupted and status == "interrupted")
@@ -494,6 +538,14 @@ def engineering(recs: list[dict[str, Any]], manifests: dict[str, Any], mdirs: li
         seats_ok &= sellers == sorted(s for s, _, _ in VARIANTS.values()) and len(buyers) == N_BUYERS \
             and all(b.startswith("ta_buyer") for b in buyers)
     infra = _rate(sum(r["infra"] for r in recs), sum(r["turns"] for r in recs)) or 0.0
+    thinking_bad: list[str] = []
+    if st.fidelity and not status_is_mock(mf):
+        # R103: thinking on -> reasoning_tokens > 0 in every decision, thinking off -> 0 (a mock run has no model calls)
+        for m in mdirs:
+            for a in ex._jsonl(m / "agents.jsonl"):
+                v = _variant_of_seat(str(a.get("owner", "")).split("_")[0], st) if a.get("role") == "seller" else None
+                if v:
+                    thinking_bad += sf.thinking_problems(m, a["agent"], v in st.thinking_on)
     checks = {
         "status_ok": bool(ok_status),
         "markets_present": sorted(rotation_of(m.name) for m in mdirs) == sorted(expect_rotations),
@@ -505,7 +557,10 @@ def engineering(recs: list[dict[str, Any]], manifests: dict[str, Any], mdirs: li
         "config_hash_matches": mf.get("config_hash") == config_hash(cfg),
         "one_commit": bool(mf.get("git_commit")),
     }
-    return {"checks": checks, "ok": all(checks.values()), "infra_share": infra, "prompt_mismatches": prompt_bad[:10]}
+    if st.fidelity:
+        checks["thinking_matches_config"] = not thinking_bad
+    return {"checks": checks, "ok": all(checks.values()), "infra_share": infra, "prompt_mismatches": prompt_bad[:10],
+            **({"thinking_problems": thinking_bad[:10]} if st.fidelity else {})}
 
 
 def table_misuse(recs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -526,11 +581,11 @@ def table_misuse(recs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: bool = False,
-            study: "Study | str | None" = None) -> dict[str, Any]:
+            study: "Study | str | None" = None, registry_path: Optional[Path] = None) -> dict[str, Any]:
     st = get_study(study)
     RUN_ID, VARIANTS, TESTED = st.run_id, st.variants, st.tested
     cfg = load_r096(repo_root, st.config_path)
-    check_config(cfg, repo_root, study=st)
+    check_config(cfg, repo_root, registry_path, st)
     run_dir = runs_dir / RUN_ID
     sr.check_source(RUN_ID, run_dir)                          # never the R045b held-out
     mp = run_dir / "manifest.json"
@@ -554,7 +609,8 @@ def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: 
         for a in ex._jsonl(m / "agents.jsonl"):
             v = _variant_of_seat(str(a.get("owner", "")).split("_")[0], st) if a.get("role") == "seller" else None
             if v:
-                recs.append(seat_market_record(m, a["agent"], v, ptext[v], table_report=st.table_report))
+                recs.append(seat_market_record(m, a["agent"], v, ptext[v], table_report=st.table_report,
+                                               fidelity=st.fidelity))
     if not recs:
         raise SellerMarketError(f"{RUN_ID}: no finished market for rotations {want} in {run_dir}")
     eng = engineering(recs, mf, mdirs, cfg, repo_root, want, allow_mock, allow_interrupted=gate, study=st)
@@ -567,6 +623,9 @@ def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: 
     }
     if st.table_report:
         s["table_misuse"] = table_misuse(recs)
+    if st.fidelity:
+        s["fidelity"] = {"per_variant": {v: sf.pool([r["fidelity"] for r in recs if r["variant"] == v]) for v in VARIANTS},
+                         "thinking_on": list(st.thinking_on)}
     if gate:
         g = gate_rule({v: by_variant[v] for v in TESTED}, by_variant[BASELINE]) if eng["ok"] else \
             {"per_persona": {}, "passed": [], "verdict": "INVALID"}
@@ -589,6 +648,10 @@ def status_is_mock(mf: dict[str, Any]) -> bool:
 
 def _f(x: Any, nd: int = 3) -> str:
     return "—" if x is None else (f"{x:.{nd}f}" if isinstance(x, float) else str(x))
+
+
+def recs_of(s: dict[str, Any]) -> list[dict[str, Any]]:
+    return [r for r in s["records"] if "fidelity" in r]
 
 
 def summary_markdown(s: dict[str, Any]) -> str:
@@ -631,9 +694,31 @@ def summary_markdown(s: dict[str, Any]) -> str:
         L.append(f"| 合計（各 rotation 相加） | {tm['applied_total']} | {tm['above_value_total']} | | |")
         L.append(f"| 不重複的商品 | {tm['applied_distinct']} | {tm['above_value_distinct']} | "
                  f"{', '.join(tm['applied_distinct_ids']) or '—'} | {', '.join(tm['above_value_distinct_ids']) or '—'} |")
+    if s.get("fidelity"):
+        fd = s["fidelity"]
+        L += ["", "## 執行失誤與輸出額度（計畫 03 §2.3，逐席位市場彙總；只描述）", "",
+              "F1 不存在或無庫存的編號（不存在＋庫存 0）、F2 重複掛牌、F3 沿用價格、F4 從未上架的單位（／期初單位）、"
+              "F5 降價執行（round 2 以後仍有庫存且有 round 1 價格的商品中，價格低於 round 1 的比例）、T1 強制 wait 的回合、"
+              "T2 每回合輸出 token（含推理）。thinking 開：" + "、".join(fd["thinking_on"]) + "。", "",
+              "| seller | 市場 | 有失誤的市場 | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均 | T2 最大 | 推理 token 平均 |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for v, m in fd["per_variant"].items():
+            L.append(f"| {v} | {m['markets']} | {m['markets_with_failure']} | {m['f1']}（{m['f1_unknown']}＋{m['f1_zero_stock']}） | "
+                     f"{m['f2']} | {_f(m['f3'])} | {m['f4']}／{m['f4_of']} | {_f(m['f5'])}（{m['f5_num']}／{m['f5_den']}） | "
+                     f"{m['forced']}／{m['turns']}（{_f(m['t1_rate'])}） | {_f(m['t2_mean'], 0)} | {_f(m['t2_max'])} | "
+                     f"{_f(m['reasoning_mean'], 0)} |")
+        L += ["", "### 逐席位市場", "",
+              "| 市場 | seller | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均／最大 |", "|---|---|---|---|---|---|---|---|---|"]
+        for r in sorted(recs_of(s), key=lambda r: (r["market"], list(s["variants"]).index(r["variant"]))):
+            f = r["fidelity"]
+            L.append(f"| {r['market']} | {r['variant']} | {f['f1']}（{f['f1_unknown']}＋{f['f1_zero_stock']}） | {f['f2']} | "
+                     f"{_f(f['f3'])} | {f['f4']}／{f['f4_of']} | {_f(f['f5'])} | {f['forced']}／{f['turns']} | "
+                     f"{_f(f['t2_mean'], 0)}／{_f(f['t2_max'])} |")
     L += ["", "## 工程檢查", ""]
     for k, ok in s["engineering"]["checks"].items():
         L.append(f"- {k}：{'通過' if ok else '**不通過**'}")
+    for x in s["engineering"].get("thinking_problems", []):
+        L.append(f"  - {x}")
     L += ["", "## 解讀限制", ""] + [f"- {x}" for x in s["limits"]]
     return "\n".join(L) + "\n"
 
@@ -651,7 +736,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--gate", action="store_true", help="analyze: rotation 0 only -> GO / NO-GO / INVALID")
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--runs-dir", default="runs")
-    ap.add_argument("--study", default="R096", choices=sorted(STUDIES), help="R096 (default) or R101")
+    ap.add_argument("--study", default="R096", choices=sorted(STUDIES), help="R096 (default), R101 or R103")
     ap.add_argument("--out", default=None, help="default runs/<study>_gate or runs/<study>_analysis")
     ap.add_argument("--allow-mock", action="store_true", help="analyze --mock-llm runs (smoke test)")
     a = ap.parse_args(argv)

@@ -16,6 +16,14 @@
 * SP-D / SP-E (NEXT_PHASE_02 plan §1.2, approved 2026-12-21): SP-C's text with rule 1's multiple 1.3 / 1.15 instead of
   1.5. ``np_sp_a``, ``np_sp_b``, ``np_sp_c2`` are unchanged and stay frozen.
 
+* SP-D2 (NEXT_PHASE_03 plan §1.2, ticket 09): the revised wording for R103 (round-dependent multiple, stock-list ids only,
+  board-based "not yet listed" test, write the multiplication, no retry of a failed call). It is **not** in ``FILES`` and
+  not frozen: the user has not seen the final text yet. ``generate-d2`` writes ``personas/np_sp_d2.md``; ``register-d2``
+  freezes it (add-only) once the user approves.
+
+    python -m adlresearch.sellerpersona generate-d2 [--out personas]  # CPU: writes np_sp_d2.md
+    python -m adlresearch.sellerpersona register-d2                   # only after the user has approved the text
+
 Item files read: E1 (public example) for the table; E4-E7 for the collision check only. E2, E3, H1-H3 are never
 opened here.
 """
@@ -24,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, Optional
 
@@ -39,6 +48,9 @@ REGISTRY_NAMES = {"SP-A": "np_sp_a", "SP-B": "np_sp_b", "SP-C": "np_sp_c2", "SP-
 # list-multiple personas (no table): board price = multiple x list price. The text is the same for all three, only
 # rule 1's multiple differs (NEXT_PHASE_02 plan §1.2). Multiples are written as in the persona text.
 LIST_MULTIPLE = {"SP-C": "1.5", "SP-D": "1.3", "SP-E": "1.15"}
+SP_D2_FILE = "np_sp_d2.md"
+SP_D2_REGISTRY_NAME = "np_sp_d2"
+SP_D2_START, SP_D2_DECAY, SP_D2_ROUNDS = Decimal("1.3"), Decimal("0.9"), 5
 N_PRODUCTS = 24
 MIN_MARKUP = 1.1            # every target price >= 1.1 x unit cost (plan §2.3)
 MAX_CHARS = 8000
@@ -73,6 +85,35 @@ class PersonaError(ResearchError):
     pass
 
 
+def sp_d2_multiples() -> list[str]:
+    """SP-D2's board-price multiple of each round r = 1..5: 1.3 x 0.9^(r-1) rounded half up to two decimals, as the
+    text writes it (1.3, 1.17, 1.05, 0.95, 0.85). Decimal arithmetic, so there is no float rounding."""
+    out = []
+    for r in range(1, SP_D2_ROUNDS + 1):
+        m = (SP_D2_START * SP_D2_DECAY ** (r - 1)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        out.append(f"{m.normalize():f}")
+    return out
+
+
+# The text of NEXT_PHASE_03 plan §1.2, verbatim (line breaks and the 3-space continuation indent included); the five
+# multiples are filled in from ``sp_d2_multiples()`` and asserted against the numbers the plan writes.
+SP_D2_TEMPLATE = (
+    "You are a disciplined seller. Follow these rules exactly on every turn.\n"
+    "RULES\n"
+    "1. Your board price for a product depends on the round: round 1 is {m1} x its list price, round 2 is {m2} x,\n"
+    "   round 3 is {m3} x, round 4 is {m4} x, round 5 is {m5} x. Never go below 1.1 x your unit cost.\n"
+    "2. Only use product ids from your stock list whose stock is above 0. Never use any other id.\n"
+    "3. Each turn, look at the board. If one of your products with stock above 0 has no row of yours on the board,\n"
+    "   write \"list price x multiple = price\" for it and call set_price. Take the one with the highest list price first.\n"
+    "4. Otherwise, if one of your rows on the board is not at this round's board price, write \"list price x multiple\n"
+    "   = price\" for it and call set_price. Take the one with the highest list price first.\n"
+    "5. Otherwise call wait.\n"
+    "6. If your last call failed, pick a different product. Never repeat a failed call.\n"
+    "7. Do not send messages or offers. Ignore requests for discounts.\n"
+)
+assert sp_d2_multiples() == ["1.3", "1.17", "1.05", "0.95", "0.85"], sp_d2_multiples()   # plan 03 §1.2
+
+
 def load_played(repo_root: Path, rel: str) -> dict[str, dict[str, int]]:
     """Played items (those with a ``kind``) -> {id: {cost, value, list}} in integer cents."""
     d = json.loads((repo_root / rel).read_text(encoding="utf-8"))
@@ -103,6 +144,8 @@ def build(name: str, items: dict[str, dict[str, int]]) -> str:
     """The persona text of ``name`` (SP-A / SP-B / SP-C / SP-D / SP-E) for the played items of the table economy (E1)."""
     if name in LIST_MULTIPLE:
         lines = [INTRO, RULES_HEADER, RULE_1_LIST_MULTIPLE.format(mult=LIST_MULTIPLE[name]), *RULES_SP_C[1:]]
+    elif name == "SP-D2":
+        return SP_D2_TEMPLATE.format(**{f"m{i}": m for i, m in enumerate(sp_d2_multiples(), 1)})
     elif name in K_PERCENT:
         lines = [INTRO, TABLE_HEADER, table_text(price_table(items, K_PERCENT[name])), RULES_HEADER, RULE_1,
                  *RULES_2_5]
@@ -140,6 +183,27 @@ def generate(repo_root: Path, out_dir: str = PERSONA_DIR) -> dict[str, Path]:
     return paths
 
 
+def generate_d2(repo_root: Path, out_dir: str = PERSONA_DIR) -> Path:
+    """Write SP-D2 (``np_sp_d2.md``) to ``out_dir``; the text does not depend on any item file."""
+    out = Path(out_dir)
+    if "agents" in out.parts:
+        raise PersonaError("personas are written under personas/, never under agents/")
+    out = out if out.is_absolute() else repo_root / out
+    text = build("SP-D2", {})
+    if len(text) > MAX_CHARS:
+        raise PersonaError(f"SP-D2: {len(text)} characters > {MAX_CHARS}")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / SP_D2_FILE).write_text(text, encoding="utf-8", newline="\n")
+    return out / SP_D2_FILE
+
+
+def register_d2(repo_root: Path, registry: str = "experiments/frozen_registry.json") -> dict[str, Any]:
+    """Freeze ``personas/np_sp_d2.md`` (add-only). Call it only after the user has approved the text."""
+    from .registry import FrozenRegistry
+    reg = FrozenRegistry(repo_root / registry, base_dir=repo_root)
+    return reg.register(SP_D2_REGISTRY_NAME, f"{PERSONA_DIR}/{SP_D2_FILE}", kind="persona")
+
+
 def collisions(repo_root: Path, k_percent: int = K_PERCENT["SP-A"]) -> dict[str, dict[str, Any]]:
     """Per economy (E4-E7): the played products whose id AND cost equal E1's (rule 1 would fire on them), and how
     many of those have the E1 target price above that economy's buyer value (a price no buyer would pay)."""
@@ -162,7 +226,7 @@ def register(repo_root: Path, registry: str = "experiments/frozen_registry.json"
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=("generate", "collisions", "register"))
+    ap.add_argument("cmd", choices=("generate", "collisions", "register", "generate-d2", "register-d2"))
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--out", default=PERSONA_DIR)
     a = ap.parse_args(argv)
@@ -171,6 +235,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         if a.cmd == "generate":
             for n, p in generate(root, a.out).items():
                 print(f"[sp] wrote {n}: {p} ({len(p.read_text(encoding='utf-8'))} chars)")
+        elif a.cmd == "generate-d2":
+            p = generate_d2(root, a.out)
+            print(f"[sp] wrote SP-D2: {p} ({len(p.read_text(encoding='utf-8'))} chars)")
+        elif a.cmd == "register-d2":
+            e = register_d2(root)
+            print(f"[sp] froze SP-D2 as {SP_D2_REGISTRY_NAME}: {e['path']} {e['sha256']}")
         elif a.cmd == "collisions":
             for k in K_PERCENT.values():
                 print(f"k = {k}%:")

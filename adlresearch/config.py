@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_serializer,
+                      model_validator)
 
 from .errors import ConfigError
 from .hashing import hash_obj
@@ -52,6 +53,18 @@ class Variant(BaseModel):
     # condition the same seat names, so agent ids -- which the engine sorts, shuffles and shows to
     # other agents -- do not differ between conditions; ``name`` stays the persona label.
     seat_name: Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9]*$")] | None = None
+    # Whether the seat's ``agent.yaml`` says ``reasoning: true`` (thinking on). Default false = what every config written
+    # before the field produced; materialize writes the same file for it (R103 is the first to set true).
+    reasoning: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_default_reasoning(self, handler):
+        """``reasoning: false`` is left out of the dump, so configs written before the field keep their dump, their
+        manifest ``config`` and their config hash."""
+        d = handler(self)
+        if d.get("reasoning") is False:
+            d.pop("reasoning")
+        return d
 
 
 def _listish(v):

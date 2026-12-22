@@ -108,6 +108,12 @@
       "path": "personas/np_sp_d.md",
       "sha256": "sha256:32efd27e1bc05d7c4065d7be10fb77278f56df2f98cd081bad29ec333cdfeada"
     },
+    "np_sp_d2": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/np_sp_d2.md",
+      "sha256": "sha256:956a8ff209427750eeac8c85cb4fc6b0b4789bd32f66291f64d45ecd28ba1cc5"
+    },
     "np_sp_e": {
       "holdout": false,
       "kind": "persona",
