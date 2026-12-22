@@ -441,7 +441,7 @@ def test_thinking_check_in_the_analysis(mock_runs, registry_with_d2):
 
 def test_unknown_study_is_refused():
     with pytest.raises(sm.SellerMarketError, match="unknown study"):
-        sm.get_study("R104")
+        sm.get_study("R999")
 
 
 # --------------------------------------------------------------- R096 / R101 stay the same ---
@@ -469,7 +469,7 @@ def test_r101_analysis_is_unchanged_without_fidelity(tmp_path):
 def test_runbook_section_11_matches_the_config():
     text = (REPO / "docs/research/LAB_3090_RUNBOOK.md").read_text(encoding="utf-8")
     assert "\n## 10. R101" in text and "\n## 11. R103" in text and text.index("\n## 10. R101") < text.index("\n## 11. R103")
-    sec = text.split("\n## 11. R103", 1)[1]
+    sec = text.split("\n## 11. R103", 1)[1].split("\n## 12. ", 1)[0]          # section 11 only (R104 is section 12)
     cfg = load_config(REPO / R103.config_path)
     assert f"NP-SELLER3: {cfg.compute_budget_gpu_h}" in sec and cfg.compute_budget_gpu_h == 7.0   # cap and declaration agree
     for needle in ("sellermarket check --study R103", "analyze --gate --study R103", "--stop-after-markets 1", "--resume",

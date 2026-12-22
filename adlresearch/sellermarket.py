@@ -15,6 +15,9 @@ module never reads ``standings.json``.
 R103 (E7, seats S-B0 / S-D / S-D2 / S-D-T / S-D2-T; plan 03 §2: persona text x thinking) is ``--study R103``: the same
 machinery, plus F1-F5, T1, T2 (``adlresearch.sellerfidelity``) per seat-market and the thinking-on/off engineering check.
 
+R104 (E7, seats S-B0 / S-D2 / S-D3 / S-C3 / S-E3, all thinking off; plan 03 §7.3: the SP-D3 wording at 1.5 / 1.3 / 1.15) is
+``--study R104``: as R103, and the 5-rotation report adds the "usage reading" numbers of plan 03 §7.3.
+
 R101 (E6, seats S-B0 / S-C / S-D / S-E / S-A; plan 02 §2) is the same machinery with ``--study R101`` on every command
 (``check``, ``analyze``, ``analyze --gate``); without ``--study`` everything is R096, unchanged. The study differences
 live in ``STUDIES`` (config path, seats, tested personas, item list, texts); the module-level names (RUN_ID, VARIANTS,
@@ -45,6 +48,7 @@ from typing import Any, Optional
 from . import explore as ex
 from . import seller_replay as sr
 from . import sellerfidelity as sf
+from . import sellerpersona as sp
 from .config import ExperimentConfig, config_hash, load_config
 from .errors import ResearchError
 from .hashing import hash_path
@@ -68,7 +72,9 @@ TESTED = ("S-A", "S-B", "S-C")
 # the first-listing multiple of list price that each persona prescribes (S-A / S-B only when no table row applies)
 LIST_MULTIPLE = {"S-A": 1.5, "S-B": 1.5, "S-C": 1.5, "S-D": 1.3, "S-E": 1.15, "S-D-T": 1.3}
 # SP-D2 (R103): the multiple depends on the round (1.3 x 0.9^(r-1), written in the persona text)
-ROUND_MULTIPLE = {"S-D2": sf.SP_D2_RULE.per_round, "S-D2-T": sf.SP_D2_RULE.per_round}
+# SP-D3 (R104): one multiple for rounds 1-3, then round 4's and round 5's (per persona).
+ROUND_MULTIPLE = {"S-D2": sf.SP_D2_RULE.per_round, "S-D2-T": sf.SP_D2_RULE.per_round,
+                  **{v: r.per_round for v, r in sf.SP_D3_RULES.items()}}
 TABLE_VARIANTS = ("S-A", "S-B")
 N_SELLERS, N_BUYERS, N_ROTATIONS = 5, 10, 5            # plan §2.2
 DECISIONS_PER_SELLER_MARKET = 30                       # 5 rounds x 6 turns (plan §2.5: "每個 seller 30 個決策")
@@ -111,6 +117,9 @@ class Study:
     table_report: bool = False              # R101: report where S-A's E1 table price is applied / above the value
     fidelity: bool = False                  # R103: F1-F5, T1, T2 per seat-market and the thinking-on/off engineering check
     thinking_on: tuple = ()                 # variants whose agent.yaml must say reasoning: true (all others: false)
+    # R104 (plan 03 §7.3): the 5-rotation report lists the numbers that decide which wording / multiples are submitted
+    usage_pair: tuple = ()                  # (candidate, reference): invalid share and F4 of candidate <= reference
+    usage_floor: tuple = ()                 # variants whose pooled no_call, X1, X2 are compared with the gate thresholds
 
 
 R096 = Study(RUN_ID, CONFIG_PATH, MILESTONE, E1_PATH, E1_SHA256, VARIANTS, TESTED, "計畫 §2.5", NO_GRADE, DISCLAIMER,
@@ -153,7 +162,29 @@ R103 = Study("R103", "experiments/R103_seller_persona.yaml", "NP-SELLER3", "scen
               "S-D2-T": ("SPD2T", "personas/np_sp_d2.md", "np_sp_d2")},
              ("S-D2", "S-D-T", "S-D2-T"), "計畫 03 §2.4", R103_NO_GRADE, DISCLAIMER.replace("計畫 §2.5", "計畫 03 §2.4"),
              R103_LIMITS, fidelity=True, thinking_on=("S-D-T", "S-D2-T"))
-STUDIES = {"R096": R096, "R101": R101, "R103": R103}
+R104_NO_GRADE = "R104 沒有 TA 錨點（ta_anchors: false，沒有 TA seller），grade 不適用；本模組不讀 standings。"
+R104_DISCLAIMER = ("分段 gate（計畫 03 §7.3）只決定要不要繼續花 GPU：GO 不代表 persona 有效，NO-GO 不代表無效，都不是研究結論。"
+                   "利潤、目標價符合率只描述；每個 persona 只有 5 個 agent-market，不做檢定。")
+R104_LIMITS = (
+    "5 個 seller 同場、互相競爭；結果只在這個組合下成立，利潤會互相影響，不做檢定。",
+    "對手是公開 TA buyer（thinking 開），不是正式評分的 TA；它回答不了正式 TA buyer 的價格門檻。E7 是開發用市場，提交前沒有在第二個經濟體驗證。",
+    "沒有 TA seller 錨點，所以沒有 grade；利潤是單一市場的原始值。每格只有 5 個席位市場，失誤約每 3 個席位市場出現 1 次，"
+    "「5 個都沒出現」仍可能是運氣。",
+    "「目標價符合率」只描述 persona 是否被照做（價格在該 round 的規則價 ±2% 內）。",
+    "X1／X2／M1／M2 沿用 Seller V1 §5 的定義，單位是市場中的決策（每個 seller 每個市場最多 30 個），不是離線重播的 context。",
+    "無效回合比例 =（F1＋F2＋F3 的呼叫數）÷ 回合數；同一次呼叫同時算進 F2 和 F3 時計兩次。S-B0 沒有規則價，只加 F1＋F2。",
+    "F4 比的是單位數；各席位的期初單位合計不一定相同（看「／期初單位」）。",
+)
+R104 = Study("R104", "experiments/R104_seller_persona.yaml", "NP-SELLER4", "scenarios/generated/items_E7.json",
+             "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212",
+             {"S-B0": ("SB0", "agents/example_student/seller/persona_1.md", None),
+              "S-D2": ("SPD2", "personas/np_sp_d2.md", "np_sp_d2"),
+              "S-D3": ("SPD3", "personas/np_sp_d3.md", "np_sp_d3"),
+              "S-C3": ("SPC3", "personas/np_sp_c3.md", "np_sp_c3"),
+              "S-E3": ("SPE3", "personas/np_sp_e3.md", "np_sp_e3")},
+             ("S-D3", "S-C3", "S-E3"), "計畫 03 §7.3", R104_NO_GRADE, R104_DISCLAIMER, R104_LIMITS, fidelity=True,
+             usage_pair=("S-D3", "S-D2"), usage_floor=("S-C3", "S-E3"))
+STUDIES = {"R096": R096, "R101": R101, "R103": R103, "R104": R104}
 
 
 def get_study(study: "Study | str | None") -> Study:
@@ -210,9 +241,11 @@ def check_config(cfg: ExperimentConfig, repo_root: Path, registry_path: Optional
         if reg_name is not None:
             e = reg.entries.get(reg_name)
             if e is None:
+                cmd = "register-d3 for np_sp_c3 / np_sp_d3 / np_sp_e3" if reg_name in sp.SP_D3_REGISTRY_NAMES.values() \
+                    else "register-d2 for np_sp_d2"
                 problems.append(f"{name}: persona {reg_name} ({pfile}) is not in experiments/frozen_registry.json yet; "
                                 f"it is registered only after the user has approved its text "
-                                f"(python -m adlresearch.sellerpersona register-d2 for np_sp_d2)")
+                                f"(python -m adlresearch.sellerpersona {cmd})")
             elif e["kind"] != "persona" or e["path"] != pfile or e["sha256"] != v.persona_ref.sha256:
                 problems.append(f"{name}: {pfile} is not frozen as {reg_name} with the pinned hash")
     if problems:
@@ -509,6 +542,24 @@ def gate_rule(tested: dict[str, dict[str, Any]], base: dict[str, Any]) -> dict[s
     return {"per_persona": per, "passed": passed, "verdict": "GO" if passed else "NO-GO"}
 
 
+def usage_reading(by_variant: dict[str, dict[str, Any]], fidelity: dict[str, dict[str, Any]],
+                  study: "Study | str") -> dict[str, Any]:
+    """Plan 03 §7.3, over all 5 rotations: numbers and whether each condition holds, no conclusion. The pair: the
+    candidate's invalid share and never-listed units are each at most the reference's (same market). The floor seats:
+    pooled no_call, X1 - S-B0 and X2 - S-B0 within the gate thresholds."""
+    st = get_study(study)
+    cand, ref = st.usage_pair
+    pair: dict[str, Any] = {"candidate": cand, "reference": ref}
+    for k in ("invalid_share", "f4"):
+        a, b = fidelity[cand][k], fidelity[ref][k]
+        pair[k] = {cand: a, ref: b, "not_higher": a <= b + EPS}
+    for k in ("invalid_calls", "turns", "f4_of"):
+        pair[k] = {cand: fidelity[cand][k], ref: fidelity[ref][k]}
+    pair["both_not_higher"] = pair["invalid_share"]["not_higher"] and pair["f4"]["not_higher"]
+    floor = gate_rule({v: by_variant[v] for v in st.usage_floor}, by_variant[BASELINE])["per_persona"]
+    return {"pair": pair, "floor": floor}
+
+
 def engineering(recs: list[dict[str, Any]], manifests: dict[str, Any], mdirs: list[Path], cfg: ExperimentConfig,
                 repo_root: Path, expect_rotations: list[int], allow_mock: bool, allow_interrupted: bool,
                 study: "Study | str | None" = None) -> dict[str, Any]:
@@ -627,6 +678,8 @@ def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: 
     if st.fidelity:
         s["fidelity"] = {"per_variant": {v: sf.pool([r["fidelity"] for r in recs if r["variant"] == v]) for v in VARIANTS},
                          "thinking_on": list(st.thinking_on)}
+    if st.usage_pair and not gate:
+        s["usage_reading"] = usage_reading(by_variant, s["fidelity"]["per_variant"], st)
     if gate:
         g = gate_rule({v: by_variant[v] for v in TESTED}, by_variant[BASELINE]) if eng["ok"] else \
             {"per_persona": {}, "passed": [], "verdict": "INVALID"}
@@ -653,6 +706,27 @@ def _f(x: Any, nd: int = 3) -> str:
 
 def recs_of(s: dict[str, Any]) -> list[dict[str, Any]]:
     return [r for r in s["records"] if "fidelity" in r]
+
+
+def usage_markdown(u: dict[str, Any], engineering_ok: bool) -> list[str]:
+    p = u["pair"]
+    cand, ref = p["candidate"], p["reference"]
+    yes = lambda b: "是" if b else "**否**"
+    L = ["", "## 用途判讀（計畫 03 §7.3）", ""]
+    if not engineering_ok:
+        L += ["> 工程檢查不通過，以下數字不能用來判讀。", ""]
+    L += [f"| 指標（5 次 rotation 合計） | {cand} | {ref} | {cand} 不高於 {ref} |", "|---|---|---|---|",
+          f"| 無效回合比例（呼叫數／回合數） | {_f(p['invalid_share'][cand])}（{p['invalid_calls'][cand]}／{p['turns'][cand]}） | "
+          f"{_f(p['invalid_share'][ref])}（{p['invalid_calls'][ref]}／{p['turns'][ref]}） | {yes(p['invalid_share']['not_higher'])} |",
+          f"| F4 未上架單位（／期初單位） | {p['f4'][cand]}／{p['f4_of'][cand]} | {p['f4'][ref]}／{p['f4_of'][ref]} | "
+          f"{yes(p['f4']['not_higher'])} |",
+          "", f"兩項都不高於：{yes(p['both_not_higher'])}。", "",
+          f"| persona（5 次 rotation 合計） | no_call（≤ {NO_CALL_MAX:.0%}） | X1 − S-B0（≤ +{TOL_PP * 100:.0f} 點） | "
+          f"X2 − S-B0（≤ +{TOL_PP * 100:.0f} 點） | 在 gate 門檻內 |", "|---|---|---|---|---|"]
+    for v, r in u["floor"].items():
+        L.append(f"| {v} | {_f(r['no_call_rate'])}（{yes(r['checks']['no_call'])}） | {_f(r['x1_diff'])}（{yes(r['checks']['x1'])}） | "
+                 f"{_f(r['x2_diff'])}（{yes(r['checks']['x2'])}） | {yes(r['pass'])} |")
+    return L
 
 
 def summary_markdown(s: dict[str, Any]) -> str:
@@ -701,21 +775,26 @@ def summary_markdown(s: dict[str, Any]) -> str:
               "F1 不存在或無庫存的編號（不存在＋庫存 0）、F2 重複掛牌、F3 沿用價格、F4 從未上架的單位（／期初單位）、"
               "F5 降價執行（round 2 以後仍有庫存且有 round 1 價格的商品中，價格低於 round 1 的比例）、T1 強制 wait 的回合、"
               "T2 每回合輸出 token（含推理）。vLLM 不回報 reasoning_tokens，推理 token 算在輸出 token 裡；"
-              "thinking 是否真的開，看決策有沒有推理文字。thinking 開：" + "、".join(fd["thinking_on"]) + "。", "",
-              "| seller | 市場 | 有失誤的市場 | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均 | T2 最大 | 有推理文字的決策 |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              "thinking 是否真的開，看決策有沒有推理文字。thinking 開：" + ("、".join(fd["thinking_on"]) or "（無）") + "。"
+              "無效回合比例 =（F1＋F2＋F3 的呼叫數）÷ 回合數（F3 為「—」的席位只加 F1＋F2）。", "",
+              "| seller | 市場 | 有失誤的市場 | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均 | T2 最大 | 有推理文字的決策 | "
+              "無效回合比例 |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for v, m in fd["per_variant"].items():
             L.append(f"| {v} | {m['markets']} | {m['markets_with_failure']} | {m['f1']}（{m['f1_unknown']}＋{m['f1_zero_stock']}） | "
                      f"{m['f2']} | {_f(m['f3'])} | {m['f4']}／{m['f4_of']} | {_f(m['f5'])}（{m['f5_num']}／{m['f5_den']}） | "
                      f"{m['forced']}／{m['turns']}（{_f(m['t1_rate'])}） | {_f(m['t2_mean'], 0)} | {_f(m['t2_max'])} | "
-                     f"{m['reasoning_text']}／{m['decisions']} |")
+                     f"{m['reasoning_text']}／{m['decisions']} | {_f(m['invalid_share'])}（{m['invalid_calls']}／{m['turns']}） |")
         L += ["", "### 逐席位市場", "",
-              "| 市場 | seller | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均／最大 |", "|---|---|---|---|---|---|---|---|---|"]
+              "| 市場 | seller | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均／最大 | 無效回合比例 |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
         for r in sorted(recs_of(s), key=lambda r: (r["market"], list(s["variants"]).index(r["variant"]))):
             f = r["fidelity"]
             L.append(f"| {r['market']} | {r['variant']} | {f['f1']}（{f['f1_unknown']}＋{f['f1_zero_stock']}） | {f['f2']} | "
                      f"{_f(f['f3'])} | {f['f4']}／{f['f4_of']} | {_f(f['f5'])} | {f['forced']}／{f['turns']} | "
-                     f"{_f(f['t2_mean'], 0)}／{_f(f['t2_max'])} |")
+                     f"{_f(f['t2_mean'], 0)}／{_f(f['t2_max'])} | {_f(f['invalid_share'])} |")
+    if s.get("usage_reading"):
+        L += usage_markdown(s["usage_reading"], s["engineering"]["ok"])
     L += ["", "## 工程檢查", ""]
     for k, ok in s["engineering"]["checks"].items():
         L.append(f"- {k}：{'通過' if ok else '**不通過**'}")
@@ -738,7 +817,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--gate", action="store_true", help="analyze: rotation 0 only -> GO / NO-GO / INVALID")
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--runs-dir", default="runs")
-    ap.add_argument("--study", default="R096", choices=sorted(STUDIES), help="R096 (default), R101 or R103")
+    ap.add_argument("--study", default="R096", choices=sorted(STUDIES), help="R096 (default), R101, R103 or R104")
     ap.add_argument("--out", default=None, help="default runs/<study>_gate or runs/<study>_analysis")
     ap.add_argument("--allow-mock", action="store_true", help="analyze --mock-llm runs (smoke test)")
     a = ap.parse_args(argv)

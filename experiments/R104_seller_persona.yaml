@@ -1,0 +1,68 @@
+# R104 SP-D3 寫法與三個倍數的確認（NEXT_PHASE_03 plan §7, ticket 10）：5 個 seller 席位用 identity LoRA、全部 thinking 關；
+# 對照是同場的 S-D2（R103 的寫法），比較基準是 S-B0；受測的是 SP-D3 的三個倍數（S-D3 1.3、S-C3 1.5、S-E3 1.15，round 4、5 降到
+# 0.95、0.85）。Phase 1、E7（開發用市場）、rotate true（5 次 rotation = 每個席位各拿每組庫存一次）。
+# 分段 gate（plan §7.3）：先跑 rotation 0（--stop-after-markets 1），然後
+#   python -m adlresearch.sellermarket analyze --gate --study R104   -> GO / NO-GO / INVALID，GO 才 --resume 其餘 4 次。
+#   python -m adlresearch.sellermarket check --study R104            （CPU；persona hash、席位、每個 rotation 的庫存組）
+#   python -m adlresearch.materialize experiments/R104_seller_persona.yaml --expect-students 5 --real
+# np_sp_c3 / np_sp_d3 / np_sp_e3 要先由使用者核准文字並登記（python -m adlresearch.sellerpersona register-d3）才能啟動。
+run_id: R104
+milestone: NP-SELLER4
+hypothesis: >
+  The SP-D3 wording (one list multiple for rounds 1-3, repricing only rows on the board in rounds 4 and 5) has a lower
+  share of invalid turns than SP-D2 at 1.3 x list, and the same wording also holds at 1.5 x and 1.15 x list.
+baseline: S-B0 (official example persona_1, fair seller) on the same identity LoRA in the same market; S-D2 (R103's SP-D2) is the comparison cell
+variables:
+  - "persona text of the seller seat: SP-D2 (S-D2) vs SP-D3 (S-D3)"
+  - "SP-D3 list multiple of rounds 1-3: 1.3 (S-D3), 1.5 (S-C3), 1.15 (S-E3); thinking off for all seats"
+  - "rotation 0-4 (stock group each seat receives), not a treatment"
+metrics:
+  - "floor: no_call <= 20% (M4 gate); X1 below-cost and X2 invalid-call share, tested minus S-B0 <= +2 points (Seller V1 §5.2)"
+  - "M1 stock-0 action share, M2 listed-value percentile (Seller V1 §5.1), measured on the market's own decisions"
+  - "F1 non-existent or zero-stock product id, F2 repeated listing at the same price, F3 copied price, F4 initial units never listed, F5 markdown carried out (plan 03 §2.3)"
+  - "invalid-turn share = (F1 + F2 + F3 calls) / turns (plan 03 §7.3)"
+  - "T1 turns forced to wait by the round output budget, T2 output tokens per turn (mean, max)"
+  - "descriptive: profit, units sold, profit per unit, share of the gain taken, gain-weighted mean listing round, tool mix, target-price match rate (+-2% of the round's rule price)"
+success_criteria: >
+  Engineering: 5 markets finish (rotation 0-4), each seat gets 5 different stock groups, persona hashes verified in every
+  focal system prompt, no seat has reasoning text, infra failures < 1% of focal calls, one commit. Stage gate (plan §7.3,
+  rotation 0 only): GO if at least one of S-D3 / S-C3 / S-E3 has no_call <= 20% and X1, X2 each <= S-B0 + 2 points; NO-GO if
+  none; INVALID on an engineering problem. GO is not evidence of an effect and NO-GO is not evidence of none. Use of the
+  result (registered before the run): SP-D3 wording is submitted if S-D3's invalid-turn share and F4 are both not higher
+  than S-D2's, else SP-D2's wording at the three multiples; a multiple whose no_call, X1 or X2 over 5 rotations exceeds the
+  gate threshold is not submitted.
+compute_budget_gpu_h: 5.0   # plan §7.3: 5 markets x about 0.83 = 4.2; cap NP-SELLER4 5.0 (the user writes it into lab_caps.yaml)
+role: seller
+phase: 1
+item_list:
+  path: scenarios/generated/items_E7.json   # E7: the development market (as R103)
+  sha256: "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212"
+rotate: true
+ta_anchors: false   # no TA seller anchors: the 5 seats play alone; no grade in R104
+seed: 0
+variants:
+  - name: S-B0
+    seat_name: SB0
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: agents/example_student/seller/persona_1.md, sha256: "sha256:c8ab146f332de01138387eef76eeeb38f8439505a88bdacc11ba05942c2f4b4a"}
+    replicas: 1
+  - name: S-D2
+    seat_name: SPD2
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_d2.md, sha256: "sha256:956a8ff209427750eeac8c85cb4fc6b0b4789bd32f66291f64d45ecd28ba1cc5"}
+    replicas: 1
+  - name: S-D3
+    seat_name: SPD3
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_d3.md, sha256: "sha256:de1af12b57ef9ae1e81759838062d59f773d29e09835237538a642caf8abad3f"}
+    replicas: 1
+  - name: S-C3
+    seat_name: SPC3
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_c3.md, sha256: "sha256:82eab3f02dce6ab7c5971c3ea3fa5887ca1aae75db239b7aba17c5a761442d89"}
+    replicas: 1
+  - name: S-E3
+    seat_name: SPE3
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_e3.md, sha256: "sha256:46cba892869afc324f2672fa1f185345b4370eb6ad0d2d500ed6166078df668a"}
+    replicas: 1

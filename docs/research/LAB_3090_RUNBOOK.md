@@ -1149,3 +1149,65 @@ cp ~/adl_return_r103*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r103*.tar.gz
 ```
 - 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 90 分鐘（兩個席位開 thinking，預估每場 60–78 分鐘）→ 停下回報。
 - 暫停中的 run（`--stop-after-markets` 之後）的市場在引擎輸出（manifest 的 `engine_out`），`analyze --gate` 會從那裡讀；不需要先複製。
+
+## 12. R104（SP-D3 寫法與三個倍數的確認，E7）（計畫 `refine-logs/EXPERIMENT_PLAN_NEXT_PHASE_03.md` §7；ticket `.scratch/next-phase/issues/10`）——2026-12-22 使用者核准
+
+- **R104**：5 個 seller 席位（identity LoRA，thinking 全關）× 10 個公開 TA buyer，E7（開發用市場）、Phase 1、`ta_anchors: false`、5 次 rotation。里程碑 `NP-SELLER4`（上限 5.0）。config 宣告 5.0；`--resume` 時自己已用的時數不重複計入。預估實際約 4.2（thinking 關時每場約 0.83 h）。
+
+| 席位 | persona | round 1–3／4／5 的倍數 |
+|---|---|---|
+| S-B0 | 官方 `persona_1` | — |
+| S-D2 | `np_sp_d2`（R103 的寫法，對照） | 1.3、1.17、1.05／0.95／0.85 |
+| S-D3 | `np_sp_d3` | 1.3／0.95／0.85 |
+| S-C3 | `np_sp_c3` | 1.5／0.95／0.85 |
+| S-E3 | `np_sp_e3` | 1.15／0.95／0.85 |
+
+- **開跑前提**：三個 SP-D3 檔要先由使用者看過定稿文字，並登記進 `experiments/frozen_registry.json`（`python -m adlresearch.sellerpersona register-d3`，只增不改）；你拿到的 commit 必須已包含這三筆登記。沒登記時 `sellermarket check --study R104` 會停下並說 `np_sp_d3 ... is not in experiments/frozen_registry.json yet`，不要繞過。
+- **分段 gate：有**（計畫 03 §7.3，看結果前已登記）：先跑 rotation 0，`sellermarket analyze --gate --study R104` 判 GO／NO-GO／INVALID；受測者是 S-D3、S-C3、S-E3，比較對象是同場的 S-B0，門檻沿用（no_call ≤ 20%；X1、X2 的受測 − S-B0 ≤ +2 個百分點）。至少一個通過才 GO。INVALID 是工程問題（包含任何席位出現推理文字、persona hash 不符）。GO 不代表有效，NO-GO 不代表無效。
+- `materialize` 沒有 `--budget-gpu-h` 旗標，宣告值是 config 的 `compute_budget_gpu_h`；上限讀 `experiments/lab_caps.yaml`。**`NP-SELLER4: 5.0` 要由使用者在實驗室機的 `lab_caps.yaml` 加上**（config 的宣告值與該上限要一致，都是 5.0；使用者提高上限時，`--resume` 前先確認兩處數字一致）。
+- **rotation 0 跑完後要回報實測時間**（第 2 步的 `gpu_h`）。推估總量 = rotation 0 時數 × 5；超過 5.0 就**停下來回報，不自行續跑**。
+- 引擎自己啟動 vLLM；開始前 GPU 必須是空的。**不讀 R045b。**
+- 分析另外回報每個席位市場的 F1–F5、T1、T2、無效回合比例（（F1＋F2＋F3 的呼叫數）÷ 回合數），5 次 rotation 的報告多一節「用途判讀（計畫 03 §7.3）」。
+
+**1. 實驗室 WSL bash：更新程式碼、CPU 檢查（不耗 GPU），貼回輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -nE "NP-SELLER4:" experiments/lab_caps.yaml
+grep -E '"status"|"gpu_h"' runs/R104/manifest.json 2>/dev/null || echo "R104 not started"
+python -m adlresearch.sellermarket check --study R104
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `grep` 沒印出 `NP-SELLER4` 時，使用者自己在 `milestones:` 底下加上 `  NP-SELLER4: 5.0`（兩個空格縮排）。
+- 預期：`[r104] config OK; 5 markets (rotations 0-4), 5 seller seats + 10 TA buyers each, no TA seller; ...`，每個席位 5 組不同庫存。
+- `R104 not started` 才用下一步的 `--real`；若已存在（manifest 有 `status`），改用 `--resume`，不確定時先回報狀態。
+- 殘留的 `VLLM::EngineCore` 先查 PPID、確認沒有別的實驗在跑才 `kill <PID>`，不用 `pkill`。
+
+**2. 實驗室 WSL bash：R104 rotation 0 與 gate（約 0.85–1.0 h），貼回 gate 輸出與 `gpu_h`**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R104_seller_persona.yaml --expect-students 5 --real --stop-after-markets 1
+python -m adlresearch.sellermarket analyze --gate --study R104
+grep -E '"status"|"gpu_h"' runs/R104/manifest.json
+```
+- GO → 先把 `gpu_h` 回報給使用者；推估總量（× 5）≤ 5.0 才做第 3 步。超過 5.0 → 停，不續跑，回報。
+- NO-GO → 停，直接到第 4 步打包並回報；INVALID → 貼回訊息，修好再跑。
+
+**3. 實驗室 WSL bash：R104 其餘 4 次 rotation（只在 GO 且推估 ≤ 5.0 時；約 3.4–4.0 h）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R104_seller_persona.yaml --expect-students 5 --resume
+python -m adlresearch.sellermarket analyze --study R104
+```
+
+**4. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R104 --include-transcripts --out ~/adl_return_r104.tar.gz
+tar czf ~/adl_return_r104_files.tar.gz -C runs $(cd runs && ls -d R104 R104_gate R104_analysis 2>/dev/null)
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r104*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r104*.tar.gz
+```
+- 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 75 分鐘 → 停下回報。
+- 暫停中的 run（`--stop-after-markets` 之後）的市場在引擎輸出（manifest 的 `engine_out`），`analyze --gate` 會從那裡讀；不需要先複製。

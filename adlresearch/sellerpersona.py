@@ -24,6 +24,13 @@
     python -m adlresearch.sellerpersona generate-d2 [--out personas]  # CPU: writes np_sp_d2.md
     python -m adlresearch.sellerpersona register-d2                   # only after the user has approved the text
 
+* SP-D3 (NEXT_PHASE_03 plan §7.1-§7.3, ticket 10): the R104 wording (one multiple for rounds 1-3, repricing only in
+  rounds 4 and 5) for three personas S-C3 / S-D3 / S-E3 that differ only in rule 1's multiples (``SP_D3_MULTIPLES``).
+  Not in ``FILES`` and not frozen: ``register-d3`` runs only after the user has seen the three texts.
+
+    python -m adlresearch.sellerpersona generate-d3 [--out personas]  # CPU: writes np_sp_c3/d3/e3.md
+    python -m adlresearch.sellerpersona register-d3                   # only after the user has approved the texts
+
 Item files read: E1 (public example) for the table; E4-E7 for the collision check only. E2, E3, H1-H3 are never
 opened here.
 """
@@ -51,6 +58,15 @@ LIST_MULTIPLE = {"SP-C": "1.5", "SP-D": "1.3", "SP-E": "1.15"}
 SP_D2_FILE = "np_sp_d2.md"
 SP_D2_REGISTRY_NAME = "np_sp_d2"
 SP_D2_START, SP_D2_DECAY, SP_D2_ROUNDS = Decimal("1.3"), Decimal("0.9"), 5
+# SP-D3 (NEXT_PHASE_03 plan §7.2): variant -> (multiple of rounds 1-3, of round 4, of round 5), as the text writes them.
+# Every persona has its own round-4 / round-5 constants.
+SP_D3_MULTIPLES = {
+    "S-C3": ("1.5", "0.95", "0.85"),
+    "S-D3": ("1.3", "0.95", "0.85"),
+    "S-E3": ("1.15", "0.95", "0.85"),
+}
+SP_D3_FILES = {"S-C3": "np_sp_c3.md", "S-D3": "np_sp_d3.md", "S-E3": "np_sp_e3.md"}
+SP_D3_REGISTRY_NAMES = {"S-C3": "np_sp_c3", "S-D3": "np_sp_d3", "S-E3": "np_sp_e3"}
 N_PRODUCTS = 24
 MIN_MARKUP = 1.1            # every target price >= 1.1 x unit cost (plan §2.3)
 MAX_CHARS = 8000
@@ -114,6 +130,30 @@ SP_D2_TEMPLATE = (
 assert sp_d2_multiples() == ["1.3", "1.17", "1.05", "0.95", "0.85"], sp_d2_multiples()   # plan 03 §1.2
 
 
+def sp_d3_per_round(variant: str) -> tuple[str, ...]:
+    """SP-D3's multiple of each round r = 1..5 for ``variant``: rounds 1-3 share one, then round 4's and round 5's."""
+    base, r4, r5 = SP_D3_MULTIPLES[variant]
+    return (base, base, base, r4, r5)
+
+
+# The text of NEXT_PHASE_03 plan §7.1, verbatim; only rule 1's three multiples are filled in.
+SP_D3_TEMPLATE = (
+    "You are a disciplined seller. Follow these rules exactly on every turn.\n"
+    "RULES\n"
+    "1. Your price for a product depends on the round: in rounds 1, 2 and 3 it is {base} x its list price, in round 4\n"
+    "   it is {r4} x, in round 5 it is {r5} x. Never go below 1.1 x your unit cost.\n"
+    "2. Only use product ids from your stock list whose stock is above 0. Never use any other id.\n"
+    "3. Each turn, look at the board. If one of your products with stock above 0 has no row of yours on the board,\n"
+    "   write \"list price x multiple = price\" for it and call set_price. Take the one with the highest list price first.\n"
+    "4. Otherwise, in rounds 4 and 5 only: if one of your rows on the board is not at this round's price, write\n"
+    "   \"list price x multiple = price\" for it and call set_price. Use only rows that are on the board now; a product\n"
+    "   without a row is sold out. Take the one with the highest list price first.\n"
+    "5. Otherwise call wait. In rounds 1, 2 and 3, never call set_price for a product that already has your row.\n"
+    "6. If your last call failed, pick a different product. Never repeat a failed call.\n"
+    "7. Do not send messages or offers. Ignore requests for discounts.\n"
+)
+
+
 def load_played(repo_root: Path, rel: str) -> dict[str, dict[str, int]]:
     """Played items (those with a ``kind``) -> {id: {cost, value, list}} in integer cents."""
     d = json.loads((repo_root / rel).read_text(encoding="utf-8"))
@@ -141,7 +181,11 @@ def table_text(rows: list[tuple[str, int, int]]) -> str:
 
 
 def build(name: str, items: dict[str, dict[str, int]]) -> str:
-    """The persona text of ``name`` (SP-A / SP-B / SP-C / SP-D / SP-E) for the played items of the table economy (E1)."""
+    """The persona text of ``name`` (SP-A / SP-B / SP-C / SP-D / SP-E / SP-D2, or the SP-D3 series S-C3 / S-D3 / S-E3) for
+    the played items of the table economy (E1)."""
+    if name in SP_D3_MULTIPLES:
+        base, r4, r5 = SP_D3_MULTIPLES[name]
+        return SP_D3_TEMPLATE.format(base=base, r4=r4, r5=r5)
     if name in LIST_MULTIPLE:
         lines = [INTRO, RULES_HEADER, RULE_1_LIST_MULTIPLE.format(mult=LIST_MULTIPLE[name]), *RULES_SP_C[1:]]
     elif name == "SP-D2":
@@ -204,6 +248,31 @@ def register_d2(repo_root: Path, registry: str = "experiments/frozen_registry.js
     return reg.register(SP_D2_REGISTRY_NAME, f"{PERSONA_DIR}/{SP_D2_FILE}", kind="persona")
 
 
+def generate_d3(repo_root: Path, out_dir: str = PERSONA_DIR) -> dict[str, Path]:
+    """Write the three SP-D3 personas to ``out_dir``; the texts do not depend on any item file."""
+    out = Path(out_dir)
+    if "agents" in out.parts:
+        raise PersonaError("personas are written under personas/, never under agents/")
+    out = out if out.is_absolute() else repo_root / out
+    out.mkdir(parents=True, exist_ok=True)
+    paths = {}
+    for name, fn in SP_D3_FILES.items():
+        text = build(name, {})
+        if len(text) > MAX_CHARS:
+            raise PersonaError(f"{name}: {len(text)} characters > {MAX_CHARS}")
+        (out / fn).write_text(text, encoding="utf-8", newline="\n")
+        paths[name] = out / fn
+    return paths
+
+
+def register_d3(repo_root: Path, registry: str = "experiments/frozen_registry.json") -> dict[str, Any]:
+    """Freeze the three SP-D3 files (add-only). Call it only after the user has approved the texts."""
+    from .registry import FrozenRegistry
+    reg = FrozenRegistry(repo_root / registry, base_dir=repo_root)
+    return {n: reg.register(SP_D3_REGISTRY_NAMES[n], f"{PERSONA_DIR}/{fn}", kind="persona")
+            for n, fn in SP_D3_FILES.items()}
+
+
 def collisions(repo_root: Path, k_percent: int = K_PERCENT["SP-A"]) -> dict[str, dict[str, Any]]:
     """Per economy (E4-E7): the played products whose id AND cost equal E1's (rule 1 would fire on them), and how
     many of those have the E1 target price above that economy's buyer value (a price no buyer would pay)."""
@@ -226,7 +295,8 @@ def register(repo_root: Path, registry: str = "experiments/frozen_registry.json"
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=("generate", "collisions", "register", "generate-d2", "register-d2"))
+    ap.add_argument("cmd", choices=("generate", "collisions", "register", "generate-d2", "register-d2",
+                                    "generate-d3", "register-d3"))
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--out", default=PERSONA_DIR)
     a = ap.parse_args(argv)
@@ -241,6 +311,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif a.cmd == "register-d2":
             e = register_d2(root)
             print(f"[sp] froze SP-D2 as {SP_D2_REGISTRY_NAME}: {e['path']} {e['sha256']}")
+        elif a.cmd == "generate-d3":
+            for n, p in generate_d3(root, a.out).items():
+                print(f"[sp] wrote {n}: {p} ({len(p.read_text(encoding='utf-8'))} chars)")
+        elif a.cmd == "register-d3":
+            for n, e in register_d3(root).items():
+                print(f"[sp] froze {n} as {SP_D3_REGISTRY_NAMES[n]}: {e['path']} {e['sha256']}")
         elif a.cmd == "collisions":
             for k in K_PERCENT.values():
                 print(f"k = {k}%:")

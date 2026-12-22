@@ -17,11 +17,12 @@ that does not exist or has no stock is counted in F1 only, as in ``tmp/next_phas
 plan-02 numbers), so one call can still count in both F2 and F3 (a copied price that is also on the board). F1 is split
 into ``f1_unknown`` (not in the product list) and ``f1_zero_stock``. The rule price depends
 on the persona (``Rule``): a list-multiple persona (SP-C/D/E) is "multiple x list; after a markdown previous price x 0.9^k,
-floor 1.1 x cost"; SP-D2 is "this round's multiple x list, floor 1.1 x cost". A seat without a rule (S-B0, S-A's table)
-has F3 = None. Units: ``events.jsonl`` and ``agents.jsonl`` prices are dollars, ``final.json`` money is cents; every
+floor 1.1 x cost"; SP-D2 and the SP-D3 series (R104) are "this round's multiple x list, floor 1.1 x cost". A seat without
+a rule (S-B0, S-A's table) has F3 = None. ``invalid_share`` (ticket 10, plan 03 §7.3) = (F1 + F2 + F3 calls) / turns, with
+F3 counted as 0 where it is None; a call counted in both F2 and F3 adds twice. Units: ``events.jsonl`` and ``agents.jsonl`` prices are dollars, ``final.json`` money is cents; every
 comparison here is in integer cents.
 
-    python -m adlresearch.sellerfidelity RUN_DIR      # one row per seat-market (R101 / R103 seats)
+    python -m adlresearch.sellerfidelity RUN_DIR      # one row per seat-market (R101 / R103 / R104 seats)
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import explore as ex
-from .sellerpersona import sp_d2_multiples
+from .sellerpersona import SP_D3_MULTIPLES, sp_d2_multiples, sp_d3_per_round
 
 PRICE_TOL = 0.02                 # F3: +-2% of the rule price (plan §2.3)
 HALF_CENT = 0.5                  # prices are written to the cent; a rule price is a float number of cents
@@ -53,11 +54,13 @@ class Rule:
 
 NO_RULE = Rule()
 SP_D2_RULE = Rule("round", per_round=tuple(float(m) for m in sp_d2_multiples()))
-# variant -> rule, for the seats of R101 and R103 (S-A's E1 table is not a list-multiple rule: no F3)
+SP_D3_RULES = {v: Rule("round", per_round=tuple(float(m) for m in sp_d3_per_round(v))) for v in SP_D3_MULTIPLES}
+# variant -> rule, for the seats of R101, R103 and R104 (S-A's E1 table is not a list-multiple rule: no F3)
 SEAT_RULES = {
     "S-B0": NO_RULE, "S-A": NO_RULE,
     "S-C": Rule("list", 1.5), "S-D": Rule("list", 1.3), "S-E": Rule("list", 1.15),
     "S-D2": SP_D2_RULE, "S-D-T": Rule("list", 1.3), "S-D2-T": SP_D2_RULE,
+    **SP_D3_RULES,
 }
 
 
@@ -145,6 +148,7 @@ def classify_seat_market(events: list[dict[str, Any]], agent: str, situation: di
                 prev = (pid, price_c)
         if rnd:
             price_end[rnd] = dict(last)
+    invalid = f1_unknown + f1_zero + f2 + (f3 if rule.kind else 0)
     init = {p: int(q) for p, q in seller["initial_stock"].items() if int(q) > 0}
     f4 = sum(q for p, q in init.items() if p not in listed)
     f5_num = f5_den = 0
@@ -159,6 +163,7 @@ def classify_seat_market(events: list[dict[str, Any]], agent: str, situation: di
         "set_price_calls": set_price_calls, "f1": f1_unknown + f1_zero, "f1_unknown": f1_unknown,
         "f1_zero_stock": f1_zero, "f1_ids": sorted(set(f1_ids)), "f2": f2,
         "f3": f3 if rule.kind else None, "f4": f4, "f4_of": sum(init.values()),
+        "invalid_calls": invalid, "invalid_share": invalid / turns if turns else None,
         "f5_num": f5_num, "f5_den": f5_den, "f5": f5_num / f5_den if f5_den else None,
         "t2_mean": sum(toks) / len(toks) if toks else None, "t2_max": max(toks) if toks else None,
         "t2_turns": len(toks), "reasoning_mean": sum(reasoning) / len(reasoning) if reasoning else None,
@@ -218,6 +223,7 @@ def pool(recs: list[dict[str, Any]]) -> dict[str, Any]:
         "markets": len(recs), "turns": turns, "set_price_calls": s("set_price_calls"),
         "f1": s("f1"), "f1_unknown": s("f1_unknown"), "f1_zero_stock": s("f1_zero_stock"), "f2": s("f2"), "f3": None if all(r["f3"] is None for r in recs) else s("f3"),
         "f4": s("f4"), "f4_of": s("f4_of"),
+        "invalid_calls": s("invalid_calls"), "invalid_share": s("invalid_calls") / turns if turns else None,
         "f5": s("f5_num") / s("f5_den") if s("f5_den") else None, "f5_num": s("f5_num"), "f5_den": s("f5_den"),
         "t1_rate": s("forced") / turns if turns else None, "forced": s("forced"),
         "t2_mean": sum((r["t2_mean"] or 0) * r["t2_turns"] for r in recs) / t2n if t2n else None,
