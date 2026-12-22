@@ -58,3 +58,4 @@ _Append-only timeline._
 - `2026-12-22` 計畫草稿 `refine-logs/EXPERIMENT_PLAN_NEXT_PHASE_03.md`（未核准、未執行）：R103 = seller persona 文字（現行／修訂）× thinking（關／開）的 2×2 市場 pilot，1.3×list，預估 5.0–6.5 GPU-h；用來修正 R101 的四種執行失誤。待使用者決定：E7 可否當開發用市場、上限 `NP-SELLER3: 7.0`、降價規則（M-keep／M-round）。
 - `2026-12-22` 使用者核准計畫 03（E7 當開發用市場、R103 上限 `NP-SELLER3: 7.0`）。CPU 模擬（`tmp/next_phase/sim/sim_markdown.py`，E1，腳本對手，每格 20 個市場，5 種情境平均）：FACT（僅限腳本對手）依 round 降價（M-round）比「沒賣才降」（M-keep）低 $3–8（1.5／1.3／1.15 倍），在雜訊內，依事前登記採用 M-round；不降價在 1.5 倍少 $104、1.3 倍少 $52、1.15 倍幾乎沒差。
 - `2026-12-22` R103 工程準備完成並驗收（ticket 09；完整 pytest 通過）；使用者同意凍結 SP-D2（`np_sp_d2`：每個 round 的倍數寫成數字、先掛未上架再改價、只用有庫存的編號、失敗不重試）。R103 尚未執行。
+- `2026-12-22` R103 rotation 0 跑完（1.008 GPU-h）被判 INVALID，原因是工程檢查寫錯。FACT：vLLM 不填 `usage.reasoning_tokens`（R101 thinking 開的 TA buyer 1,496 個決策全部是 0，其中 98.1% 有 `llm.reasoning` 文字；thinking 關的 seller 750 個決策沒有任何推理文字）。使用者核准把 `thinking_matches_config` 改成看推理文字（開 ≥ 90%、關 = 0；計畫 03 §2.8），gate 門檻不變，rotation 0 不重跑。

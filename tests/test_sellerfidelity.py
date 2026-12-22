@@ -28,9 +28,9 @@ def _seller(init=None):
 
 
 def _turn(tick, rnd, tool=None, pid=None, price=None, ok=True, stock=None, board=(), out=0, reasoning=0, outcome="accepted",
-          usage=True):
+          usage=True, think=""):
     args = {"product_id": pid, "price": price} if tool == "set_price" else {}
-    llm = {"outcome": outcome}
+    llm = {"outcome": outcome, "reasoning": think or None}
     if usage and outcome == "accepted":
         llm["usage"] = {"output_tokens": out, "reasoning_tokens": reasoning}
     return {"type": "turn", "round": rnd, "tick": tick, "agent": AGENT, "role": "seller", "tool": tool, "args": args,
@@ -159,16 +159,36 @@ def _write_market(tmp_path, events, name="e0_m0_r0"):
 
 
 def test_thinking_problems(tmp_path):
-    """Thinking on: every accepted decision needs reasoning_tokens > 0; off: every one needs 0. Forced waits and
-    infrastructure failures are not decisions."""
-    on = [_turn(1, 1, "wait", reasoning=10), _turn(2, 1, "wait", reasoning=0), _turn(3, 1, outcome="round_budget_used"),
-          _turn(4, 1, "wait", outcome="infra_error")]
-    d = _write_market(tmp_path, on)
-    assert sf.thinking_problems(d, AGENT, True) == [f"{d.name}/{AGENT} tick 2: thinking on but reasoning_tokens = 0"]
-    assert len(sf.thinking_problems(d, AGENT, False)) == 1                      # tick 1 has 10 reasoning tokens
-    off = _write_market(tmp_path, [_turn(1, 1, "wait"), _turn(2, 1, "wait")], "e0_m0_r1")
+    """Thinking is read from the reasoning text, not from ``usage.reasoning_tokens``: vLLM leaves that at 0 with thinking
+    on (R101: 0 in all 1,496 accepted decisions of the thinking-on TA buyers, 1,467 of them with reasoning text) and R103's
+    rotation 0 was judged INVALID by the token-based check. On: >= 90% of the accepted decisions have text. Off: none.
+    Forced waits and infrastructure failures are not decisions."""
+    assert sf.THINKING_ON_MIN_SHARE == 0.9
+    # regression: thinking really on as vLLM reports it -- reasoning text, reasoning_tokens 0 -- is not a problem
+    real = [_turn(t, 1, "wait", out=900, reasoning=0, think="I should list P01.") for t in range(1, 11)]
+    d = _write_market(tmp_path, real)
+    assert sf.thinking_problems(d, AGENT, True) == []
+    assert sf.thinking_problems(d, AGENT, False) == [
+        f"{d.name}/{AGENT}: thinking off but reasoning text in 10 of 10 decisions (ticks [1, 2, 3, 4, 5])"]
+    # 9 of 10 with text = 90%: passes; 8 of 10 does not. Forced / infra turns are not counted. Whitespace is not text.
+    extra = [_turn(11, 2, outcome="round_budget_used"), _turn(12, 2, "wait", outcome="infra_error")]
+    nine = _write_market(tmp_path, real[:9] + [_turn(10, 1, "wait", think="  ")] + extra, "e0_m0_r1")
+    assert sf.thinking_problems(nine, AGENT, True) == []
+    eight = _write_market(tmp_path, real[:8] + [_turn(9, 1, "wait"), _turn(10, 1, "wait")] + extra, "e0_m0_r2")
+    assert sf.thinking_problems(eight, AGENT, True) == [
+        f"{eight.name}/{AGENT}: thinking on but reasoning text in 8 of 10 decisions (need >= 90%)"]
+    # thinking off, reasoning tokens reported or not: no text -> fine; and "on" with no text at all is a problem
+    off = _write_market(tmp_path, [_turn(1, 1, "wait", reasoning=10), _turn(2, 1, "wait")], "e0_m0_r3")
     assert sf.thinking_problems(off, AGENT, False) == []
-    assert len(sf.thinking_problems(off, AGENT, True)) == 2
+    assert sf.thinking_problems(off, AGENT, True) == [
+        f"{off.name}/{AGENT}: thinking on but reasoning text in 0 of 2 decisions (need >= 90%)"]
+
+
+def test_classify_counts_decisions_with_reasoning_text():
+    ev = [_turn(1, 1, "wait", think="x"), _turn(2, 1, "wait"), _turn(3, 1, outcome="round_budget_used")]
+    r = sf.classify_seat_market(ev, AGENT, _situation(), _seller(), LIST13)
+    assert (r["decisions"], r["reasoning_text"]) == (2, 1)
+    assert (sf.pool([r, r])["decisions"], sf.pool([r, r])["reasoning_text"]) == (4, 2)
 
 
 # ----------------------------------------------------------------------------- R101 (real run) ---

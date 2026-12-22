@@ -540,7 +540,8 @@ def engineering(recs: list[dict[str, Any]], manifests: dict[str, Any], mdirs: li
     infra = _rate(sum(r["infra"] for r in recs), sum(r["turns"] for r in recs)) or 0.0
     thinking_bad: list[str] = []
     if st.fidelity and not status_is_mock(mf):
-        # R103: thinking on -> reasoning_tokens > 0 in every decision, thinking off -> 0 (a mock run has no model calls)
+        # R103: thinking on -> reasoning text in >= 90% of the seat-market's decisions, off -> in none (sellerfidelity.
+        # thinking_problems; vLLM leaves usage.reasoning_tokens at 0). A mock run has no model calls.
         for m in mdirs:
             for a in ex._jsonl(m / "agents.jsonl"):
                 v = _variant_of_seat(str(a.get("owner", "")).split("_")[0], st) if a.get("role") == "seller" else None
@@ -699,14 +700,15 @@ def summary_markdown(s: dict[str, Any]) -> str:
         L += ["", "## 執行失誤與輸出額度（計畫 03 §2.3，逐席位市場彙總；只描述）", "",
               "F1 不存在或無庫存的編號（不存在＋庫存 0）、F2 重複掛牌、F3 沿用價格、F4 從未上架的單位（／期初單位）、"
               "F5 降價執行（round 2 以後仍有庫存且有 round 1 價格的商品中，價格低於 round 1 的比例）、T1 強制 wait 的回合、"
-              "T2 每回合輸出 token（含推理）。thinking 開：" + "、".join(fd["thinking_on"]) + "。", "",
-              "| seller | 市場 | 有失誤的市場 | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均 | T2 最大 | 推理 token 平均 |",
+              "T2 每回合輸出 token（含推理）。vLLM 不回報 reasoning_tokens，推理 token 算在輸出 token 裡；"
+              "thinking 是否真的開，看決策有沒有推理文字。thinking 開：" + "、".join(fd["thinking_on"]) + "。", "",
+              "| seller | 市場 | 有失誤的市場 | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均 | T2 最大 | 有推理文字的決策 |",
               "|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for v, m in fd["per_variant"].items():
             L.append(f"| {v} | {m['markets']} | {m['markets_with_failure']} | {m['f1']}（{m['f1_unknown']}＋{m['f1_zero_stock']}） | "
                      f"{m['f2']} | {_f(m['f3'])} | {m['f4']}／{m['f4_of']} | {_f(m['f5'])}（{m['f5_num']}／{m['f5_den']}） | "
                      f"{m['forced']}／{m['turns']}（{_f(m['t1_rate'])}） | {_f(m['t2_mean'], 0)} | {_f(m['t2_max'])} | "
-                     f"{_f(m['reasoning_mean'], 0)} |")
+                     f"{m['reasoning_text']}／{m['decisions']} |")
         L += ["", "### 逐席位市場", "",
               "| 市場 | seller | F1 | F2 | F3 | F4 | F5 | T1 強制 wait | T2 平均／最大 |", "|---|---|---|---|---|---|---|---|---|"]
         for r in sorted(recs_of(s), key=lambda r: (r["market"], list(s["variants"]).index(r["variant"]))):

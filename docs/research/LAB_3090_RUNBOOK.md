@@ -1101,7 +1101,7 @@ cp ~/adl_return_r101*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r101*.tar.gz
 | S-D2-T | `np_sp_d2` | `reasoning: true` |
 
 - **開跑前提**：`personas/np_sp_d2.md` 要先由使用者看過定稿文字，並登記進 `experiments/frozen_registry.json`（`python -m adlresearch.sellerpersona register-d2`，只增不改）；你拿到的 commit 必須已包含這筆登記。沒登記時 `sellermarket check --study R103` 會停下並說 `np_sp_d2 ... is not in experiments/frozen_registry.json yet`，不要繞過。
-- **分段 gate：有**（計畫 03 §2.4，看結果前已登記）：先跑 rotation 0，`sellermarket analyze --gate --study R103` 判 GO／NO-GO／INVALID；受測者是 S-D2、S-D-T、S-D2-T，比較對象是同場的 S-B0，門檻沿用 R096／R101（no_call ≤ 20%；X1、X2 的受測 − S-B0 ≤ +2 個百分點）。至少一個通過才 GO。INVALID 包含 thinking 沒有真的開（thinking 開的席位有決策的 `reasoning_tokens` 為 0）或關著的席位出現推理 token、persona hash 不符。GO 不代表有效，NO-GO 不代表無效；探索性 pilot，沒有「看起來有效就提早停」的規則。
+- **分段 gate：有**（計畫 03 §2.4，看結果前已登記）：先跑 rotation 0，`sellermarket analyze --gate --study R103` 判 GO／NO-GO／INVALID；受測者是 S-D2、S-D-T、S-D2-T，比較對象是同場的 S-B0，門檻沿用 R096／R101（no_call ≤ 20%；X1、X2 的受測 − S-B0 ≤ +2 個百分點）。至少一個通過才 GO。INVALID 包含 thinking 沒有真的開（thinking 開的席位市場，有推理文字 `llm.reasoning` 的決策不到 90%）或關著的席位出現推理文字、persona hash 不符。（2026-12-22 修訂：vLLM 不填 `reasoning_tokens`，原本看 token 的檢查讓 rotation 0 誤判 INVALID；計畫 03 §2.8。）GO 不代表有效，NO-GO 不代表無效；探索性 pilot，沒有「看起來有效就提早停」的規則。
 - `materialize` 沒有 `--budget-gpu-h` 旗標，宣告值是 config 的 `compute_budget_gpu_h`；上限讀 `experiments/lab_caps.yaml`。**`NP-SELLER3: 7.0` 要由使用者在實驗室機的 `lab_caps.yaml` 加上**（config 的宣告值與該上限要一致，都是 7.0；使用者提高上限時，`--resume` 前先確認兩處數字一致）。
 - **rotation 0 跑完後要回報實測時間**（第 2 步的 `gpu_h`）。推估總量 = rotation 0 時數 × 5；超過 7.0 就**停下來回報，不自行續跑**。
 - 引擎自己啟動 vLLM；開始前 GPU 必須是空的。**不讀 R045b。** 這一節的指令不處理 R095／R096／R101。

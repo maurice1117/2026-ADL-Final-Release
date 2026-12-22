@@ -395,9 +395,10 @@ def test_gate_is_invalid_when_a_persona_hash_does_not_match(mock_runs, registry_
     assert g["verdict"] == "INVALID" and g["engineering"]["checks"]["persona_hash_verified"] is False
 
 
-def _real_like_run(mock_run_dir, tmp, thinking_tokens):
-    """The mock run's markets with ``llm`` records added to every focal seller turn, as a real run has them: a decision
-    with ``outcome: accepted`` and ``usage``. ``thinking_tokens(variant)`` -> reasoning_tokens of that seat's decisions."""
+def _real_like_run(mock_run_dir, tmp, thinks):
+    """The mock run's markets with ``llm`` records added to every focal seller turn, as a real run on vLLM has them: a
+    decision with ``outcome: accepted``, ``usage`` (``reasoning_tokens`` always 0) and ``reasoning`` text.
+    ``thinks(variant)`` -> whether that seat's decisions carry reasoning text."""
     work = tmp / "real"
     shutil.copytree(mock_run_dir, work / "R103")
     rd = work / "R103"
@@ -410,24 +411,26 @@ def _real_like_run(mock_run_dir, tmp, thinking_tokens):
             e = json.loads(line)
             if e.get("type") == "turn" and e.get("role") == "seller" and not str(e["agent"]).startswith("ta_"):
                 v = sm._variant_of_seat(seat_of[e["agent"]], "R103")
-                e["llm"] = {"outcome": "accepted", "usage": {"input_tokens": 1, "output_tokens": 5,
-                                                              "reasoning_tokens": thinking_tokens(v)}}
+                e["llm"] = {"outcome": "accepted", "reasoning": "list x multiple" if thinks(v) else None,
+                            "usage": {"input_tokens": 1, "output_tokens": 5, "reasoning_tokens": 0}}
             out.append(json.dumps(e))
         (mdir / "events.jsonl").write_text("\n".join(out) + "\n", encoding="utf-8")
     return tmp / "real"
 
 
 def test_thinking_check_in_the_analysis(mock_runs, registry_with_d2):
-    """Real-like run (llm records present): thinking-on seats with reasoning_tokens > 0 and the others with 0 pass; a thinking-on
-    seat whose decisions have 0 reasoning tokens (thinking not really on) is INVALID, and so is a thinking-off seat with > 0."""
+    """Real-like run (llm records present, reasoning_tokens 0 everywhere as on vLLM): thinking-on seats with reasoning text
+    and the others without pass (R103's rotation 0 was INVALID under the old token-based check); a thinking-on seat with no
+    reasoning text (thinking not really on) is INVALID, and so is a thinking-off seat with reasoning text."""
     tmp, run = mock_runs
-    good = _real_like_run(run, tmp, lambda v: 40 if v in THINKING_ON else 0)
+    good = _real_like_run(run, tmp, lambda v: v in THINKING_ON)
     s = sm.analyze(runs_dir=good, repo_root=REPO, study="R103", registry_path=registry_with_d2, gate=False)
     assert s["engineering"]["checks"]["thinking_matches_config"] is True and s["engineering"]["ok"], s["engineering"]
-    assert all(m["reasoning_mean"] == (40 if v in THINKING_ON else 0) for v, m in s["fidelity"]["per_variant"].items())
+    for v, m in s["fidelity"]["per_variant"].items():
+        assert m["decisions"] > 0 and m["reasoning_text"] == (m["decisions"] if v in THINKING_ON else 0), v
     shutil.rmtree(good)
-    for name, fn, who in (("not on", lambda v: 0, "thinking on but reasoning_tokens = 0"),
-                          ("not off", lambda v: 40, "thinking off but reasoning_tokens = 40")):
+    for name, fn, who in (("not on", lambda v: False, "thinking on but reasoning text in 0 of"),
+                          ("not off", lambda v: True, "thinking off but reasoning text in")):
         bad = _real_like_run(run, tmp, fn)
         s = sm.analyze(runs_dir=bad, repo_root=REPO, study="R103", registry_path=registry_with_d2)
         assert s["engineering"]["checks"]["thinking_matches_config"] is False and s["verdict"] == "INVALID", name

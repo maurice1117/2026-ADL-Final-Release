@@ -99,6 +99,7 @@ def classify_seat_market(events: list[dict[str, Any]], agent: str, situation: di
     turns = forced = 0
     toks: list[int] = []
     reasoning: list[int] = []
+    decisions = with_text = 0                 # accepted decisions, and those with reasoning text (``llm.reasoning``)
     set_price_calls = 0
     # per round: price after the round (cents), stock in the round's last observation
     price_end: dict[int, dict[str, int]] = {}
@@ -115,6 +116,9 @@ def classify_seat_market(events: list[dict[str, Any]], agent: str, situation: di
         if usage is not None and not is_forced:
             toks.append(int(usage.get("output_tokens") or 0) + int(usage.get("reasoning_tokens") or 0))
             reasoning.append(int(usage.get("reasoning_tokens") or 0))
+        if llm.get("outcome") == "accepted":
+            decisions += 1
+            with_text += has_reasoning_text(llm)
         obs = e.get("observation") or {}
         stock_end[rnd] = {p: int(n or 0) for p, n in ((obs.get("you") or {}).get("stock") or {}).items()}
         if e.get("tool") == "set_price":
@@ -158,6 +162,7 @@ def classify_seat_market(events: list[dict[str, Any]], agent: str, situation: di
         "f5_num": f5_num, "f5_den": f5_den, "f5": f5_num / f5_den if f5_den else None,
         "t2_mean": sum(toks) / len(toks) if toks else None, "t2_max": max(toks) if toks else None,
         "t2_turns": len(toks), "reasoning_mean": sum(reasoning) / len(reasoning) if reasoning else None,
+        "decisions": decisions, "reasoning_text": with_text,
     }
 
 
@@ -169,23 +174,39 @@ def seat_market_fidelity(mdir: Path, agent: str, rule: Rule = NO_RULE) -> dict[s
     return {"market": mdir.name, **rec}
 
 
+# Share of a thinking-on seat's accepted decisions that must carry reasoning text. Set 2026-12-22 from R101 (public TA
+# buyers, thinking on: 1,467 of 1,496 accepted decisions = 98.1%; sellers, thinking off: 0 of 750), before R103's
+# reasoning text was looked at. Not 1.0: a thinking-on model sometimes answers without a thinking block.
+THINKING_ON_MIN_SHARE = 0.9
+
+
+def has_reasoning_text(llm: dict[str, Any]) -> bool:
+    """True when the engine recorded reasoning text for this call. vLLM does not fill ``usage.reasoning_tokens`` (it is 0
+    with thinking on and off; the thinking tokens are inside ``output_tokens``), so the text is the signal."""
+    return bool(str(llm.get("reasoning") or "").strip())
+
+
 def thinking_problems(mdir: Path, agent: str, thinking: bool) -> list[str]:
-    """Engineering check: a seat with thinking on has ``reasoning_tokens`` > 0 in every decision (a turn that reached the
-    model and was accepted), a seat with thinking off has 0 in every one. Returns the problems found."""
-    out = []
+    """Engineering check on one seat-market, over its decisions (turns that reached the model and were accepted; forced
+    waits and infrastructure failures are not decisions). Thinking on: at least ``THINKING_ON_MIN_SHARE`` of them have
+    reasoning text. Thinking off: none has. Returns the problems found."""
+    n = 0
+    ticks = []
     for e in ex._jsonl(mdir / "events.jsonl"):
         if e.get("type") != "turn" or e.get("agent") != agent:
             continue
         llm = e.get("llm") or {}
         if llm.get("outcome") != "accepted":
-            continue                                           # forced waits and infrastructure failures are not decisions
-        usage = llm.get("usage") if isinstance(llm.get("usage"), dict) else {}
-        rt = int(usage.get("reasoning_tokens") or 0)
-        if thinking and rt <= 0:
-            out.append(f"{mdir.name}/{agent} tick {e.get('tick')}: thinking on but reasoning_tokens = {rt}")
-        if not thinking and rt != 0:
-            out.append(f"{mdir.name}/{agent} tick {e.get('tick')}: thinking off but reasoning_tokens = {rt}")
-    return out
+            continue
+        n += 1
+        if has_reasoning_text(llm):
+            ticks.append(e.get("tick"))
+    if thinking and n and len(ticks) < THINKING_ON_MIN_SHARE * n:
+        return [f"{mdir.name}/{agent}: thinking on but reasoning text in {len(ticks)} of {n} decisions "
+                f"(need >= {THINKING_ON_MIN_SHARE:.0%})"]
+    if not thinking and ticks:
+        return [f"{mdir.name}/{agent}: thinking off but reasoning text in {len(ticks)} of {n} decisions (ticks {ticks[:5]})"]
+    return []
 
 
 def pool(recs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -202,6 +223,7 @@ def pool(recs: list[dict[str, Any]]) -> dict[str, Any]:
         "t2_mean": sum((r["t2_mean"] or 0) * r["t2_turns"] for r in recs) / t2n if t2n else None,
         "t2_max": max((r["t2_max"] for r in recs if r["t2_max"] is not None), default=None),
         "reasoning_mean": sum((r["reasoning_mean"] or 0) * r["t2_turns"] for r in recs) / t2n if t2n else None,
+        "decisions": s("decisions"), "reasoning_text": s("reasoning_text"),
         "markets_with_failure": sum(1 for r in recs if (r["f1"] or 0) + (r["f2"] or 0) + (r["f3"] or 0) or r["f4"]),
     }
 
