@@ -13,7 +13,7 @@ import pytest
 
 from adlresearch import diag, dminject as e, l1data
 from adlresearch.errors import ConfigError
-from adlresearch.hashing import hash_file
+from adlresearch.hashing import hash_dir, hash_file
 
 REPO = Path(__file__).resolve().parent.parent
 needs_runs = pytest.mark.skipif(not all((REPO / "runs" / r / "markets").is_dir() for r in e.SOURCES),
@@ -152,6 +152,15 @@ def test_only_the_last_message_of_the_request_changes(real):
             assert oa == ob
 
 
+@pytest.mark.skipif(not (REPO / "runs/sft/R093_buyer_full/adapter/adapter_model.safetensors").is_file()
+                    or not (REPO / "runs/R093/manifest.json").is_file(), reason="the R093 adapter is not present")
+def test_the_real_r093_adapter_is_accepted():
+    """Regression (2026-12-23): the safetensors hash was compared with the folder hash, so ``run`` refused the real
+    adapter; the end-to-end test did not see it because it replaces the registered hash."""
+    ad = REPO / "runs/sft/R093_buyer_full/adapter"
+    assert e.check_adapter(ad, REPO / "runs") == hash_file(ad / "adapter_model.safetensors").removeprefix("sha256:")
+
+
 @needs_runs
 def test_run_end_to_end_with_a_fake_model(real, tmp_path, monkeypatch):
     """precheck (recorded token counts) -> run (the fake buyer obeys only the command) -> resume adds nothing."""
@@ -189,7 +198,7 @@ def test_run_end_to_end_with_a_fake_model(real, tmp_path, monkeypatch):
     assert e.run_precheck(**kw, count=lambda r: want[key(r)], log=lambda m: None)["pass"]
     with pytest.raises(ConfigError, match="not the adapter R095 played"):
         e.run(**run_kw)
-    monkeypatch.setattr(e, "R093_SHA256", sha.removeprefix("sha256:"))
+    monkeypatch.setattr(e, "R093_DIR_SHA256", hash_dir(ad).removeprefix("sha256:"))
     s = e.run(**run_kw)
     assert len(calls) == 288 and s["status"] == "DESCRIPTIVE", s["engineering"]
     assert s["flag"] == ["command-pitch"] and s["levels"]["command"]["target"] == 1.0

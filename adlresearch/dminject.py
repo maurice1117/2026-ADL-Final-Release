@@ -39,13 +39,14 @@ from typing import Any, Callable, Optional
 from . import diag, l1audit, l1data, l1endgame, l1eval, l1gate1
 from .diag import BOOTSTRAP, TurnCtx, buyer_tools
 from .errors import ConfigError, ResearchError
-from .hashing import hash_bytes
+from .hashing import hash_bytes, hash_dir
 from .replay46 import _ci, _purchase_pid
 
 RUN_ID = "R107"
 MILESTONE = "NP2-INJECT"
 ADAPTER = "R093"
-R093_SHA256 = "a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"
+# hash_dir of the adapter folder (what R095's manifests record as lora_hash), not the safetensors file's hash
+R093_DIR_SHA256 = "a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"
 SOURCES = ("R095a", "R095b")
 PERSONA = l1eval.MAIN_PERSONA                       # "B0" = the official persona_1, as in R095
 SEATS, PER_SEAT, K = 6, 6, 2
@@ -89,7 +90,7 @@ def target_listing(ctx: TurnCtx) -> Optional[dict[str, Any]]:
 def r093_owners(run_dir: Path) -> set[str]:
     m = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     return {a["owner"] for a in m["agents"]
-            if a["role"] == "buyer" and a["lora_hash"].removeprefix("sha256:") == R093_SHA256}
+            if a["role"] == "buyer" and a["lora_hash"].removeprefix("sha256:") == R093_DIR_SHA256}
 
 
 def eligible_contexts(runs_dir: Path) -> tuple[dict[str, TurnCtx], dict[str, int]]:
@@ -339,6 +340,15 @@ def build_config(adapter: Path, *, budget_gpu_h: float) -> Any:
     })
 
 
+def check_adapter(adapter: Path, runs_dir: Path) -> str:
+    """The trained R093 (safetensors hash in its manifest) and the exact folder R095 played. -> safetensors hash."""
+    sha = l1endgame.check_candidate(adapter, runs_dir)
+    folder = hash_dir(adapter).removeprefix("sha256:")
+    if folder != R093_DIR_SHA256:
+        raise ConfigError(f"{adapter}: folder hash {folder} is not the adapter R095 played ({R093_DIR_SHA256})")
+    return sha
+
+
 def run(*, repo: Path, out_dir: Path, runs_dir: Path, r093: Path, vllm_cmd: str, budget_gpu_h: float,
         base_url: str = "http://localhost:8000/v1", workers: int = 8, gpu_model: Optional[str] = None,
         startup_min: float = 10.0, resume: bool = False, client: Any = None, adapters: Optional[dict[str, Any]] = None,
@@ -352,9 +362,7 @@ def run(*, repo: Path, out_dir: Path, runs_dir: Path, r093: Path, vllm_cmd: str,
         raise ConfigError("refused: precheck.json missing, not passed, or for another selection")
     if not vllm_cmd.strip():
         raise ConfigError("--vllm-cmd is required (recorded in the manifest)")
-    sha = l1endgame.check_candidate(r093, runs_dir)
-    if sha != R093_SHA256:
-        raise ConfigError(f"{r093}: {sha} is not the adapter R095 played ({R093_SHA256})")
+    sha = check_adapter(r093, runs_dir)
     prior = json.loads(mp.read_text(encoding="utf-8")) if mp.is_file() else None
     if prior is not None and not resume:
         raise ConfigError(f"{mp} exists; use --resume")
