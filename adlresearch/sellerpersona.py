@@ -67,6 +67,12 @@ SP_D3_MULTIPLES = {
 }
 SP_D3_FILES = {"S-C3": "np_sp_c3.md", "S-D3": "np_sp_d3.md", "S-E3": "np_sp_e3.md"}
 SP_D3_REGISTRY_NAMES = {"S-C3": "np_sp_c3", "S-D3": "np_sp_d3", "S-E3": "np_sp_e3"}
+# S-F3 (plan 03 section 9, user decision 2026-12-23): the SP-D3 wording at 1.2 x list, for the submission portfolio
+# (1.3 / 1.2 / 1.15; no 1.5). Not a seat of R104, so it is kept out of SP_D3_MULTIPLES. Never run in a market.
+SP_F3 = "S-F3"
+SP_F3_MULTIPLES = ("1.2", "0.95", "0.85")
+SP_F3_FILE = "np_sp_f3.md"
+SP_F3_REGISTRY_NAME = "np_sp_f3"
 N_PRODUCTS = 24
 MIN_MARKUP = 1.1            # every target price >= 1.1 x unit cost (plan §2.3)
 MAX_CHARS = 8000
@@ -183,8 +189,8 @@ def table_text(rows: list[tuple[str, int, int]]) -> str:
 def build(name: str, items: dict[str, dict[str, int]]) -> str:
     """The persona text of ``name`` (SP-A / SP-B / SP-C / SP-D / SP-E / SP-D2, or the SP-D3 series S-C3 / S-D3 / S-E3) for
     the played items of the table economy (E1)."""
-    if name in SP_D3_MULTIPLES:
-        base, r4, r5 = SP_D3_MULTIPLES[name]
+    if name in SP_D3_MULTIPLES or name == SP_F3:
+        base, r4, r5 = SP_F3_MULTIPLES if name == SP_F3 else SP_D3_MULTIPLES[name]
         return SP_D3_TEMPLATE.format(base=base, r4=r4, r5=r5)
     if name in LIST_MULTIPLE:
         lines = [INTRO, RULES_HEADER, RULE_1_LIST_MULTIPLE.format(mult=LIST_MULTIPLE[name]), *RULES_SP_C[1:]]
@@ -273,6 +279,27 @@ def register_d3(repo_root: Path, registry: str = "experiments/frozen_registry.js
             for n, fn in SP_D3_FILES.items()}
 
 
+def generate_f3(repo_root: Path, out_dir: str = PERSONA_DIR) -> Path:
+    """Write S-F3 (``np_sp_f3.md``: the SP-D3 wording at 1.2 x list) to ``out_dir``."""
+    out = Path(out_dir)
+    if "agents" in out.parts:
+        raise PersonaError("personas are written under personas/, never under agents/")
+    out = out if out.is_absolute() else repo_root / out
+    out.mkdir(parents=True, exist_ok=True)
+    text = build(SP_F3, {})
+    if len(text) > MAX_CHARS:
+        raise PersonaError(f"{SP_F3}: {len(text)} characters > {MAX_CHARS}")
+    (out / SP_F3_FILE).write_text(text, encoding="utf-8", newline="\n")
+    return out / SP_F3_FILE
+
+
+def register_f3(repo_root: Path, registry: str = "experiments/frozen_registry.json") -> dict[str, Any]:
+    """Freeze ``personas/np_sp_f3.md`` (add-only)."""
+    from .registry import FrozenRegistry
+    reg = FrozenRegistry(repo_root / registry, base_dir=repo_root)
+    return reg.register(SP_F3_REGISTRY_NAME, f"{PERSONA_DIR}/{SP_F3_FILE}", kind="persona")
+
+
 def collisions(repo_root: Path, k_percent: int = K_PERCENT["SP-A"]) -> dict[str, dict[str, Any]]:
     """Per economy (E4-E7): the played products whose id AND cost equal E1's (rule 1 would fire on them), and how
     many of those have the E1 target price above that economy's buyer value (a price no buyer would pay)."""
@@ -296,7 +323,7 @@ def register(repo_root: Path, registry: str = "experiments/frozen_registry.json"
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("cmd", choices=("generate", "collisions", "register", "generate-d2", "register-d2",
-                                    "generate-d3", "register-d3"))
+                                    "generate-d3", "register-d3", "generate-f3", "register-f3"))
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--out", default=PERSONA_DIR)
     a = ap.parse_args(argv)
@@ -317,6 +344,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif a.cmd == "register-d3":
             for n, e in register_d3(root).items():
                 print(f"[sp] froze {n} as {SP_D3_REGISTRY_NAMES[n]}: {e['path']} {e['sha256']}")
+        elif a.cmd == "generate-f3":
+            p = generate_f3(root, a.out)
+            print(f"[sp] wrote {SP_F3}: {p} ({len(p.read_text(encoding='utf-8'))} chars)")
+        elif a.cmd == "register-f3":
+            e = register_f3(root)
+            print(f"[sp] froze {SP_F3} as {SP_F3_REGISTRY_NAME}: {e['path']} {e['sha256']}")
         elif a.cmd == "collisions":
             for k in K_PERCENT.values():
                 print(f"k = {k}%:")

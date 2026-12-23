@@ -360,3 +360,21 @@ def test_runbook_section_12_matches_the_config():
     resume = sec.index("R104_seller_persona.yaml --expect-students 5 --resume")
     assert first < sec.index("analyze --gate --study R104", first) < resume < sec.index("/mnt/c/Users/oplab/Desktop")
     assert "R103_seller_persona.yaml" not in sec
+
+
+# ------------------------------------------------- S-F3: the SP-D3 wording at 1.2 x list (plan 03 section 9) ---
+
+def test_sp_f3_is_sp_d3_with_only_the_first_multiple_changed(tmp_path):
+    """User decision 2026-12-23: the submission portfolio is 1.3 / 1.2 / 1.15, no 1.5. S-F3 is the frozen S-D3 text with
+    "1.3 x" replaced by "1.2 x" once, and nothing else; it is not a seat of R104."""
+    d3, f3 = sp.build("S-D3", {}), sp.build(sp.SP_F3, {})
+    assert d3.count("1.3 x") == 1 and f3 == d3.replace("1.3 x", "1.2 x")
+    assert sp.SP_F3_MULTIPLES == ("1.2", "0.95", "0.85") and len(f3) <= sp.MAX_CHARS
+    assert sp.SP_F3 not in sp.SP_D3_MULTIPLES and sp.SP_F3 not in sm.R104.variants
+    p = sp.generate_f3(REPO, str(tmp_path))
+    assert p.name == "np_sp_f3.md" and p.read_bytes() == (REPO / "personas" / sp.SP_F3_FILE).read_bytes()
+    with pytest.raises(sp.PersonaError, match="never under agents"):
+        sp.generate_f3(REPO, "agents/x")
+    e = FrozenRegistry(REGISTRY, base_dir=REPO).entries.get(sp.SP_F3_REGISTRY_NAME)
+    assert e is None or e["sha256"] == hash_path(REPO / "personas" / sp.SP_F3_FILE)
+
