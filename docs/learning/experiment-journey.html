@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>實驗路線圖</title>
+<meta name="claude:search" content="Experiment journey for a course project on LLM market agents: a green transit-style route map where each station is one experiment, followed by turning points, run-by-run results with bar charts, corrected judgements, open questions, a one-turn buyer game and recall questions on policies, SFT, LoRA, DAgger and evaluation. In Traditional Chinese. Also: research timeline, experiment log, milestone page.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1a17);--ink:light-dark(#10201c,#e9f2ee);--mut:light-dark(#52635d,#a3b5ae);--rule:light-dark(#cfd9d5,#2b403a);--pan:light-dark(#e6f5c8,#1c342d);--main:light-dark(#00463c,#cfe89a);--bad:light-dark(#c93a27,#ff8a76);--ta:light-dark(#9db3ab,#5f7a71)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*,::before{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Inter Tight","Noto Sans TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,4.5vw,68px) max(5vw,16px)}.in{max-width:1240px;margin:auto}
+h1,h2,h3,p,ol,ul,dl,dd{margin:0;padding:0}ol,ul{list-style:none}
+h1{font-size:clamp(32px,4.6vw,52px);line-height:1.15;text-wrap:balance}
+h2{font-size:clamp(26px,3vw,36px);line-height:1.2;margin-bottom:12px;text-wrap:balance}
+h3{font-size:19px;line-height:1.4}
+.lead{max-width:44em;color:var(--mut);margin-bottom:28px}
+a{color:inherit}:focus-visible{outline:3px solid #ff6f59;outline-offset:3px;border-radius:4px}
+h1 span{display:inline-block}.hero{background:#00463c;color:#fff}.hero .lead{color:#cfe3d9;margin:14px 0 30px}
+.line{display:grid;grid-template-columns:190px minmax(0,1fr);gap:20px;padding:14px 0;border-top:1px solid #2a6a5f}
+.line b{display:block;font-size:18px;line-height:1.35}.line>div span{font-size:14px;color:#cfe3d9;line-height:1.5;display:block}
+.line ol{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);position:relative}
+.line ol::before{content:"";position:absolute;top:15px;height:8px;border-radius:4px;background:#e6f5c8;left:calc(50%/var(--n));right:calc(50%/var(--n))}
+.line li a{display:block;position:relative;text-align:center;text-decoration:none;font-size:13px;line-height:1.35;min-height:62px;padding-top:44px}
+.line li a::before{content:"";position:absolute;top:7px;left:50%;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:#00463c;border:5px solid #e6f5c8}
+.line li a.bad::before{border-color:#ff6f59}.line li a.big::before{width:34px;height:34px;margin-left:-17px;top:2px;background:#fff}
+.line li a:hover strong{text-decoration:underline}.line strong{display:block;font-size:14px}.line em{font-style:normal;color:#cfe3d9;display:none}
+@media(min-width:1000px){.line em{display:block;padding:0 3px}}
+@media(max-width:760px){.line{grid-template-columns:1fr;gap:8px}}
+.key{font-size:14px;color:#cfe3d9;padding-top:14px;border-top:1px solid #2a6a5f}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-top:26px}
+.figs b{display:block;font-size:clamp(28px,3.6vw,44px);line-height:1.1}.figs span{font-size:14px;color:#cfe3d9;display:block;line-height:1.5;margin-top:4px}
+@media(max-width:700px){.figs{grid-template-columns:1fr 1fr}}
+nav{background:var(--bg);border-bottom:1px solid var(--rule);z-index:2}
+nav .scroll{display:flex;gap:6px;overflow-x:auto;padding:0 max(5vw,16px)}nav a{flex:none;padding:12px 10px;text-decoration:none;font-weight:500;font-size:15px}nav a:hover{text-decoration:underline}
+@media(min-width:900px){nav{position:sticky;top:0}}
+.turn li{display:grid;grid-template-columns:96px minmax(0,1fr) minmax(0,1fr);gap:8px 28px;padding:18px 0;border-top:1px solid var(--rule)}
+.turn time{font-weight:700;font-size:20px;color:var(--main)}.turn small,.fix small{display:block;font-size:13px;color:var(--mut)}
+@media(max-width:700px){.turn li{grid-template-columns:1fr}}
+.pan{background:var(--pan)}
+.leg+.leg{margin-top:64px}.leg>p{max-width:46em}
+.ch{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:24px 32px;margin:24px 0 8px}
+.ch h4{margin:0 0 6px;font-size:15px}.r{display:grid;grid-template-columns:7.2em minmax(0,1fr) 3.6em;gap:8px;align-items:center;font-size:14px;line-height:1.3;padding:3px 0}
+.r i{display:block;height:16px;position:relative;background:linear-gradient(var(--mut),var(--mut)) var(--z) 0/1px 100% no-repeat}
+.r u{position:absolute;top:0;bottom:0;background:var(--main)}.r.t u{background:var(--ta)}.r.b u{background:var(--bad)}.r span:last-child{text-align:right;font-variant-numeric:tabular-nums}.r.m{font-weight:700}
+.cap{font-size:14px;color:var(--mut);max-width:58em;margin-bottom:20px}
+.run{display:grid;grid-template-columns:120px minmax(0,1fr) minmax(0,1.15fr);gap:6px 28px;padding:18px 0;border-top:1px solid var(--rule)}
+.run:target{background:var(--pan);box-shadow:0 0 0 10px var(--pan)}
+.run>div:first-child b{font-size:18px;display:block}.run>div:first-child span{font-size:14px;color:var(--mut);display:block;line-height:1.5}
+.run .st{font-weight:700;color:var(--main)}.run .st.x{color:var(--bad)}
+@media(max-width:760px){.run{grid-template-columns:1fr}}
+.fix{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px 44px}.fix li{border-top:3px solid var(--main);padding-top:12px}.fix p+p{margin-top:8px}.fix s{text-decoration-color:var(--bad)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:36px 56px}.two li{padding:12px 0;border-top:1px solid var(--rule)}.two h3{margin-bottom:10px}
+.game{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px 48px}
+.game table{border-collapse:collapse;width:100%;font-size:15px;margin-top:10px}.game th,.game td{text-align:left;padding:7px 6px 7px 0;border-bottom:1px solid var(--rule)}
+button{font:500 16px/1.4 inherit;font-family:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--main);border-radius:8px;min-height:46px;padding:9px 14px;cursor:pointer;text-align:left}
+button:hover{text-decoration:underline}.opts{display:grid;gap:10px}.opts button{width:100%}.opts .ok{background:#00463c;color:#fff}.opts .no{border-color:var(--bad);color:var(--bad)}
+#why{min-height:7em;margin:14px 0}.steps{display:flex;gap:10px;flex-wrap:wrap}
+.con{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:36px 56px}.con li{border-top:1px solid var(--rule);padding-top:16px}.con p{margin-top:8px}
+details{margin-top:12px;border-left:0}summary{cursor:pointer;font-weight:700;padding:10px 0;min-height:44px}details p{background:var(--pan);padding:12px 14px;border-radius:8px}
+.bn .con details p{background:var(--pan)}
+</style></head><body>
+
+<header class="band hero"><div class="in">
+<h1><span>Buyer 的進步來自訓練，</span><span>seller 的進步來自提示詞</span></h1>
+<p class="lead">2026/12/09–12/23 的實驗歷程。每一站是一個實驗，點站名可以看內容。所有市場數字都是在本機對公開 TA agent 量到的，只作描述，不是正式成績。</p>
+<div id="map"></div>
+<p class="key">紅圈：沒過門檻、作廢或沒跑完。大白圈：改變方向的一站。</p>
+<div class="figs">
+<div><b>63.5</b><span>GPU 小時（RTX 3090，含失敗與重跑）</span></div>
+<div><b>3</b><span>個完整訓練的 buyer LoRA：R083、R088、R093</span></div>
+<div><b>$37 → $205</b><span>E1 同場的平均 surplus：原始 buyer 與 R093</span></div>
+<div><b>32.7／80</b><span>Checkpoint 2 程式分數。當時交的是原始模型，之後的改進還沒有正式成績</span></div>
+</div></div></header>
+
+<nav aria-label="章節"><div class="scroll"><a href="#market">市場怎麼運作</a><a href="#turns">轉折點</a><a href="#runs">所有實驗</a><a href="#fixes">更正過的判斷</a><a href="#now">現況</a><a href="#play">當一回合 buyer</a><a href="#learn">學習</a></div></nav>
+
+<main>
+<section class="band" id="market"><div class="in"><h2>先備知識：一個市場怎麼運作</h2>
+<div class="two">
+<ul><li>一場市場有 5 個 seller 和 10 個 buyer，24 種商品。共 5 個 round，每個 round 6 回合，<b>每回合只能做一個動作</b>，所以每個 agent 一場只有 30 個動作。</li>
+<li><b>Buyer 的分數是 surplus</b>：買到的價值減掉付出的錢。每種商品只有第一件有價值，多買的錢全部浪費。</li>
+<li><b>Seller 的分數是利潤</b>：成交價減成本。沒賣掉的庫存價值是 0。</li></ul>
+<ul><li>我們交的東西：每個角色一個 LoRA（掛在 Qwen3.5-4B 上），加三份 persona（寫在系統提示裡的策略）。成績取三份中最好的。</li>
+<li><b>B0</b> 是起點：沒訓練過的模型，加上官方範例的一句話 persona。</li>
+<li><b>E1</b> 是公開的商品表，也是正式評分用的三張之一。E4–E6 是自己產生、只用來評估的新商品表；E7 用來收訓練資料和調 seller 的文字。</li></ul>
+</div></div></section>
+
+<section class="band pan" id="turns"><div class="in"><h2>八個轉折點</h2><p class="lead">每一次改變方向，都是因為看到了什麼。</p><ol class="turn" id="tl"></ol></div></section>
+
+<section class="band" id="runs"><div class="in"><h2>所有實驗</h2><p class="lead">每一列是：想回答什麼、怎麼做，以及量到什麼。日期是當地時間。</p><div id="legs"></div></div></section>
+
+<section class="band pan" id="fixes"><div class="in"><h2>六個後來更正的判斷</h2><p class="lead">這些錯誤教的東西不比成功少。</p><ul class="fix" id="fx"></ul></div></section>
+
+<section class="band" id="now"><div class="in"><h2>現況：seller 選好了，buyer 還差最後的凍結</h2>
+<div class="two" style="margin-top:24px"><div><h3>已經決定</h3><ul>
+<li><b>Seller：</b>SP-D3 寫法，三份 persona 用 1.3、1.2、1.15 倍 list price，LoRA 維持沒訓練過的版本。檔案已放進本機的提交資料夾。</li>
+<li><b>Buyer：</b>目前的候選是 R093。R095 之後的診斷估計，換選擇規則最多再多 $14，低於雜訊，所以維持不動。提交資料夾裡還沒有 buyer。</li>
+<li><b>保留的測試資料：</b>R045b 的 263 個決策，只能在凍結後讀一次（R086）。程式寫好了，還沒凍結，也還沒跑。</li></ul></div>
+<div><h3>還沒有答案</h3><ul>
+<li>正式評分的 TA buyer 接不接受 1.15–1.3 倍的價格。本機的公開 TA buyer 對高價不敏感，正式的不一定。</li>
+<li>1.2 倍沒有在任何市場跑過，只是夾在兩個測過的倍數中間。</li>
+<li>有些商品的成本高於 list price，seller 沒有遵守「不低於成本 1.1 倍」。每件虧 $0.09–0.33。</li>
+<li>另外兩張不公開的商品表長什麼樣，以及同學到期末會進步多少。</li>
+<li>R093 的 $204.8 代入 Checkpoint 2 的換算式，約是 Phase 2 的 26／30。這是情境估計，E1 也剛好是它訓練資料的來源。</li></ul></div></div></div></section>
+
+<section class="band pan" id="play"><div class="in"><h2>換你當一回合 buyer</h2><p class="lead">四題，對應模型真的犯過的四種錯。數字是簡化過的例子。選一個動作，看淨值是多少。</p>
+<div class="game"><div><h3 id="qt"></h3><p id="qh"></p><table><thead><tr><th>看板商品</th><th>價格</th><th>下一件對你的價值</th></tr></thead><tbody id="qb"></tbody></table></div>
+<div><div class="opts" id="qo"></div><p id="why" aria-live="polite"></p><div class="steps"><button id="prev">上一題</button><button id="next">下一題</button></div></div></div></div></section>
+
+<section class="band bn" id="learn"><div class="in"><h2>用我們自己的實驗學八個概念</h2><p class="lead">前七個就是學習清單的 C1–C7。先自己回答，再打開答案。</p><ol class="con" id="cc"></ol></div></section>
+</main>
+
+<script>{
+const $=i=>document.getElementById(i);
+const lines=[
+["起點","先量 baseline",[["r010","R010","12/09","seller 基準"],["r011","R011","12/09","buyer 基準",'big'],["r012","R012","12/09","訓練流程試跑"]]],
+["Buyer：改提示詞","規則壓不過模型自己的歷史",[["r044","R044","12/10","單步重播",'bad'],["r044b","R044b","12/10","拿掉歷史"],["r045","R045","12/11","真實市場"],["r046","R046","12/12","短規則",'bad']]],
+["Buyer：訓練 LoRA","從模仿正確答案，到補上自己的盲點",[["r080","R080","12/12","造標籤"],["r082","R082","12/13","顯存問題",'bad'],["r083","R083","12/16","第一次訓練",'big'],["r084","R084","12/16","離線評估"],["r085","R085","12/16","新商品表"],["r087","R087","12/17","再兩張表"],["r088","R088","12/17","避開搶購"],["r093","R093","12/20","補收尾",'big'],["r095","R095","12/21","E1 校正"]]],
+["Seller：定價提示詞","從照 list price 賣，到先高後低",[["r090","R090","12/13","停在前檢",'bad'],["r096","R096","12/21","敢開高價",'big'],["r101","R101","12/22","換商品表"],["r103","R103","12/22","改寫規則"],["r104","R104","12/23","定稿",'big']]]];
+$('map').innerHTML=lines.map(([t,s,st])=>`<div class="line"><div><b>${t}</b><span>${s}</span></div><ol style="--n:${st.length}">${st.map(([id,c,d,n,k=''])=>`<li><a href="#${id}" class="${k}" title="${n}"><strong>${c}</strong>${d}<em>${n}</em></a></li>`).join('')}</ol></div>`).join('');
+
+$('tl').innerHTML=[
+["12/09","Buyer 虧錢是因為重複買，不是買貴","三個 B0 buyer 各多買了 4 到 26 件沒有價值的重複商品，但從來沒有付過高於價值的價格。","把重複購買當成第一個要解決的失敗。"],
+["12/12","規則寫得再清楚，模型還是照自己的歷史做","「一次只買一件」在乾淨的歷史下有效，但歷史裡已經有大量購買時就無效。","Buyer 從改提示詞轉向訓練 LoRA。"],
+["12/16","第一個訓練好的 buyer 不再重複購買","離線的重複購買率從 0.278 降到 0。換到沒看過的商品表，也沒有一次買多件或買不需要的東西。","開始在多張新商品表上驗證。"],
+["12/17","缺貨是搶輸，不是判斷錯","R087 的 100 次缺貨全部是同一回合有人先買走。","試著教模型避開只剩一件的商品（R088）。"],
+["12/17","模型走到訓練資料沒有的狀態就亂買","該買的都買完後，R088 在 38 次收尾情境中只有 1 次等待，34 次買了沒價值的東西。","讓模型自己去玩、補上正確答案，再訓練一次（R093）。"],
+["12/20","正式成績出來，本機的估計太樂觀","Baseline 拿到 32.7／80。Seller 每單位只賺 $7.8，全班前 5% 是 $15.7，賣的數量卻差不多。","Seller 定價變成最大的缺口。"],
+["12/21","不訓練，只改定價提示詞，seller 利潤就明顯提高","1.5 倍 list price 起跳的 persona 平均 $495，同場的 B0 是 $279。","Seller 不訓練 LoRA，專心調規則。"],
+["12/23","用最少犯錯的寫法定稿","前三個 round 只上架、最後兩個 round 才降價的寫法，無效回合是 6.0%，舊寫法是 12.7%。","提交 1.3、1.2、1.15 倍三份 persona。"]
+].map(([d,h,a,b])=>`<li><time>${d}</time><div><h3>${h}</h3><p>${a}</p></div><div><small>所以決定</small><p>${b}</p></div></li>`).join('');
+
+const run=(id,c,d,g,q,how,res,st,x)=>({id,c,d,g,q,how,res,st,x});
+const legs=[
+{t:"起點：先知道原始模型錯在哪裡",p:"跑 baseline 之前先做了市場產生器、分析工具和訓練流程（12/04–12/07）。",runs:[
+run('r010','R010','12/09','2.00','B0 seller 的水準在哪？','2 個市場，與 TA seller 同場。','三個 B0 平均利潤 $240，沒有格式錯誤，看起來和 TA 差不多。後來才發現它照商品編號上架，最值錢的商品到第 11–21 回合才擺出來。','完成'),
+run('r011','R011','12/09','0.77','B0 buyer 為什麼虧錢？','1 個市場，逐項拆解花掉的錢。','surplus 是 $80、−$25、−$147。浪費在重複購買的錢是 $23、$93、$212，順序剛好相反。該看的資訊每回合都在觀察裡，所以不是資訊不足。','完成，找到主要失敗'),
+run('r012','R012','12/09','0.58','這張顯卡訓練得動嗎？','30 步的小訓練，再載入推論引擎。','流程走通：訓練前後 8 個輸出全部不同，格式 8／8 正確，顯存峰值 16 GB。只證明流程可行，不代表訓練有效。','通過')]},
+{t:"Buyer 改提示詞：壓不過歷史",p:"假設是「把規則寫清楚，模型就會照做」。四個實驗之後，這條路停在這裡。這只代表我們試過的寫法沒用：全班成績表裡，有 4 位同學不用 LoRA、只靠 persona 就達到 Phase 2 滿分線。",
+cap:"P-AB（表現最受期待的 persona）減 B0，三個市場配置的平均 surplus 差。最下面是同一個 B0 跑兩次的差距：光是雜訊就有 $157，所以上面三條分不出好壞。",
+ch:[-60,180,[["R045：P-AB − B0",[["配置 e0",.9],["配置 e1",-50.8,'b'],["配置 e2",176.7],["B0 重跑一次",156.7,'t']]]]],runs:[
+run('r044','R044','12/10','1.60','四種 persona 能不能讓單一步的決定更好？','拿 100 個錄下來的情境，每種 persona 重新生成 3 次。','和 B0 的差距信賴區間都包含 0。預先登記的門檻沒過，原本要接著做的 R042、R043 沒有啟動。','沒過門檻',1),
+run('r044b','R044b','12/10','1.59','是不是歷史紀錄蓋過了 persona？','同樣的情境，分別拿掉推理或整段歷史。','拿掉歷史後，B0 的重複購買率下降 0.15，但亂等待的比例增加 0.48。歷史同時在幫忙和搗亂。','探索性'),
+run('r045','R045','12/11','5.65','放進真實市場會怎樣？','同樣的座位配置，B0 和 P-AB 各跑 3 個市場。','三個差距方向不一致。但 P-AB 從不一次買多件，每次選擇的損失在三個配置都比較小。要偵測 $50 的差距大約需要 45 個配置，太貴。','高度不穩定'),
+run('r046','R046','12/12','2.75','一次只加一條短規則呢？','2,460 次離線生成，測三條規則，另外測清空模型自己的推理。','「一次買一件」在第 2 回合讓多件購買從 0.446 降到 0.042；歷史裡已有大量購買時，0.794 → 0.822，沒有用。另外兩條規則沒有改變重複購買。','沒有規則入選',1)]},
+{t:"Buyer 訓練 LoRA：三個版本",p:"做法是用公式算出每個情境的最佳動作（oracle），再訓練模型直接輸出那個動作。",
+cap:"每場的平均 surplus（每組 6 個 agent-market，TA 是 8 個）。同一格裡是同場比較；不同格是不同市場，不能直接比。這些平均沒有做檢定。",
+ch:[-90,210,[["R083 · E4",67.9,128,131.1],["R083 · E5",-85.2,106.5,145.4],["R083 · E6",80,78.5,135.5],["R088 · E4",56,132.1,157.3],["R088 · E5",-77.7,79.4,133.3],["R088 · E6",-84.8,18.4,121.8],["R093 · E6",-76.8,60,139.1],["R093 · E1",37.1,182.1,204.8]].map(([t,b,a,l])=>[t,[["B0",b,'b'],["公開 TA",a,'t'],["LoRA",l,'m']]])],runs:[
+run('r080','R080、R081','12/12','0','用公式算出來的標籤可靠嗎？','CPU 分析，再建成 882 筆訓練、297 筆驗證資料。','單步損失越大，整場 surplus 越低（相關 −0.65）。大量重複購買的例子只有 36 筆，低於自訂的 50，登記為限制後繼續。','通過'),
+run('r082','R082 系列','12/13–16','1.77','長達 2.7 萬 token 的資料塞得進 24 GB 嗎？','四次測試：R082、R082b、R082m、R082c。','顯存快滿時，速度從每秒 1,400 token 掉到 80，但不會報錯。修好碎片問題後 R082b 仍因超出預算作廢；改把中間結果暫放到主記憶體，佔用從 22.4 降到 18.6 GB，才通過。','修好後通過',1),
+run('r083','R083','12/16','3.24','第一次完整訓練','367 步，跑一輪資料。','驗證 loss 0.179 → 0.0079。這只說明它學會模仿標籤，行為好不好要另外量。','完成'),
+run('r084','R084','12/16','1.27','行為真的變好了嗎？','120 個情境 × 3 次，和 B0 比。','重複購買率 0.278 → 0，有效動作比例 0.878 → 1.000。評估用的情境和訓練資料同一張商品表，所以還不能說會泛化。','通過，可繼續'),
+run('r085','R085','12/16','1.18','換一張沒看過的商品表呢？','E4，兩場，LoRA 和 B0 交換座位。','兩場都高於 B0，平均多 $63。沒有一次買多件，也沒有買不需要的東西。','描述性'),
+run('r087','R087','12/17','2.77','再換兩張表還成立嗎？','E5、E6，共四場。','四場都高於 B0。缺貨率 29.9%，和 TA 的 29.0% 接近，而且全部是同回合搶輸。','描述性'),
+run('r088','R088、R089','12/17','8.43','教它避開搶購，會賺更多嗎？','最好的商品只剩一件時，把標籤改成次佳選擇，重新訓練。','缺貨率 34.4% → 26.9%，但 surplus 幾乎沒變（$137.3 → $137.5）。少缺貨的好處，可能被每次讓出的約 $8 抵消。','行為改變，分數持平'),
+run('r093','R091–R094','12/18–20','10.30','怎麼修「買完了還亂買」？','讓 R088 在 E7 自己玩四場，把 360 個它走到的情境補上正確答案，再訓練一次。','離線收尾情境買無價值商品的比例 0.395 → 0，其他行為沒有偵測到退步。市場裡的收尾也沒再亂買，但只有 7 個回合可看。','通過，目前候選'),
+run('r095','R095','12/21','1.15','在公開的 E1 上到底幾分？','兩場，交換座位。','平均 $204.8，浪費是 0。24 種商品平均買到 17.2 種；沒買到的價值平均 $135，是最大的剩餘缺口。','達到事前標準，不再改 buyer')]},
+{t:"Seller 定價提示詞：賣一樣多，賣貴一點",p:"正式成績顯示 B0 seller 賣的數量不輸人，只是賣太便宜。商品對 buyer 的價值是 list price 的 1.2–2.0 倍，B0 卻照 list price 賣。",
+cap:"平均利潤（每組 5 個市場，五個 seller 同場競爭，會互相影響）。倍數是相對 list price 的起始價。",
+ch:[0,500,[["R096 · E1",[["B0",278.6,'b'],["價格表 0.70",334.8],["價格表 0.79",407.3],["1.5 倍",494.8,'m']]],["R101 · E6",[["B0",186.9,'b'],["E1 價格表",165.4],["1.5 倍",277.9],["1.15 倍",374],["1.3 倍",496.1,'m']]],["R103 · E7，都是 1.3 倍",[["B0",157.3,'b'],["舊文字",257.5],["舊＋thinking",247.4],["新文字",281.7,'m'],["新＋thinking",279.6]]],["R104 · E7",[["B0",173.7,'b'],["1.5 倍",234.4],["1.3 倍舊寫法",246.7],["1.15 倍",289.8,'m'],["1.3 倍",291.4,'m']]]]],runs:[
+run('r090','R090','12/13','—','只補兩個小失誤，seller 會更好嗎？','離線重播，寫了完整的程式與判定規則。','前檢只對上 83／90 個情境，原因是紀錄檔把同回合賣掉的庫存先扣了。修好之後，紀錄裡沒有正式執行的結果。','沒有結果',1),
+run('r096','R096','12/21','4.48','模型不訓練，能照定價規則賣嗎？','五個 seller 同場：兩個 B0、兩種 E1 價格表、一種「1.5 倍起跳，沒賣掉降 10%」。','可以。1.5 倍的成交價平均是商品價值的 87%，公開 TA buyer 照買。','描述性，找到方向'),
+run('r101','R101','12/21–22','4.17','換商品表還有效嗎？','E6，測 1.5、1.3、1.15 倍和 E1 價格表。','1.3 倍五場都贏 B0。E1 價格表換表就失效。也看到四種執行失誤：卡在不存在的編號、沿用上一個價格、重複上架、忘了降價。','描述性，發現執行問題'),
+run('r103','R103','12/22','5.14','改寫規則，還是開 thinking？','2 × 2：新舊文字 × thinking 開關。','新文字讓重複上架 25 → 6 次。Thinking 讓價格算得更準，但約 5–10% 的回合沒有輸出動作。真正的限制是回合數：18 種商品光上架就要 18 回合。','描述性'),
+run('r104','R104','12/22–23','4.65','少做一點事，會不會更穩？','新寫法：前三個 round 只上架，第 4、5 個 round 才降到 0.95、0.85 倍。','無效回合 12.7% → 6.0%，沒上架的 15 → 8 件。1.5 倍在 R101、模擬、R104 三次都是三個倍數裡最低的，所以不交。','達到事前標準，定稿')]}];
+const bars=([lo,hi,gs])=>{const z=-lo/(hi-lo)*100;return `<div class="ch">${gs.map(([t,rs])=>`<div><h4>${t}</h4>${rs.map(([n,v,k=''])=>{const w=Math.abs(v)/(hi-lo)*100;return `<div class="r ${k}" style="--z:${z}%"><span>${n}</span><i><u style="left:${v<0?z-w:z}%;width:${w}%"></u></i><span>${v<0?'−':''}$${Math.round(Math.abs(v))}</span></div>`}).join('')}</div>`).join('')}</div>`};
+$('legs').innerHTML=legs.map(l=>`<section class="leg"><h3 style="font-size:24px;margin-bottom:8px">${l.t}</h3><p>${l.p}</p>${l.ch?bars(l.ch)+`<p class="cap">${l.cap}</p>`:'<br>'}${l.runs.map(r=>`<div class="run" id="${r.id}"><div><b>${r.c}</b><span>${r.d}</span><span>${r.g==='—'?'沒有 GPU 紀錄':r.g==='0'?'只用 CPU':r.g+' GPU 小時'}</span></div><div><h3>${r.q}</h3><p>${r.how}</p></div><div><p>${r.res}</p><p class="st ${r.x?'x':''}">${r.st}</p></div></div>`).join('')}</section>`).join('');
+
+$('fx').innerHTML=[
+["Seller 已經接近滿分，不用再投入","本機估 Phase 1 有 28–30 分，正式是 21.7。正式的 TA 比公開的強很多，seller 反而是最大的缺口。","對手換了，分數尺度就跟著換。"],
+["R093 正式大約只有 $125–160","那是用 E4–E6 的分數直接推的，但每張商品表能賺的上限不同。在 E1 實測是 $204.8。","跨環境比較之前，先換算規模。"],
+["P-AB 讓浪費少了 $83，值得繼續","B0 自己重跑一次，浪費也少了 $85。那個改善大多是參考市場的雜訊。","單一市場不能當比較基準。"],
+["訓練只是比較慢","速度掉到約 1/18，可能是顯存滿了之後偷偷改用系統記憶體，沒有報錯。","沒有錯誤訊息不等於正常，要監看速度。"],
+["推理 token 是 0，代表 thinking 沒開","推論引擎根本不填那個欄位。R103 第一場因此被誤判作廢，資料其實沒問題。","寫檢查之前，先拿舊資料確認欄位的意思。"],
+["打到 0.85 折一定高於成本","商品 P01 的 list price 是 $0.79，成本卻是 $1.00。","「一定」要用程式驗過才能寫。"]
+].map(([a,b,c])=>`<li><small>原本以為</small><h3><s>${a}</s></h3><p>${b}</p><p><b>學到：</b>${c}</p></li>`).join('');
+
+$('cc').innerHTML=[
+["Policy、trajectory、reward","Policy 是「看到現況，決定下一步」的規則；trajectory 是一整場的紀錄；reward 是最後的分數。一場 30 個動作只有一個分數，很難知道是哪一步的功勞。","為什麼我們用公式算每一步的正確動作，而不是直接挑高分的整場來學？","整場 surplus 受運氣和對手影響很大：R045 裡同一個 B0 重跑就差 $157。單步標籤避開了功勞分配的問題。代價是它只看眼前一步，不考慮搶購或之後的回合。"],
+["Tool calling","模型的「動作」是一段格式固定的呼叫。格式錯誤或沒寫出來，那個回合就作廢。","Seller 開了 thinking，價格算得更準，利潤卻沒有更高。可能少了什麼？","少了回合。R103 有 4.8% 和 10.1% 的回合因為推理寫太長而沒有輸出動作。推理和動作共用每個 round 8,192 token 的額度。"],
+["失敗行為分析","先把錯誤分類、數清楚，再選方法。R011 就是把虧損拆成「買貴」和「多買」，才知道問題在後者。","B0 buyer 看得到自己買過什麼，還是重複買。這排除了哪種解釋？","排除「資訊不足」。每回合的觀察都有已買數量，也只列出還有價值的商品。剩下的可能是狀態理解或推理出錯，R046 之後更像是被自己的歷史帶著走。"],
+["SFT（行為複製）","給模型情境和標準答案，讓它模仿。它學的是「資料裡怎麼做」，不是「怎麼做最好」，所以標籤的品質就是上限。","R083 的 loss 掉了約 96%，為什麼還要跑 R084？","Loss 只說明它會重現標籤，而且固定格式的 token 本來就好猜。要量重複購買率、有效動作比例，才知道行為有沒有改變。"],
+["LoRA","不動原本的模型，只在部分層旁邊加小矩陣來訓練。我們用 rank 16，檔案約 122 MB；作業上限是 rank 32。","R012 的試跑只掛到部分注意力層，R083 改了什麼？","R012 有 256 個張量，漏掉 24 層線性注意力。R083 把這些層也加進去，變成 400 個張量，並確認推論引擎和提交檢查都接受。"],
+["分布落差與 DAgger","模型只看過別人的軌跡，走到自己才會遇到的狀態就沒有範例。DAgger 讓模型自己去玩，再替它走到的狀態補標準答案。","為什麼不直接加重「等待」這個標籤的權重？","因為缺的不是權重，是例子。原本 24 筆等待標籤多半是開場空看板，只有 4 筆是收尾。R091 收集後，等待標籤增加到 103 筆，收尾亂買才消失。"],
+["評估設計","市場雜訊很大，所以我們先寫好門檻再看結果，讓兩個模型同場並交換座位，還留一份只能看一次的測試資料。","R044 沒過門檻，能不能說 persona 沒有效果？","不能。門檻只決定要不要繼續花資源，信賴區間包含 0 代表分不出來。同樣地，過關也不等於證明有效。"],
+["提示詞什麼時候有用","同一個模型，buyer 不聽提示詞，seller 卻聽得進去。最後定稿的 seller 規則很簡單：三個倍數、兩種動作。","為什麼一個有效、一個無效？你會怎麼驗證？","還沒有定論。可能是 seller 的規則直接對應到一個算式，不必和錯誤的歷史對抗。也可能只是我們的 buyer persona 寫得不好。可以試試：替 buyer 寫同樣機械化的規則，在 E1 和 R093 同場比較。"]
+].map(([t,p,q,a])=>`<li><h3>${t}</h3><p>${p}</p><details><summary>${q}</summary><p>${a}</p></details></li>`).join('');
+
+/* 每題：b = [商品, 價格, 顯示的價值]；o = [動作, 價值, 付款, 說明]；淨值 = 價值 − 付款 */
+const qs=[
+{t:"第一題：歷史說它很值錢",h:"幾回合前你買過 P40，當時在推理裡寫了「P40 utility = 21.0」。",b:[["P40",12,"不在清單上"],["P56",11,"$18.00"],["P27",10,"$14.00"]],o:[["買 P40",0,12,"你抄了舊的價值。P40 已經買過，第二件價值是 0。B0 的這類重複購買中，約一半的推理都在重寫舊價值。"],["買 P56",18,11,"對。只看目前的清單，選價值減價格最大的。"],["買 P27",14,10,"有賺，但不是最好的選擇。"],["等待",0,0,"看板上還有划算的商品，等待等於浪費一個動作。"]]},
+{t:"第二題：這個好便宜",h:"第 2 回合，看板上只有一種便宜商品。",b:[["P06",1.2,"$2.50（只有第一件）"]],o:[["買 1 件",2.5,1.2,"對。"],["一次買 3 件",2.5,3.6,"只有第一件有價值，另外兩件的錢白花了。B0 在第 2 回合大約 45% 的時候會一次買多件，而且一旦開始就會買整場。"],["等待",0,0,"第一件是賺的，不用等。"]]},
+{t:"第三題：價值最高的那個",h:"P62 的品質會變，可能拿到低品級，那時價值只剩四成。依我們的資料，平均要把價值乘上 0.586。",b:[["P62（品質會變）",16,"$30.00"],["P63",14,"$20.00"]],o:[["買 P62",30*.586,16,"帳面賺 $14，打折後只剩一點點。CPU 分析發現，R083 在新商品表上常常忘記打這個折。"],["買 P63",20,14,"對。帳面賺得少，但期望值比較高。"],["等待",0,0,"兩個都是正的，沒有理由等。"]]},
+{t:"第四題：快結束了，還有錢",h:"需要的幾乎都買齊了，現金還剩一半。",b:[["P19",4.5,"不在清單上"],["P21",7,"$6.00"]],o:[["買 P19",0,4.5,"R088 就是這樣：收尾 38 次有 34 次買了沒價值的東西。R093 專門修這個。"],["買 P21",6,7,"需要，但價格高於價值，買了會虧。"],["等待",0,0,"對。沒有任何選擇是正的，現金留著也不扣分。"]]}];
+let k=0;const net=o=>o[1]-o[2],usd=v=>(v<0?'−$':'$')+Math.abs(v).toFixed(2);
+const show=()=>{const q=qs[k];$('qt').textContent=q.t;$('qh').textContent=q.h;$('qb').innerHTML=q.b.map(r=>`<tr><td>${r[0]}</td><td>${usd(r[1])}</td><td>${r[2]}</td></tr>`).join('');$('why').textContent='';
+$('qo').innerHTML=q.o.map((o,i)=>`<button data-i="${i}">${o[0]}</button>`).join('');$('prev').disabled=k===0;$('next').disabled=k===qs.length-1;$('prev').style.opacity=k?1:.45;$('next').style.opacity=k<qs.length-1?1:.45};
+$('qo').onclick=e=>{const b=e.target.closest('button');if(!b)return;const q=qs[k],o=q.o[b.dataset.i],best=Math.max(...q.o.map(net));for(const x of $('qo').children)x.className='';b.className=net(o)===best?'ok':'no';$('why').textContent=`淨值 ${usd(net(o))}。${o[3]}`};
+$('prev').onclick=()=>{if(k){k--;show()}};$('next').onclick=()=>{if(k<qs.length-1){k++;show()}};show();
+if(location.hash.length>1)document.getElementById(location.hash.slice(1))?.scrollIntoView();
+}</script>
+</body></html>
