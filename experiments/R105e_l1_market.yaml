@@ -1,0 +1,42 @@
+# R105 buyer persona pilot (NEXT_PHASE_04 plan §3.4 / §3.7, ticket 12), pair E7_s0: the R093 LoRA on 6 focal buyer
+# seats, 3 playing the official persona_1 (B-base) and 3 playing personas/np_bp_s.md (B-S); seat groups swapped between
+# R105e and R105f. Phase 2, public TA sellers and 4 public TA buyers.
+# Check: python -m adlresearch.l1market check --study R105 (np_bp_s registered; milestone NP2-BUYER in lab_caps.yaml).
+#   python -m adlresearch.materialize experiments/R105e_l1_market.yaml --expect-students 6 --real
+run_id: R105e
+milestone: NP2-BUYER
+hypothesis: >
+  Descriptive (plan NEXT_PHASE_04 §3.4): with the R093 LoRA unchanged, a persona that prefers listings with 2 or more
+  units left (B-S) has fewer purchases lost to stock being bought away than the official persona_1, without a lower surplus.
+baseline: B-base (R093 LoRA + official example persona) in the same market, seat groups swapped between R105e and R105f
+variables:
+  - "persona of 3 focal buyer seats: B-S (personas/np_bp_s.md) vs official persona_1; same R093 LoRA on all 6 focal seats"
+  - "seat group (SA / SB), swapped between R105e and R105f"
+metrics:
+  - "floor: B-S no_call <= 20% (M4 gate; the stage gate after the first pair)"
+  - "final surplus, successful purchases, purchases lost to stock bought away (by the shown stock 1 / 2-3 / 4+), empty-board turns"
+  - "share of buy_listed calls whose row showed 1 unit (does the LoRA follow the persona at all)"
+success_criteria: >
+  Engineering: 1 market finishes, seat plan identical within the pair with the groups swapped, persona and LoRA hashes
+  verified, infra failures < 1% of focal calls, one commit. Gate (pair 1): B-S no_call <= 20% and engineering OK -> GO.
+  Usage (8 runs, registered): B-S has fewer such lost purchases than B-base and a mean surplus not below it -> §3.6
+  confirmation; otherwise the official persona_1 stays.
+compute_budget_gpu_h: 0.625   # plan §3.7: 8 runs x 0.625 = 5.0 (cap NP2-BUYER); R095 measured about 0.52 per run
+role: buyer
+phase: 2
+item_list:
+  path: scenarios/generated/items_E7.json
+  sha256: "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212"
+rotate: false
+seed: 0
+variants:
+  - name: B-base
+    seat_name: SA
+    lora_ref: {path: runs/sft/R093_buyer_full/adapter, sha256: "sha256:a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"}
+    persona_ref: {path: agents/example_student/buyer/persona_1.md, sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"}
+    replicas: 3
+  - name: B-S
+    seat_name: SB
+    lora_ref: {path: runs/sft/R093_buyer_full/adapter, sha256: "sha256:a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"}
+    persona_ref: {path: personas/np_bp_s.md, sha256: "sha256:0dea973dc522855f6ba29d6e18edd2a9b41652557b3e25c53bd1590e1cbdd85d"}
+    replicas: 3

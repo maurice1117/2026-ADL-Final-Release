@@ -67,6 +67,27 @@ class Variant(BaseModel):
         return d
 
 
+class BuyerGroup(BaseModel):
+    """Buyer seats of one kind that play next to the sellers under test (``buyer_mix``); they are not under test."""
+    model_config = ConfigDict(extra="forbid")
+    name: NonEmpty
+    seat_name: Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9]*$")]
+    lora_ref: ArtifactRef
+    persona_ref: ArtifactRef
+    replicas: int = Field(ge=1)
+
+
+class BuyerMix(BaseModel):
+    """Who fills the 10 buyer seats of a Phase 1 seller market instead of "10 TA buyers": ``ta_buyers`` TA buyer seats plus
+    the given student buyer groups (R106, NEXT_PHASE_04 §3.5)."""
+    model_config = ConfigDict(extra="forbid")
+    ta_buyers: int = Field(ge=1)
+    groups: Annotated[list[BuyerGroup], Field(min_length=1)]
+
+
+BUYER_SEATS = 10                  # buyers per market (configs/economy.yaml)
+
+
 def _listish(v):
     return [v] if isinstance(v, str) else v
 
@@ -93,18 +114,42 @@ class ExperimentConfig(BaseModel):
     # Optional override of the economy copy's ``ta_anchors`` (None = the base economy's value, today's behaviour).
     # False: no TA seller anchors play among the students (R096 needs 5 student sellers alone in a market).
     ta_anchors: bool | None = None
+    # Optional buyer composition of a Phase 1 seller market (None = 10 TA buyers, today's behaviour).
+    buyer_mix: BuyerMix | None = None
 
     def model_dump(self, *args, **kwargs):
-        """An unset ``ta_anchors`` is left out, so configs written before the field keep their dump and hash."""
+        """An unset ``ta_anchors`` / ``buyer_mix`` is left out, so configs written before the field keep their dump and hash."""
         d = super().model_dump(*args, **kwargs)
-        if d.get("ta_anchors") is None:
-            d.pop("ta_anchors", None)
+        for k in ("ta_anchors", "buyer_mix"):
+            if d.get(k) is None:
+                d.pop(k, None)
         return d
 
     @field_validator("variables", "metrics", mode="before")
     @classmethod
     def _wrap(cls, v):
         return _listish(v)
+
+    @model_validator(mode="after")
+    def _buyer_mix_rules(self):
+        mix = self.buyer_mix
+        if mix is None:
+            return self
+        if self.role != "seller" or self.phase != 1:
+            raise ValueError("buyer_mix is only for a Phase 1 seller config")
+        total = mix.ta_buyers + sum(g.replicas for g in mix.groups)
+        if total != BUYER_SEATS:
+            raise ValueError(f"buyer_mix fills {total} buyer seats, a market has {BUYER_SEATS}")
+        for what, taken, new in (("name", [v.name for v in self.variants], [g.name for g in mix.groups]),
+                                 ("seat name", [v.seat_name or v.name for v in self.variants],
+                                  [g.seat_name for g in mix.groups])):
+            both = taken + new
+            dupes = sorted({n for n in both if both.count(n) > 1})
+            if dupes:
+                raise ValueError(f"duplicate {what}s between variants and buyer_mix: {dupes}")
+        if any(g.seat_name.lower() == "ta" for g in mix.groups):
+            raise ValueError("buyer_mix seat name 'ta' is reserved for the TA buyers")
+        return self
 
     @model_validator(mode="after")
     def _unique_variants(self):

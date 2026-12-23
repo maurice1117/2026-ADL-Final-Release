@@ -85,6 +85,11 @@ def check_launch(
         plan.artifacts[f"{v.name}.lora"] = _resolve(v.lora_ref, f"{v.name}.lora_ref", base, registry)
         plan.artifacts[f"{v.name}.persona"] = _resolve(v.persona_ref, f"{v.name}.persona_ref", base, registry)
 
+    for g in (cfg.buyer_mix.groups if cfg.buyer_mix else []):     # the student buyers next to a seller under test
+        _require_frozen_persona(g.persona_ref, f"{g.name}.persona_ref", registry)
+        plan.artifacts[f"{g.name}.lora"] = _resolve(g.lora_ref, f"{g.name}.lora_ref", base, registry)
+        plan.artifacts[f"{g.name}.persona"] = _resolve(g.persona_ref, f"{g.name}.persona_ref", base, registry)
+
     # 3. budget (last: cheapest to fix is the config, but report integrity problems first)
     plan.remaining_gpu_h = ledger.check(cfg.compute_budget_gpu_h)
     return plan

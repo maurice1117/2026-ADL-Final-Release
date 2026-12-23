@@ -18,6 +18,8 @@ not deliverable. Nothing here is a surplus claim.
     python -m adlresearch.l1market analyze --study R093        # + per run vs R088e/f, endgame behaviour
     python -m adlresearch.l1market check --study R095          # NEXT_PHASE_01 §1: R093 on E1 (milestone NP-CAL)
     python -m adlresearch.l1market analyze --study R095        # + the buyer surplus decomposition (buyerdecomp)
+    python -m adlresearch.l1market check --study R105          # NEXT_PHASE_04: one LoRA (R093), two personas (buyermarket)
+    python -m adlresearch.l1market analyze --study R105 --gate # first pair; without --gate all 8 runs
     python -m adlresearch.l1market analyze --runs-dir tmp/r085_mock --allow-mock --out tmp/r085_mock/analysis
 
 Definitions are reused, never redefined: per-decision V, D, R, R_excl_dup, W, N, no_call and the action taken come
@@ -852,7 +854,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("cmd", choices=("check", "analyze", "make-r088", "make-r093"))
     ap.add_argument("--adapter-sha", default=None, help="make-r088 / make-r093: directory sha256 of the adapter")
-    ap.add_argument("--study", choices=sorted(STUDIES), default="R085")
+    ap.add_argument("--study", choices=sorted([*STUDIES, "R105"]), default="R085")
+    ap.add_argument("--gate", action="store_true", help="analyze --study R105: the first pair only -> GO / NO-GO / INVALID")
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--runs-dir", default="runs")
     ap.add_argument("--registry", default="experiments/frozen_registry.json")
@@ -864,6 +867,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         tag = a.study.lower()
         rd = Path(a.runs_dir)
         rd = rd if rd.is_absolute() else root / rd
+        if a.study == "R105":                     # one LoRA, two personas: its own rules and metrics
+            from . import buyermarket
+            if a.cmd not in ("check", "analyze"):
+                ap.error("R105 has check and analyze only")
+            return buyermarket.cli(a.cmd, repo_root=root, runs_dir=rd, registry_path=root / a.registry, gate=a.gate,
+                                   allow_mock=a.allow_mock, out=a.out)
+        if a.gate:
+            ap.error("--gate is for --study R105")
         if a.cmd in ("make-r088", "make-r093"):
             if not a.adapter_sha:
                 ap.error(f"{a.cmd} needs --adapter-sha")

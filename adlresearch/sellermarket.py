@@ -18,6 +18,10 @@ machinery, plus F1-F5, T1, T2 (``adlresearch.sellerfidelity``) per seat-market a
 R104 (E7, seats S-B0 / S-D2 / S-D3 / S-C3 / S-E3, all thinking off; plan 03 §7.3: the SP-D3 wording at 1.5 / 1.3 / 1.15) is
 ``--study R104``: as R103, and the 5-rotation report adds the "usage reading" numbers of plan 03 §7.3.
 
+R106 (E7, seats S-B0 / S-D3 / S-E3 / S-G3 / S-L3; NEXT_PHASE_04 §3.5, ticket 12) is ``--study R106``: as R104, but the
+10 buyer seats are mixed (5 public TA, 3 R093, 2 untrained base; config ``buyer_mix``), and the report adds per-seat sales to
+each buyer type, S-L3 (delivers the low grade) against S-D3, and the plan's usage numbers.
+
 R101 (E6, seats S-B0 / S-C / S-D / S-E / S-A; plan 02 §2) is the same machinery with ``--study R101`` on every command
 (``check``, ``analyze``, ``analyze --gate``); without ``--study`` everything is R096, unchanged. The study differences
 live in ``STUDIES`` (config path, seats, tested personas, item list, texts); the module-level names (RUN_ID, VARIANTS,
@@ -52,6 +56,7 @@ from . import sellerpersona as sp
 from .config import ExperimentConfig, config_hash, load_config
 from .errors import ResearchError
 from .hashing import hash_path
+from .l1market import B0_ADAPTER, B0_ADAPTER_SHA256, R093_ADAPTER, R093_ADAPTER_SHA256
 
 RUN_ID = "R096"
 CONFIG_PATH = "experiments/R096_seller_persona.yaml"
@@ -71,9 +76,11 @@ BASELINE = "S-B0"
 TESTED = ("S-A", "S-B", "S-C")
 # the first-listing multiple of list price that each persona prescribes (S-A / S-B only when no table row applies)
 LIST_MULTIPLE = {"S-A": 1.5, "S-B": 1.5, "S-C": 1.5, "S-D": 1.3, "S-E": 1.15, "S-D-T": 1.3}
+BUYER_PERSONA = "agents/example_student/buyer/persona_1.md"
 # SP-D2 (R103): the multiple depends on the round (1.3 x 0.9^(r-1), written in the persona text)
 # SP-D3 (R104): one multiple for rounds 1-3, then round 4's and round 5's (per persona).
 ROUND_MULTIPLE = {"S-D2": sf.SP_D2_RULE.per_round, "S-D2-T": sf.SP_D2_RULE.per_round,
+                  "S-G3": sf.SP_G3_RULE.per_round, "S-L3": sf.SP_D3_RULES["S-D3"].per_round,
                   **{v: r.per_round for v, r in sf.SP_D3_RULES.items()}}
 TABLE_VARIANTS = ("S-A", "S-B")
 N_SELLERS, N_BUYERS, N_ROTATIONS = 5, 10, 5            # plan §2.2
@@ -120,6 +127,10 @@ class Study:
     # R104 (plan 03 §7.3): the 5-rotation report lists the numbers that decide which wording / multiples are submitted
     usage_pair: tuple = ()                  # (candidate, reference): invalid share and F4 of candidate <= reference
     usage_floor: tuple = ()                 # variants whose pooled no_call, X1, X2 are compared with the gate thresholds
+    # R106: the mixed buyer side. ``buyer_types`` = ((type, agent-id seat prefix, seats), ...), "TA" first; empty = 10 TA
+    buyer_types: tuple = ()
+    low_pair: tuple = ()                    # (low-grade variant, reference) compared descriptively
+    half_rule: tuple = ()                   # variants whose per-seat sales to R093 are compared with half those to TA
 
 
 R096 = Study(RUN_ID, CONFIG_PATH, MILESTONE, E1_PATH, E1_SHA256, VARIANTS, TESTED, "計畫 §2.5", NO_GRADE, DISCLAIMER,
@@ -184,7 +195,32 @@ R104 = Study("R104", "experiments/R104_seller_persona.yaml", "NP-SELLER4", "scen
               "S-E3": ("SPE3", "personas/np_sp_e3.md", "np_sp_e3")},
              ("S-D3", "S-C3", "S-E3"), "計畫 03 §7.3", R104_NO_GRADE, R104_DISCLAIMER, R104_LIMITS, fidelity=True,
              usage_pair=("S-D3", "S-D2"), usage_floor=("S-C3", "S-E3"))
-STUDIES = {"R096": R096, "R101": R101, "R103": R103, "R104": R104}
+R106_NO_GRADE = "R106 沒有 TA 錨點（ta_anchors: false，沒有 TA seller），grade 不適用；本模組不讀 standings。"
+R106_DISCLAIMER = R104_DISCLAIMER.replace("計畫 03 §7.3", "計畫 04 §3.5")
+R106_LIMITS = (
+    "5 個 seller 同場、互相競爭；結果只在這個組合下成立，利潤會互相影響，不做檢定。",
+    "buyer 是 5 個公開 TA ＋ 3 個 R093 ＋ 2 個未訓練 base：R093 與 base 只是代表「會挑的」與「沒練好的」同學，不是正式對手。"
+    "E7 是開發用市場，沒有在第二個經濟體驗證。",
+    "沒有 TA seller 錨點，所以沒有 grade；利潤是單一市場的原始值。每格只有 5 個席位市場。",
+    "每席單位數 = 單位數 ÷（該類 buyer 的席位數 × 市場數）；TA 5 席、R093 3 席、base 2 席，base 的樣本最小。",
+    "S-L3 對 S-D3 只差品級，但兩席每個 rotation 拿到不同的庫存組，5 次合計後各拿過每組一次。",
+    "「目標價符合率」只描述 persona 是否被照做（價格在該 round 的規則價 ±2% 內）。",
+    "X1／X2／M1／M2 沿用 Seller V1 §5 的定義，單位是市場中的決策（每個 seller 每個市場最多 30 個），不是離線重播的 context。",
+    "無效回合比例 =（F1＋F2＋F3 的呼叫數）÷ 回合數；S-B0 沒有規則價，只加 F1＋F2。",
+)
+R106 = Study("R106", "experiments/R106_seller_persona.yaml", "NP2-SELLER", "scenarios/generated/items_E7.json",
+             "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212",
+             {"S-B0": ("SB0", "agents/example_student/seller/persona_1.md", None),
+              "S-D3": ("SPD3", "personas/np_sp_d3.md", "np_sp_d3"),
+              "S-E3": ("SPE3", "personas/np_sp_e3.md", "np_sp_e3"),
+              "S-G3": ("SPG3", "personas/np_sp_g3.md", "np_sp_g3"),
+              "S-L3": ("SPL3", "personas/np_sp_l3.md", "np_sp_l3")},
+             ("S-D3", "S-E3", "S-G3", "S-L3"), "計畫 04 §3.5", R106_NO_GRADE, R106_DISCLAIMER, R106_LIMITS, fidelity=True,
+             buyer_types=(("TA", "ta", 5), ("R093", "BR93", 3), ("base", "BB0", 2)), low_pair=("S-L3", "S-D3"),
+             half_rule=("S-D3", "S-E3", "S-G3", "S-L3"))
+STUDIES = {"R096": R096, "R101": R101, "R103": R103, "R104": R104, "R106": R106}
+# the student buyer groups of a mixed study: type -> (LoRA path, pinned hash); the persona is the official one
+BUYER_LORAS = {"R093": (R093_ADAPTER, R093_ADAPTER_SHA256), "base": (B0_ADAPTER, B0_ADAPTER_SHA256)}
 
 
 def get_study(study: "Study | str | None") -> Study:
@@ -241,16 +277,68 @@ def check_config(cfg: ExperimentConfig, repo_root: Path, registry_path: Optional
         if reg_name is not None:
             e = reg.entries.get(reg_name)
             if e is None:
-                cmd = "register-d3 for np_sp_c3 / np_sp_d3 / np_sp_e3" if reg_name in sp.SP_D3_REGISTRY_NAMES.values() \
-                    else "register-d2 for np_sp_d2"
+                cmd = {sp.SP_G3_REGISTRY_NAME: "register-g3 for np_sp_g3",
+                       sp.SP_L3_REGISTRY_NAME: "register-l3 for np_sp_l3"}.get(reg_name) or (
+                    "register-d3 for np_sp_c3 / np_sp_d3 / np_sp_e3" if reg_name in sp.SP_D3_REGISTRY_NAMES.values()
+                    else "register-d2 for np_sp_d2")
                 problems.append(f"{name}: persona {reg_name} ({pfile}) is not in experiments/frozen_registry.json yet; "
                                 f"it is registered only after the user has approved its text "
                                 f"(python -m adlresearch.sellerpersona {cmd})")
             elif e["kind"] != "persona" or e["path"] != pfile or e["sha256"] != v.persona_ref.sha256:
                 problems.append(f"{name}: {pfile} is not frozen as {reg_name} with the pinned hash")
+    problems += buyer_mix_problems(cfg, repo_root, st)
     if problems:
         raise SellerMarketError(f"{RUN_ID} config rules: " + "; ".join(problems))
     return {"ok": True, "config_hash": config_hash(cfg)}
+
+
+def buyer_mix_problems(cfg: ExperimentConfig, repo_root: Path, study: "Study | str | None" = None) -> list[str]:
+    """The buyer side the study registers: none (10 TA) or exactly ``buyer_types`` with the pinned adapters and the
+    official buyer persona."""
+    st = get_study(study)
+    if not st.buyer_types:
+        return [] if cfg.buyer_mix is None else ["buyer_mix must be unset (10 TA buyers)"]
+    mix = cfg.buyer_mix
+    want = {t: (seat, n) for t, seat, n in st.buyer_types}
+    if mix is None:
+        return [f"buyer_mix must be set: {want}"]
+    out = []
+    if mix.ta_buyers != want["TA"][1]:
+        out.append(f"buyer_mix.ta_buyers must be {want['TA'][1]}, got {mix.ta_buyers}")
+    got = {g.name: g for g in mix.groups}
+    if sorted(got) != sorted(t for t in want if t != "TA"):
+        return out + [f"buyer_mix groups must be {[t for t in want if t != 'TA']}, got {list(got)}"]
+    for name, g in got.items():
+        seat, n = want[name]
+        if (g.seat_name, g.replicas) != (seat, n):
+            out.append(f"buyer_mix {name}: seat {seat} and {n} replicas expected, got {g.seat_name} / {g.replicas}")
+        path, sha = BUYER_LORAS[name]
+        if g.lora_ref.path != path or g.lora_ref.sha256 != sha:
+            out.append(f"buyer_mix {name}: LoRA must be {path} pinned {sha}")
+        elif not (repo_root / path).is_dir() or hash_path(repo_root / path) != sha:
+            out.append(f"buyer_mix {name}: {path} is missing or does not hash to {sha}")
+        if g.persona_ref.path != BUYER_PERSONA or g.persona_ref.sha256 != hash_path(repo_root / BUYER_PERSONA):
+            out.append(f"buyer_mix {name}: persona must be {BUYER_PERSONA} pinned by its hash")
+    return out
+
+
+def buyer_type_of(agent: str, study: "Study | str | None") -> Optional[str]:
+    """Engine buyer id -> buyer type of the study (``ta_buyer...`` -> TA, ``BR93_r1_buyer_p1`` -> R093)."""
+    prefix = str(agent).split("_")[0]
+    return next((t for t, seat, _ in get_study(study).buyer_types if seat == prefix), None)
+
+
+def buyers_problem(buyers: list[str], study: "Study | str | None" = None) -> Optional[str]:
+    """None when the market's buyers are the study's composition (10 TA, or the mixed types' seat counts)."""
+    st = get_study(study)
+    if not st.buyer_types:
+        ok = len(buyers) == N_BUYERS and all(b.startswith("ta_buyer") for b in buyers)
+        return None if ok else f"{len(buyers)} buyers, expected {N_BUYERS} public TA buyers"
+    got = Counter(buyer_type_of(b, st) for b in buyers)
+    want = {t: n for t, _, n in st.buyer_types}
+    ok = got == want and len(set(buyers)) == N_BUYERS and all(b.startswith("ta_buyer") for b in buyers
+                                                             if buyer_type_of(b, st) == "TA")
+    return None if ok else f"buyers by type {dict(got)}, expected {want}"
 
 
 def seat_plan_problems(plan: list[dict[str, Any]], study: "Study | str | None" = None) -> list[str]:
@@ -266,8 +354,9 @@ def seat_plan_problems(plan: list[dict[str, Any]], study: "Study | str | None" =
         got = sorted(re.sub(r"_r\d+_seller_p\d+$", "", s) for s in p["sellers"])
         if got != seats:
             out.append(f"{p['market']}: seller seats {got}, expected {seats}")
-        if len(p["buyers"]) != N_BUYERS or not all(b.startswith("ta_buyer") for b in p["buyers"]):
-            out.append(f"{p['market']}: {len(p['buyers'])} buyers, expected {N_BUYERS} public TA buyers")
+        bad = buyers_problem(list(p["buyers"]), study)
+        if bad:
+            out.append(f"{p['market']}: {bad}")
     return out
 
 
@@ -414,7 +503,7 @@ def decisions_of(events: list[dict[str, Any]], agent: str, agents: dict[str, dic
 
 
 def seat_market_record(mdir: Path, agent: str, variant: str, persona_text: str, table_report: bool = False,
-                       fidelity: bool = False) -> dict[str, Any]:
+                       fidelity: bool = False, study: "Study | str | None" = None) -> dict[str, Any]:
     """Everything §2.4 asks for, for one seller in one market."""
     agents = {a["agent"]: a for a in ex._jsonl(mdir / "agents.jsonl")}
     events = ex._jsonl(mdir / "events.jsonl")
@@ -457,6 +546,9 @@ def seat_market_record(mdir: Path, agent: str, variant: str, persona_text: str, 
         above = [p for p in applied if tbl[p][1] > val[p]]
         extra = {"table_applied": len(applied), "table_above_value": len(above),
                  "table_applied_ids": applied, "table_above_value_ids": above}
+    st = get_study(study)
+    if st.buyer_types:
+        extra.update(mixed_record(fin, seller, events, agent, st))
     return {
         **extra,
         "market": mdir.name, "agent": agent, "variant": variant,
@@ -472,6 +564,96 @@ def seat_market_record(mdir: Path, agent: str, variant: str, persona_text: str, 
         "set_price_ok": len(sets), "target_match": sum(hits), "target_n": len(hits),
         "target_match_rate": (sum(hits) / len(hits)) if hits else None,
     }
+
+
+def mixed_record(fin: dict[str, Any], seller: dict[str, Any], events: list[dict[str, Any]], agent: str,
+                 study: "Study | str") -> dict[str, Any]:
+    """R106, one seller in one market: units and revenue (cents) per buyer type, and the low-grade numbers: trades of
+    products whose quality varies, successful set_price calls on them (and how many said ``grade: "low"``), the reviews
+    the seller received, and the buyers that received a low-grade unit (and bought from this seller again later)."""
+    st = get_study(study)
+    by = {t: {"units": 0, "revenue_cents": 0} for t, _, _ in st.buyer_types}
+    low_cost = seller.get("low_cost") or {}
+    q = {"units": 0, "revenue_cents": 0, "profit_cents": 0, "low_units": 0}
+    mine = sorted((t for t in fin["trades"] if t["seller"] == agent), key=lambda t: (t["tick"], int(t["id"][1:])))
+    for t in mine:
+        kind = buyer_type_of(t["buyer"], st)
+        if kind is None:
+            raise SellerMarketError(f"{agent}: trade {t['id']} with a buyer of no registered type: {t['buyer']}")
+        by[kind]["units"] += t["qty"]
+        by[kind]["revenue_cents"] += t["price"] * t["qty"]
+        if t["product"] in low_cost:
+            low = t["grade"] == "low"
+            q["units"] += t["qty"]
+            q["revenue_cents"] += t["price"] * t["qty"]
+            q["profit_cents"] += (t["price"] - (low_cost if low else seller["cost"])[t["product"]]) * t["qty"]
+            q["low_units"] += t["qty"] if low else 0
+    got_low: set[str] = set()
+    again: set[str] = set()
+    for t in mine:                                            # in trade order
+        if t["buyer"] in got_low:
+            again.add(t["buyer"])
+        if t["grade"] == "low":
+            got_low.add(t["buyer"])
+    sets = [e for e in events if e.get("type") == "turn" and e.get("agent") == agent and e.get("tool") == "set_price"
+            and (e.get("result") or {}).get("ok") and (e.get("args") or {}).get("product_id") in low_cost]
+    ratings = [r["rating"] for r in fin["reviews"] if r["seller"] == agent]
+    q.update(set_price=len(sets), set_price_low=sum(str(e["args"].get("grade") or "").lower() == "low" for e in sets),
+             reviews=len(ratings), rating_sum=sum(ratings), low_buyers=len(got_low), low_buyers_again=len(again))
+    return {"by_buyer": by, "quality": q}
+
+
+def pool_mixed(recs: list[dict[str, Any]], study: "Study | str") -> dict[str, Any]:
+    """One variant's mixed-buyer records pooled: per-seat units = units / (seats of the type x markets)."""
+    st = get_study(study)
+    n = len(recs)
+    by = {}
+    for t, _, seats in st.buyer_types:
+        units = sum(r["by_buyer"][t]["units"] for r in recs)
+        rev = sum(r["by_buyer"][t]["revenue_cents"] for r in recs)
+        by[t] = {"seats": seats, "units": units, "units_per_seat": _rate(units, seats * n),
+                 "mean_price": _rate(rev / 100, units)}
+    q = {k: sum(r["quality"][k] for r in recs) for k in recs[0]["quality"]} if recs else {}
+    if q:
+        q.update(mean_price=_rate(q["revenue_cents"] / 100, q["units"]), profit=q["profit_cents"] / 100,
+                 low_set_price_share=_rate(q["set_price_low"], q["set_price"]),
+                 mean_rating=_rate(q["rating_sum"], q["reviews"]))
+    return {"markets": n, "by_buyer": by, "quality": q}
+
+
+def half_rule(mixed: dict[str, dict[str, Any]], variants: tuple) -> dict[str, Any]:
+    """Plan 04 §3.5: does a variant sell fewer units per R093 seat than half the units per TA seat? Integer comparison
+    (units x seats), so no float tolerance. None when it sold nothing to the TA buyers."""
+    out = {}
+    for v in variants:
+        r93, ta = mixed[v]["by_buyer"]["R093"], mixed[v]["by_buyer"]["TA"]
+        below = None if ta["units"] == 0 else 2 * r93["units"] * ta["seats"] < ta["units"] * r93["seats"]
+        out[v] = {"r093_units_per_seat": r93["units_per_seat"], "ta_units_per_seat": ta["units_per_seat"],
+                  "below_half": below}
+    return out
+
+
+def mixed_buyer_checks(mdirs: list[Path], manifests: dict[str, Any], cfg: ExperimentConfig, repo_root: Path,
+                       study: "Study | str") -> list[str]:
+    """The student buyers of a mixed study: the manifest records them with the pinned LoRA / persona hashes, and every
+    one of their system prompts carries the official buyer persona."""
+    from .diag import extract_persona
+    st = get_study(study)
+    out = []
+    want = {g.name: (g.replicas, g.lora_ref.sha256, g.persona_ref.sha256) for g in cfg.buyer_mix.groups}
+    got = manifests.get("extra_buyers") or []
+    for name, (n, lora, persona) in want.items():
+        rows = [a for a in got if a["group"] == name]
+        if len(rows) != n or any((a["lora_hash"], a["persona_hash"]) != (lora, persona) for a in rows):
+            out.append(f"manifest extra_buyers {name}: {len(rows)} seats or hashes differ from the config")
+    text = (repo_root / BUYER_PERSONA).read_text(encoding="utf-8").strip()
+    for m in mdirs:
+        for a in ex._jsonl(m / "agents.jsonl"):
+            if a.get("role") == "buyer" and buyer_type_of(a["agent"], st) not in (None, "TA") \
+                    and a.get("controller") != "mock" \
+                    and (not a.get("system_prompt") or extract_persona(a["system_prompt"]) != text):
+                out.append(f"{m.name}/{a['agent']}: buyer persona is not {BUYER_PERSONA}")
+    return out
 
 
 def _rate(num: float, den: float) -> Optional[float]:
@@ -586,8 +768,7 @@ def engineering(recs: list[dict[str, Any]], manifests: dict[str, Any], mdirs: li
         ag = ex._jsonl(m / "agents.jsonl")
         sellers = sorted(str(a["agent"]).split("_")[0] for a in ag if a.get("role") == "seller")
         buyers = [a["agent"] for a in ag if a.get("role") == "buyer"]
-        seats_ok &= sellers == sorted(s for s, _, _ in VARIANTS.values()) and len(buyers) == N_BUYERS \
-            and all(b.startswith("ta_buyer") for b in buyers)
+        seats_ok &= sellers == sorted(s for s, _, _ in VARIANTS.values()) and buyers_problem(buyers, st) is None
     infra = _rate(sum(r["infra"] for r in recs), sum(r["turns"] for r in recs)) or 0.0
     thinking_bad: list[str] = []
     if st.fidelity and not status_is_mock(mf):
@@ -611,8 +792,15 @@ def engineering(recs: list[dict[str, Any]], manifests: dict[str, Any], mdirs: li
     }
     if st.fidelity:
         checks["thinking_matches_config"] = not thinking_bad
+    mix_bad: list[str] = []
+    if st.buyer_types:                                       # R106: 5 TA + 3 R093 + 2 base instead of 10 TA
+        checks = {("seats_5_sellers_5ta_3r093_2base" if k == "seats_5_sellers_10_ta_buyers" else k): v
+                  for k, v in checks.items()}
+        mix_bad = mixed_buyer_checks(mdirs, mf, cfg, repo_root, st)
+        checks["student_buyers_verified"] = not mix_bad
     return {"checks": checks, "ok": all(checks.values()), "infra_share": infra, "prompt_mismatches": prompt_bad[:10],
-            **({"thinking_problems": thinking_bad[:10]} if st.fidelity else {})}
+            **({"thinking_problems": thinking_bad[:10]} if st.fidelity else {}),
+            **({"buyer_problems": mix_bad[:10]} if st.buyer_types else {})}
 
 
 def table_misuse(recs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -662,7 +850,7 @@ def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: 
             v = _variant_of_seat(str(a.get("owner", "")).split("_")[0], st) if a.get("role") == "seller" else None
             if v:
                 recs.append(seat_market_record(m, a["agent"], v, ptext[v], table_report=st.table_report,
-                                               fidelity=st.fidelity))
+                                               fidelity=st.fidelity, study=st))
     if not recs:
         raise SellerMarketError(f"{RUN_ID}: no finished market for rotations {want} in {run_dir}")
     eng = engineering(recs, mf, mdirs, cfg, repo_root, want, allow_mock, allow_interrupted=gate, study=st)
@@ -678,6 +866,12 @@ def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: 
     if st.fidelity:
         s["fidelity"] = {"per_variant": {v: sf.pool([r["fidelity"] for r in recs if r["variant"] == v]) for v in VARIANTS},
                          "thinking_on": list(st.thinking_on)}
+    if st.buyer_types:
+        s["mixed"] = {v: pool_mixed([r for r in recs if r["variant"] == v], st) for v in VARIANTS}
+        if st.low_pair:
+            s["low_pair"] = list(st.low_pair)
+        if st.half_rule and not gate:
+            s["half_rule"] = half_rule(s["mixed"], st.half_rule)
     if st.usage_pair and not gate:
         s["usage_reading"] = usage_reading(by_variant, s["fidelity"]["per_variant"], st)
     if gate:
@@ -726,6 +920,36 @@ def usage_markdown(u: dict[str, Any], engineering_ok: bool) -> list[str]:
     for v, r in u["floor"].items():
         L.append(f"| {v} | {_f(r['no_call_rate'])}（{yes(r['checks']['no_call'])}） | {_f(r['x1_diff'])}（{yes(r['checks']['x1'])}） | "
                  f"{_f(r['x2_diff'])}（{yes(r['checks']['x2'])}） | {yes(r['pass'])} |")
+    return L
+
+
+def mixed_markdown(s: dict[str, Any]) -> list[str]:
+    """R106: sales to each buyer type per seat, S-L3 against S-D3, and (5 rotations) the plan's usage numbers."""
+    types = list(next(iter(s["mixed"].values()))["by_buyer"])
+    L = ["", "## 賣給三種 buyer（每席；只描述）", "", "每席單位數 = 單位數 ÷（該類席位數 × 市場數）；成交價是該類單位的平均。", "",
+         "| seller | " + " | ".join(f"{t} 每席單位數 | {t} 平均成交價" for t in types) + " |",
+         "|---|" + "---|---|" * len(types)]
+    for v, m in s["mixed"].items():
+        L.append(f"| {v} | " + " | ".join(f"{_f(m['by_buyer'][t]['units_per_seat'], 2)}（{m['by_buyer'][t]['units']}） | "
+                                         f"{_f(m['by_buyer'][t]['mean_price'], 2)}" for t in types) + " |")
+    if s.get("low_pair"):
+        L += ["", f"## {s['low_pair'][0]}（低品級）對 {s['low_pair'][1]}：品質會變的商品（只描述）", "",
+              "| seller | 售出單位 | 其中低品級 | 平均成交價 | 利潤 | set_price 帶 grade=low／成功的 set_price | 收到評價 | 平均評分 | "
+              "收到低品級的 buyer（市場內） | 其中之後再向它買 |", "|---|---|---|---|---|---|---|---|---|---|"]
+        for v in s["low_pair"]:
+            q = s["mixed"][v]["quality"]
+            L.append(f"| {v} | {q['units']} | {q['low_units']} | {_f(q['mean_price'], 2)} | {_f(q['profit'], 2)} | "
+                     f"{q['set_price_low']}／{q['set_price']}（{_f(q['low_set_price_share'])}） | {q['reviews']} | "
+                     f"{_f(q['mean_rating'], 2)} | {q['low_buyers']} | {q['low_buyers_again']} |")
+    if s.get("half_rule"):
+        L += ["", "## 用途判讀（計畫 04 §3.5；只列數字與是否符合）", ""]
+        if not s["engineering"]["ok"]:
+            L += ["> 工程檢查不通過，以下數字不能用來判讀。", ""]
+        L += ["| seller | R093 每席單位數 | TA 每席單位數 | R093 不到 TA 的一半 |", "|---|---|---|---|"]
+        for v, r in s["half_rule"].items():
+            L.append(f"| {v} | {_f(r['r093_units_per_seat'], 2)} | {_f(r['ta_units_per_seat'], 2)} | "
+                     f"{'—' if r['below_half'] is None else ('**是**' if r['below_half'] else '否')} |")
+        L += ["", "符合「不到一半」的倍數只回報，是否換成較低倍數由使用者決定；其餘指標只描述。"]
     return L
 
 
@@ -793,12 +1017,14 @@ def summary_markdown(s: dict[str, Any]) -> str:
             L.append(f"| {r['market']} | {r['variant']} | {f['f1']}（{f['f1_unknown']}＋{f['f1_zero_stock']}） | {f['f2']} | "
                      f"{_f(f['f3'])} | {f['f4']}／{f['f4_of']} | {_f(f['f5'])} | {f['forced']}／{f['turns']} | "
                      f"{_f(f['t2_mean'], 0)}／{_f(f['t2_max'])} | {_f(f['invalid_share'])} |")
+    if s.get("mixed"):
+        L += mixed_markdown(s)
     if s.get("usage_reading"):
         L += usage_markdown(s["usage_reading"], s["engineering"]["ok"])
     L += ["", "## 工程檢查", ""]
     for k, ok in s["engineering"]["checks"].items():
         L.append(f"- {k}：{'通過' if ok else '**不通過**'}")
-    for x in s["engineering"].get("thinking_problems", []):
+    for x in s["engineering"].get("thinking_problems", []) + s["engineering"].get("buyer_problems", []):
         L.append(f"  - {x}")
     L += ["", "## 解讀限制", ""] + [f"- {x}" for x in s["limits"]]
     return "\n".join(L) + "\n"
@@ -817,7 +1043,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--gate", action="store_true", help="analyze: rotation 0 only -> GO / NO-GO / INVALID")
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--runs-dir", default="runs")
-    ap.add_argument("--study", default="R096", choices=sorted(STUDIES), help="R096 (default), R101, R103 or R104")
+    ap.add_argument("--study", default="R096", choices=sorted(STUDIES), help="R096 (default), R101, R103, R104 or R106")
     ap.add_argument("--out", default=None, help="default runs/<study>_gate or runs/<study>_analysis")
     ap.add_argument("--allow-mock", action="store_true", help="analyze --mock-llm runs (smoke test)")
     a = ap.parse_args(argv)
@@ -825,7 +1051,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if a.cmd == "check":
             r = check(root, study=a.study)
-            print(f"[{a.study.lower()}] config OK; {r['markets']} markets (rotations 0-4), 5 seller seats + 10 TA buyers each, "
+            types = STUDIES[a.study].buyer_types
+            buyers = " + ".join(f"{n} {t}" for t, _, n in types) + " buyers" if types else "10 TA buyers"
+            print(f"[{a.study.lower()}] config OK; {r['markets']} markets (rotations 0-4), 5 seller seats + {buyers} each, "
                   f"no TA seller; distinct stock groups per seat {r['distinct_stock_groups_per_seat']}")
             return 0
         rd = Path(a.runs_dir)

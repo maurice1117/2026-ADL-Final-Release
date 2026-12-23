@@ -78,6 +78,12 @@
       "path": "personas/diag_p_b.md",
       "sha256": "sha256:172e59e3ce991d546eaf854b6b7a45a6b95c6980efd9ab2f38b9d4743c9dff3f"
     },
+    "np_bp_s": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/np_bp_s.md",
+      "sha256": "sha256:0dea973dc522855f6ba29d6e18edd2a9b41652557b3e25c53bd1590e1cbdd85d"
+    },
     "np_sp_a": {
       "holdout": false,
       "kind": "persona",
@@ -143,6 +149,18 @@
       "kind": "persona",
       "path": "personas/np_sp_f3.md",
       "sha256": "sha256:10396d4f5523843a99476e944704702441ae3b6b4dec23cf0ae64ce3e4202b61"
+    },
+    "np_sp_g3": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/np_sp_g3.md",
+      "sha256": "sha256:095759a712fd363d115292038be89a144461304f34dd713c088da9b3eada3cb0"
+    },
+    "np_sp_l3": {
+      "holdout": false,
+      "kind": "persona",
+      "path": "personas/np_sp_l3.md",
+      "sha256": "sha256:df3bee6c52a1eddef25bdd23d0114d9f3844554fb4df6768b531e1f8895e36fd"
     },
     "r046_b0_q1": {
       "holdout": false,

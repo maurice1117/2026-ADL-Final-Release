@@ -31,6 +31,14 @@
     python -m adlresearch.sellerpersona generate-d3 [--out personas]  # CPU: writes np_sp_c3/d3/e3.md
     python -m adlresearch.sellerpersona register-d3                   # only after the user has approved the texts
 
+* S-G3 and S-L3 (NEXT_PHASE_04 plan §3.7, ticket 12; R106): S-G3 = the SP-D3 wording at 1.05 x list (``np_sp_g3``);
+  S-L3 = the frozen S-D3 text plus rule 8 (deliver the low grade where the product has one, ``np_sp_l3``). Not frozen:
+  ``register-g3`` / ``register-l3`` run only after the user has seen the two texts.
+
+    python -m adlresearch.sellerpersona generate-g3 [--out personas]  # CPU: writes np_sp_g3.md
+    python -m adlresearch.sellerpersona generate-l3 [--out personas]  # CPU: writes np_sp_l3.md
+    python -m adlresearch.sellerpersona register-g3 / register-l3     # only after the user has approved the texts
+
 Item files read: E1 (public example) for the table; E4-E7 for the collision check only. E2, E3, H1-H3 are never
 opened here.
 """
@@ -73,6 +81,18 @@ SP_F3 = "S-F3"
 SP_F3_MULTIPLES = ("1.2", "0.95", "0.85")
 SP_F3_FILE = "np_sp_f3.md"
 SP_F3_REGISTRY_NAME = "np_sp_f3"
+# S-G3 / S-L3 (plan 04 §3.7, R106). S-G3 is the SP-D3 wording at 1.05 x; S-L3 is S-D3's text plus rule 8.
+SP_G3 = "S-G3"
+SP_G3_MULTIPLES = ("1.05", "0.95", "0.85")
+SP_G3_FILE = "np_sp_g3.md"
+SP_G3_REGISTRY_NAME = "np_sp_g3"
+SP_L3 = "S-L3"
+SP_L3_FILE = "np_sp_l3.md"
+SP_L3_REGISTRY_NAME = "np_sp_l3"
+SP_L3_RULE_8 = (   # plan 04 §3.7, verbatim
+    '8. If a product is in your_low_grade_unit_cost, always call set_price for it with grade "low". For every other\n'
+    '   product do not send grade.\n'
+)
 N_PRODUCTS = 24
 MIN_MARKUP = 1.1            # every target price >= 1.1 x unit cost (plan §2.3)
 MAX_CHARS = 8000
@@ -189,8 +209,10 @@ def table_text(rows: list[tuple[str, int, int]]) -> str:
 def build(name: str, items: dict[str, dict[str, int]]) -> str:
     """The persona text of ``name`` (SP-A / SP-B / SP-C / SP-D / SP-E / SP-D2, or the SP-D3 series S-C3 / S-D3 / S-E3) for
     the played items of the table economy (E1)."""
-    if name in SP_D3_MULTIPLES or name == SP_F3:
-        base, r4, r5 = SP_F3_MULTIPLES if name == SP_F3 else SP_D3_MULTIPLES[name]
+    if name == SP_L3:
+        return build("S-D3", items) + SP_L3_RULE_8
+    if name in SP_D3_MULTIPLES or name in (SP_F3, SP_G3):
+        base, r4, r5 = {SP_F3: SP_F3_MULTIPLES, SP_G3: SP_G3_MULTIPLES}.get(name) or SP_D3_MULTIPLES[name]
         return SP_D3_TEMPLATE.format(base=base, r4=r4, r5=r5)
     if name in LIST_MULTIPLE:
         lines = [INTRO, RULES_HEADER, RULE_1_LIST_MULTIPLE.format(mult=LIST_MULTIPLE[name]), *RULES_SP_C[1:]]
@@ -300,6 +322,36 @@ def register_f3(repo_root: Path, registry: str = "experiments/frozen_registry.js
     return reg.register(SP_F3_REGISTRY_NAME, f"{PERSONA_DIR}/{SP_F3_FILE}", kind="persona")
 
 
+# name -> (file, registry name) of the R106 additions
+_R106 = {SP_G3: (SP_G3_FILE, SP_G3_REGISTRY_NAME), SP_L3: (SP_L3_FILE, SP_L3_REGISTRY_NAME)}
+
+
+def _write(repo_root: Path, out_dir: str, name: str, filename: str) -> Path:
+    out = Path(out_dir)
+    if "agents" in out.parts:
+        raise PersonaError("personas are written under personas/, never under agents/")
+    out = out if out.is_absolute() else repo_root / out
+    out.mkdir(parents=True, exist_ok=True)
+    text = build(name, {})
+    if len(text) > MAX_CHARS:
+        raise PersonaError(f"{name}: {len(text)} characters > {MAX_CHARS}")
+    (out / filename).write_text(text, encoding="utf-8", newline="\n")
+    return out / filename
+
+
+def generate_r106(repo_root: Path, name: str, out_dir: str = PERSONA_DIR) -> Path:
+    """Write S-G3 or S-L3 to ``out_dir``."""
+    return _write(repo_root, out_dir, name, _R106[name][0])
+
+
+def register_r106(repo_root: Path, name: str, registry: str = "experiments/frozen_registry.json") -> dict[str, Any]:
+    """Freeze S-G3 or S-L3 (add-only). Call it only after the user has approved the text."""
+    from .registry import FrozenRegistry
+    reg = FrozenRegistry(repo_root / registry, base_dir=repo_root)
+    filename, reg_name = _R106[name]
+    return reg.register(reg_name, f"{PERSONA_DIR}/{filename}", kind="persona")
+
+
 def collisions(repo_root: Path, k_percent: int = K_PERCENT["SP-A"]) -> dict[str, dict[str, Any]]:
     """Per economy (E4-E7): the played products whose id AND cost equal E1's (rule 1 would fire on them), and how
     many of those have the E1 target price above that economy's buyer value (a price no buyer would pay)."""
@@ -323,7 +375,8 @@ def register(repo_root: Path, registry: str = "experiments/frozen_registry.json"
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("cmd", choices=("generate", "collisions", "register", "generate-d2", "register-d2",
-                                    "generate-d3", "register-d3", "generate-f3", "register-f3"))
+                                    "generate-d3", "register-d3", "generate-f3", "register-f3",
+                                    "generate-g3", "register-g3", "generate-l3", "register-l3"))
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--out", default=PERSONA_DIR)
     a = ap.parse_args(argv)
@@ -350,6 +403,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif a.cmd == "register-f3":
             e = register_f3(root)
             print(f"[sp] froze {SP_F3} as {SP_F3_REGISTRY_NAME}: {e['path']} {e['sha256']}")
+        elif a.cmd in ("generate-g3", "generate-l3"):
+            name = {"g3": SP_G3, "l3": SP_L3}[a.cmd[-2:]]
+            p = generate_r106(root, name, a.out)
+            print(f"[sp] wrote {name}: {p} ({len(p.read_text(encoding='utf-8'))} chars)")
+        elif a.cmd in ("register-g3", "register-l3"):
+            name = {"g3": SP_G3, "l3": SP_L3}[a.cmd[-2:]]
+            e = register_r106(root, name)
+            print(f"[sp] froze {name} as {_R106[name][1]}: {e['path']} {e['sha256']}")
         elif a.cmd == "collisions":
             for k in K_PERCENT.values():
                 print(f"k = {k}%:")

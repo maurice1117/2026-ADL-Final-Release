@@ -64,6 +64,8 @@ class Materialized:
     agents: list[dict] = field(default_factory=list)   # one entry per student agent folder
     repeats: int = 1
     opponents: str = "ta"
+    extra_buyers: list[dict] = field(default_factory=list)   # buyer_mix student seats (not under test)
+    buyer_ids: list[str] = field(default_factory=list)       # buyer_mix: the 10 engine ids every market must seat
 
     @property
     def economy_rel(self) -> str:
@@ -107,6 +109,73 @@ def _safe_out_root(repo_root: Path, out_root: str | Path) -> Path:
     return repo_root / p
 
 
+# ------------------------------------------------------------------------- buyer mix --
+
+TA_BUYER_DIR = "agents/_ta/buyer"
+
+
+def _buyer_mix(cfg: ExperimentConfig, plan: LaunchPlan, root: Path, out_dir: Path
+               ) -> tuple[list[str], list[dict], list[str]]:
+    """Phase 1 seller market with a mixed buyer side (R106): the engine samples the TA buyer *set* to fill the 10
+    buyer seats, so that set is written as exactly 10 agents -- it then seats each once per market.
+
+    * TA seats: the TA buyer folder (3 personas) plus, for the rest, copies under another id that play its first
+      personas and point at the same LoRA folder (one adapter on the server).
+    * Student seats: one folder per replica; the replicas of a group share one checkpoint copy (one adapter).
+
+    Returns (economy entries of the TA buyer set, one record per student seat, the 10 engine agent ids)."""
+    mix = cfg.buyer_mix
+    ta_src = root / TA_BUYER_DIR
+    ta_spec = yaml.safe_load((ta_src / "agent.yaml").read_text(encoding="utf-8"))
+    personas = sorted(ta_src.glob("persona_*.md"), key=lambda p: int(p.stem.split("_")[1]))
+    entries, ids, left, extra = [], [], mix.ta_buyers, 0
+    if left >= len(personas):
+        entries.append(f"{TA_BUYER_DIR}/agent.yaml")
+        ids += [f"{ta_spec['id']}_p{k + 1}" for k in range(len(personas))]
+        left -= len(personas)
+    while left > 0:
+        n = min(left, len(personas))
+        extra += 1
+        name = f"{ta_spec['id']}_x{extra}"
+        folder = out_dir / "ta_copies" / name
+        folder.mkdir(parents=True)
+        for p in personas[:n]:                                  # a persona must lie inside the agent folder
+            shutil.copyfile(p, folder / p.name)
+        spec = {**ta_spec, "id": name, "role": "buyer", "controller": "llm", "personas": [p.name for p in personas[:n]],
+                "lora": os.path.relpath(ta_src / "checkpoint", folder).replace(os.sep, "/")}
+        (folder / "agent.yaml").write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+        entries.append(_rel(root, folder / "agent.yaml"))
+        ids += [f"{name}_p{k + 1}" for k in range(n)]
+        left -= n
+
+    records: list[dict] = []
+    for g in mix.groups:
+        lora_info, persona_info = plan.artifacts[f"{g.name}.lora"], plan.artifacts[f"{g.name}.persona"]
+        lora_src, persona_src = _abs(root, lora_info["path"]), _abs(root, persona_info["path"])
+        if not lora_src.is_dir():
+            raise MaterializeError(f"{g.name}: lora_ref must be an adapter directory: {lora_src}")
+        checkpoint = out_dir / "buyer_loras" / g.seat_name
+        _copy_tree(lora_src, checkpoint)
+        if hash_dir(checkpoint) != lora_info["sha256"]:
+            raise MaterializeError(f"{g.name}: copied LoRA hash differs from registered {lora_info['sha256']}")
+        for k in range(1, g.replicas + 1):
+            owner = f"{g.seat_name}_r{k}"
+            folder = out_dir / "buyers" / owner / "buyer"
+            folder.mkdir(parents=True)
+            (folder / "agent.yaml").write_text(
+                f"reasoning: false\nlora: {os.path.relpath(checkpoint, folder).replace(os.sep, '/')}\n", encoding="utf-8")
+            for i in range(1, N_PERSONA_FILES + 1):
+                shutil.copyfile(persona_src, folder / f"persona_{i}.md")
+                if hash_file(folder / f"persona_{i}.md") != persona_info["sha256"]:
+                    raise MaterializeError(f"{owner}: copied persona hash differs from registered {persona_info['sha256']}")
+            entries.append(_rel(root, folder))
+            ids.append(f"{owner}_buyer_p1")
+            records.append({"owner": owner, "agent_id": f"{owner}_buyer", "group": g.name, "replica": k, "role": "buyer",
+                            "folder": _rel(root, folder), "persona_hash": persona_info["sha256"],
+                            "lora_hash": lora_info["sha256"]})
+    return entries, records, ids
+
+
 # --------------------------------------------------------------------------- materialize --
 
 def materialize(
@@ -125,6 +194,8 @@ def materialize(
     (its hashes are re-verified against what is copied)."""
     if opponents not in ("ta", "scripted"):
         raise MaterializeError(f"opponents must be 'ta' or 'scripted', got {opponents!r}")
+    if cfg.buyer_mix and opponents != "ta":
+        raise MaterializeError("buyer_mix needs the TA opponents")
     root = Path(repo_root).resolve()
     out_dir = _safe_out_root(root, out_root) / cfg.run_id
     if out_dir.exists():
@@ -184,6 +255,10 @@ def materialize(
     econ["personas_per_student"] = PERSONAS_PLAYED
     econ.setdefault("market", {}).setdefault("schema", {})["items"] = plan.artifacts["item_list"]["path"]
     econ["agents"] = {**(econ.get("agents") or {}), "student": sides}
+    extra_buyers, buyer_ids = [], []
+    if cfg.buyer_mix:
+        entries, extra_buyers, buyer_ids = _buyer_mix(cfg, plan, root, out_dir)
+        econ["agents"]["ta"] = {**(econ["agents"].get("ta") or {}), "buyers": entries}
     if opponents == "scripted":
         ta = {"sellers": [], "buyers": []}
         for r, strategies in SCRIPTED.items():
@@ -198,10 +273,11 @@ def materialize(
     # the phase the config asks for must be the one the engine is run with
     econ_path = out_dir / "economy.yaml"
     econ_path.write_text(yaml.safe_dump(econ, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    m = Materialized(cfg, root, out_dir, econ_path, agents, repeats, opponents)
+    m = Materialized(cfg, root, out_dir, econ_path, agents, repeats, opponents, extra_buyers, buyer_ids)
     (out_dir / "materialize.json").write_text(json.dumps({
         "run_id": cfg.run_id, "role": role, "phase": cfg.phase, "repeats": repeats,
         "opponents": opponents, "economy": m.economy_rel, "agents": agents,
+        **({"extra_buyers": extra_buyers} if extra_buyers else {}),
     }, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return m
 
@@ -288,6 +364,10 @@ def check_seats(m: Materialized, stdout: str, expected: dict | None = None) -> d
         if len(ta) < exp["ta_anchors"] or (exp["role"] == "seller" and len(ta) != exp["ta_anchors"]):
             problems.append(f"economy {rep}: {len(ta)} distinct TA agents, expected "
                             f"{'exactly' if exp['role'] == 'seller' else '>='} {exp['ta_anchors']}")
+    if m.buyer_ids:                        # buyer_mix: every market seats exactly these 10 buyers
+        for p in plan:
+            if sorted(p["buyers"]) != sorted(m.buyer_ids):
+                problems.append(f"{p['market']}: buyers {sorted(p['buyers'])}, expected {sorted(m.buyer_ids)}")
     if problems:
         raise SeatMismatch(problems)
     return {"markets": len(bases), "expected": exp, "plan": plan}
@@ -328,6 +408,8 @@ def run_mock(m: Materialized, plan: LaunchPlan, *, runs_dir: str | Path = "runs"
     manifest["repeats"] = m.repeats
     manifest["economy_config"] = m.economy_rel
     manifest["agents"] = m.agents
+    if m.extra_buyers:
+        manifest["extra_buyers"] = m.extra_buyers
     write_manifest(dest, manifest)
     return dest
 
@@ -413,6 +495,8 @@ class _SessionManifest:
         mf.update({"mock_llm": False, "opponents": self.m.opponents, "repeats": self.m.repeats,
                    "economy_config": self.m.economy_rel, "agents": self.m.agents,
                    "engine_out": self.engine_out, "sessions": sessions})
+        if self.m.extra_buyers:
+            mf["extra_buyers"] = self.m.extra_buyers
         write_manifest(self.dest, mf)
         return mf
 

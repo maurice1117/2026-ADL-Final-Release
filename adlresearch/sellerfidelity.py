@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import explore as ex
-from .sellerpersona import SP_D3_MULTIPLES, sp_d2_multiples, sp_d3_per_round
+from .sellerpersona import SP_D3_MULTIPLES, SP_G3_MULTIPLES, sp_d2_multiples, sp_d3_per_round
 
 PRICE_TOL = 0.02                 # F3: +-2% of the rule price (plan §2.3)
 HALF_CENT = 0.5                  # prices are written to the cent; a rule price is a float number of cents
@@ -55,12 +55,14 @@ class Rule:
 NO_RULE = Rule()
 SP_D2_RULE = Rule("round", per_round=tuple(float(m) for m in sp_d2_multiples()))
 SP_D3_RULES = {v: Rule("round", per_round=tuple(float(m) for m in sp_d3_per_round(v))) for v in SP_D3_MULTIPLES}
-# variant -> rule, for the seats of R101, R103 and R104 (S-A's E1 table is not a list-multiple rule: no F3)
+# R106: S-G3 is SP-D3 at 1.05 x; S-L3 quotes S-D3's price rule (only the grade differs)
+SP_G3_RULE = Rule("round", per_round=tuple(float(m) for m in (SP_G3_MULTIPLES[0],) * 3 + SP_G3_MULTIPLES[1:]))
+# variant -> rule, for the seats of R101, R103, R104 and R106 (S-A's E1 table is not a list-multiple rule: no F3)
 SEAT_RULES = {
     "S-B0": NO_RULE, "S-A": NO_RULE,
     "S-C": Rule("list", 1.5), "S-D": Rule("list", 1.3), "S-E": Rule("list", 1.15),
     "S-D2": SP_D2_RULE, "S-D-T": Rule("list", 1.3), "S-D2-T": SP_D2_RULE,
-    **SP_D3_RULES,
+    **SP_D3_RULES, "S-G3": SP_G3_RULE, "S-L3": SP_D3_RULES["S-D3"],
 }
 
 

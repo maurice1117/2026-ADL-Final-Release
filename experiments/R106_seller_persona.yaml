@@ -1,0 +1,77 @@
+# R106 seller robustness against mixed buyers (NEXT_PHASE_04 plan §3.5 / §3.7, ticket 12): 5 seller seats on the identity LoRA,
+# all thinking off; buyers 5 public TA + 3 R093 (LoRA of R095, official persona_1) + 2 untrained base. Phase 1, E7,
+# rotate true (5 rotations). Gate (rotation 0, --stop-after-markets 1), then
+#   python -m adlresearch.sellermarket analyze --gate --study R106   -> GO / NO-GO / INVALID; --resume only on GO.
+#   python -m adlresearch.sellermarket check --study R106            (CPU; personas, seats, buyer mix, stock groups)
+#   python -m adlresearch.materialize experiments/R106_seller_persona.yaml --expect-students 5 --real
+# np_sp_g3 / np_sp_l3 must be approved and registered first (sellerpersona register-g3 / register-l3).
+run_id: R106
+milestone: NP2-SELLER
+hypothesis: >
+  Against real LLM opponents of three kinds, the 1.3 / 1.15 / 1.05 x list seller personas and the 1.3 x low-grade variant
+  (S-L3) do not do worse in the worst case than the 1.3 x reference; descriptive, one economy.
+baseline: S-B0 (official example persona_1, fair seller) on the same identity LoRA in the same market; S-D3 is the reference for S-L3
+variables:
+  - "persona text of the seller seat: S-D3 (1.3 x), S-E3 (1.15 x), S-G3 (1.05 x), S-L3 (S-D3 plus low grade); thinking off for all seats"
+  - "buyer side fixed: 5 public TA, 3 R093, 2 untrained base buyers"
+  - "rotation 0-4 (stock group each seat receives), not a treatment"
+metrics:
+  - "floor: no_call <= 20% (M4 gate); X1 below-cost and X2 invalid-call share, tested minus S-B0 <= +2 points (Seller V1 §5.2)"
+  - "F1-F5 persona fidelity and invalid-turn share = (F1 + F2 + F3 calls) / turns"
+  - "units and mean price per buyer seat of each buyer type (TA, R093, base)"
+  - "S-L3 vs S-D3 on quality-varying products: units, mean price, profit, set_price grade low share, reviews, rating, repeat purchase after a low-grade unit"
+  - "descriptive: profit, units sold, profit per unit, target-price match rate"
+success_criteria: >
+  Engineering: 5 markets finish, each seat gets 5 different stock groups, persona and adapter hashes verified, no seller has
+  reasoning text, buyers 5 TA + 3 R093 + 2 base in every market, infra failures < 1%, one commit. Stage gate (rotation 0 only):
+  GO if at least one of S-D3 / S-E3 / S-G3 / S-L3 has no_call <= 20% and X1, X2 each <= S-B0 + 2 points; NO-GO if none; INVALID
+  on an engineering problem. GO is not evidence of an effect. Usage (registered): a submission multiple selling to R093 seats
+  less than half the units per TA seat is reported for the user to decide; the rest is descriptive.
+compute_budget_gpu_h: 5.0   # plan §3.5: about 4.5; cap NP2-SELLER 5.0 (the user writes it into lab_caps.yaml)
+role: seller
+phase: 1
+item_list:
+  path: scenarios/generated/items_E7.json
+  sha256: "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212"
+rotate: true
+ta_anchors: false
+seed: 0
+variants:
+  - name: S-B0
+    seat_name: SB0
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: agents/example_student/seller/persona_1.md, sha256: "sha256:c8ab146f332de01138387eef76eeeb38f8439505a88bdacc11ba05942c2f4b4a"}
+    replicas: 1
+  - name: S-D3
+    seat_name: SPD3
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_d3.md, sha256: "sha256:de1af12b57ef9ae1e81759838062d59f773d29e09835237538a642caf8abad3f"}
+    replicas: 1
+  - name: S-E3
+    seat_name: SPE3
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_e3.md, sha256: "sha256:46cba892869afc324f2672fa1f185345b4370eb6ad0d2d500ed6166078df668a"}
+    replicas: 1
+  - name: S-G3
+    seat_name: SPG3
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_g3.md, sha256: "sha256:095759a712fd363d115292038be89a144461304f34dd713c088da9b3eada3cb0"}
+    replicas: 1
+  - name: S-L3
+    seat_name: SPL3
+    lora_ref: {path: agents/example_student/seller/checkpoint, sha256: "sha256:eec3535c326e51375633a1db5ce0d445f9229e32a22f209dfe68e6c272feddee"}
+    persona_ref: {path: personas/np_sp_l3.md, sha256: "sha256:df3bee6c52a1eddef25bdd23d0114d9f3844554fb4df6768b531e1f8895e36fd"}
+    replicas: 1
+buyer_mix:
+  ta_buyers: 5
+  groups:
+    - name: R093
+      seat_name: BR93
+      lora_ref: {path: runs/sft/R093_buyer_full/adapter, sha256: "sha256:a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"}
+      persona_ref: {path: agents/example_student/buyer/persona_1.md, sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"}
+      replicas: 3
+    - name: base
+      seat_name: BB0
+      lora_ref: {path: agents/example_student/buyer/checkpoint, sha256: "sha256:2434a636d5271a625765f47d8c2b70851e68e57e7a7492f8da6af4900d4619c9"}
+      persona_ref: {path: agents/example_student/buyer/persona_1.md, sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"}
+      replicas: 2
