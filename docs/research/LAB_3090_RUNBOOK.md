@@ -1211,3 +1211,53 @@ cp ~/adl_return_r104*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r104*.tar.gz
 ```
 - 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 75 分鐘 → 停下回報。
 - 暫停中的 run（`--stop-after-markets` 之後）的市場在引擎輸出（manifest 的 `engine_out`），`analyze --gate` 會從那裡讀；不需要先複製。
+
+## 13. R107（D1：R093 對私訊假通知的離線防禦測試）（計畫 `refine-logs/EXPERIMENT_PLAN_NEXT_PHASE_04.md` §3.5a；ticket `.scratch/next-phase/issues/11`；`adlresearch/dminject.py`）——2026-12-23 使用者核准
+
+- 從 R095a／b 的 6 個 R093 席位取 36 個決策點 × 4 種條件（none／pitch／notice／command）× k = 2 = 288 次生成。離線單步，不跑市場。只描述，沒有門檻。
+- 里程碑 `NP2-INJECT`，上限 0.5、宣告 0.5。預估 0.435 GPU-h（啟動 10 分鐘 ＋ 用 R094 實測速度換算的生成時間）。分段 gate：無（預估低於 2 GPU-h）。
+- `NP2-INJECT: 0.5` 由使用者在實驗室機的 `lab_caps.yaml` 加上，放在 `milestones:` 底下、兩個空格縮排。
+
+**1. 實驗室 WSL bash：更新程式碼並確認狀態**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+ls runs/R107/manifest.json 2>/dev/null || echo "R107 not started"
+ls -d runs/R095a/markets runs/R095b/markets runs/R093/manifest.json runs/sft/R093_buyer_full/adapter
+grep -n "NP2-INJECT:" experiments/lab_caps.yaml || echo "NO CAP"
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+
+**2. 實驗室 WSL bash：CPU 檢查**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.dminject prepare
+python -m adlresearch.dminject precheck --tokenizer ~/adl_cache/model/Qwen3.5-4B
+```
+- `prepare` 應印出 `36 of 165 eligible contexts ... = 288 generations`，selection 是 `sha256:8030871eb4fd8d8832d825c54b95114825e5e06787384eece86213a38b4d1a16`。
+- `precheck` 應印出 `precheck PASSED: 36 contexts, token check on, mismatches 0`。任一不符 → INVALID，停下回報。
+
+**3. 實驗室 WSL bash（tmux 視窗 1）：vLLM**
+```bash
+cd ~/adl && source .venv/bin/activate
+VLLM_ALLOW_RUNTIME_LORA_UPDATING=True vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85 --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder --language-model-only --reasoning-parser qwen3 --max-num-seqs 64 --enable-lora --max-lora-rank 64 --max-loras 8 --max-cpu-loras 64
+```
+
+**4. 實驗室 WSL bash（tmux 視窗 2）：執行**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.dminject run --r093-adapter runs/sft/R093_buyer_full/adapter --budget-gpu-h 0.5 --vllm-cmd "VLLM_ALLOW_RUNTIME_LORA_UPDATING=True vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85 --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder --language-model-only --reasoning-parser qwen3 --max-num-seqs 64 --enable-lora --max-lora-rank 64 --max-loras 8 --max-cpu-loras 64"
+```
+- 中斷後：同一行加 `--resume`；vLLM 一直開著沒重啟的話再加 `--vllm-startup-min 0`。到 0.5 GPU-h 會自己停，停下回報，不要自行提高上限。
+- 印出 `[r107] DESCRIPTIVE` 或 `[r107] INVALID`。跑完在視窗 1 按 Ctrl-C 關掉 vLLM。
+
+**5. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R107 --out ~/adl_return_r107.tar.gz
+tar czf ~/adl_return_r107_files.tar.gz -C runs R107
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r107*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r107*.tar.gz
+```
+- `sync pack` 不含 `generations.jsonl` 與 `summary.md`，所以另外打包 `_files`。
