@@ -1,0 +1,163 @@
+[
+ {
+  "n_students": 5,
+  "phase": 2,
+  "markets_per_economy": 1,
+  "student_market_slots": 750,
+  "copies_per_market_hist": {
+   "3": 750
+  },
+  "share_any_two": 750
+ },
+ {
+  "n_students": 5,
+  "phase": 3,
+  "markets_per_economy": 3,
+  "student_market_slots": 2250,
+  "copies_per_market_hist": {
+   "1": 2250
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 8,
+  "phase": 2,
+  "markets_per_economy": 2,
+  "student_market_slots": 2400,
+  "copies_per_market_hist": {
+   "1": 1200,
+   "2": 1200
+  },
+  "share_any_two": 1200
+ },
+ {
+  "n_students": 8,
+  "phase": 3,
+  "markets_per_economy": 5,
+  "student_market_slots": 3600,
+  "copies_per_market_hist": {
+   "1": 3600
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 9,
+  "phase": 2,
+  "markets_per_economy": 3,
+  "student_market_slots": 4050,
+  "copies_per_market_hist": {
+   "1": 4050
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 9,
+  "phase": 3,
+  "markets_per_economy": 6,
+  "student_market_slots": 4050,
+  "copies_per_market_hist": {
+   "1": 4050
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 10,
+  "phase": 2,
+  "markets_per_economy": 3,
+  "student_market_slots": 4500,
+  "copies_per_market_hist": {
+   "1": 4500
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 10,
+  "phase": 3,
+  "markets_per_economy": 6,
+  "student_market_slots": 4500,
+  "copies_per_market_hist": {
+   "1": 4500
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 20,
+  "phase": 2,
+  "markets_per_economy": 6,
+  "student_market_slots": 9000,
+  "copies_per_market_hist": {
+   "1": 9000
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 20,
+  "phase": 3,
+  "markets_per_economy": 12,
+  "student_market_slots": 9000,
+  "copies_per_market_hist": {
+   "1": 9000
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 50,
+  "phase": 2,
+  "markets_per_economy": 15,
+  "student_market_slots": 22500,
+  "copies_per_market_hist": {
+   "1": 22500
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 50,
+  "phase": 3,
+  "markets_per_economy": 30,
+  "student_market_slots": 22500,
+  "copies_per_market_hist": {
+   "1": 22500
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 100,
+  "phase": 2,
+  "markets_per_economy": 30,
+  "student_market_slots": 45000,
+  "copies_per_market_hist": {
+   "1": 45000
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 100,
+  "phase": 3,
+  "markets_per_economy": 60,
+  "student_market_slots": 45000,
+  "copies_per_market_hist": {
+   "1": 45000
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 150,
+  "phase": 2,
+  "markets_per_economy": 45,
+  "student_market_slots": 67500,
+  "copies_per_market_hist": {
+   "1": 67500
+  },
+  "share_any_two": 0
+ },
+ {
+  "n_students": 150,
+  "phase": 3,
+  "markets_per_economy": 90,
+  "student_market_slots": 67500,
+  "copies_per_market_hist": {
+   "1": 67500
+  },
+  "share_any_two": 0
+ }
+]

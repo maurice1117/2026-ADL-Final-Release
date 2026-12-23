@@ -1,0 +1,56 @@
+{
+ "tie_alternatives_at_no_stock": {
+  "dev:B0": {
+   "n": 97,
+   "exists_net>=chosen-0.0_more_stock": 32,
+   "exists_net>=chosen-0.5_more_stock": 35,
+   "exists_net>=chosen-1.0_more_stock": 37
+  },
+  "dev:TA": {
+   "n": 405,
+   "exists_net>=chosen-0.0_more_stock": 81,
+   "exists_net>=chosen-0.5_more_stock": 86,
+   "exists_net>=chosen-1.0_more_stock": 90
+  },
+  "diag:B0": {
+   "n": 46,
+   "exists_net>=chosen-0.0_more_stock": 10,
+   "exists_net>=chosen-0.5_more_stock": 11,
+   "exists_net>=chosen-1.0_more_stock": 11
+  },
+  "diag:L1": {
+   "n": 75,
+   "exists_net>=chosen-0.0_more_stock": 23,
+   "exists_net>=chosen-0.5_more_stock": 25,
+   "exists_net>=chosen-1.0_more_stock": 26
+  },
+  "diag:TA": {
+   "n": 76,
+   "exists_net>=chosen-0.0_more_stock": 18,
+   "exists_net>=chosen-0.5_more_stock": 18,
+   "exists_net>=chosen-1.0_more_stock": 18
+  }
+ },
+ "label_oracle_ties": {
+  "contexts": 1736,
+  "with_ties": 202,
+  "ties_unequal_stock": 112,
+  "label_not_max_stock_in_tie": 48
+ },
+ "price_by_round": {
+  "board_mean_ratio": {
+   "1": 0.912,
+   "2": 0.899,
+   "3": 0.915,
+   "4": 0.95,
+   "5": 0.961
+  },
+  "label_choice_ratio": {
+   "1": 0.922,
+   "2": 0.842,
+   "3": 0.686,
+   "4": 0.847,
+   "5": 0.979
+  }
+ }
+}

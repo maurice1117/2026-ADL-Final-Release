@@ -1,0 +1,80 @@
+{
+ "low_share_by_market": {
+  "R010:e0_m0": [
+   0.256,
+   39
+  ],
+  "R010:e0_m1": [
+   0.45,
+   40
+  ],
+  "R011:e0_m0": [
+   0.69,
+   42
+  ],
+  "R045a:e0_m0": [
+   0.714,
+   49
+  ],
+  "R045a:e1_m0": [
+   0.565,
+   46
+  ],
+  "R045a:e2_m0": [
+   0.326,
+   43
+  ],
+  "R085a:e0_m0": [
+   0.312,
+   48
+  ],
+  "R085b:e0_m0": [
+   0.189,
+   37
+  ]
+ },
+ "label_change": {
+  "dev|low_share=0.2(factor=0.880)": {
+   "contexts": 1737,
+   "changed": 207,
+   "share_changed": 0.119,
+   "mean_regret_per_context_if_0.586_true": 0.9,
+   "mean_gain_per_context_if_alt_true": 0.359
+  },
+  "dev|low_share=0.3(factor=0.820)": {
+   "contexts": 1737,
+   "changed": 99,
+   "share_changed": 0.057,
+   "mean_regret_per_context_if_0.586_true": 0.304,
+   "mean_gain_per_context_if_alt_true": 0.165
+  },
+  "dev|low_share=0.5(factor=0.700)": {
+   "contexts": 1736,
+   "changed": 33,
+   "share_changed": 0.019,
+   "mean_regret_per_context_if_0.586_true": 0.05,
+   "mean_gain_per_context_if_alt_true": 0.03
+  },
+  "diag|low_share=0.2(factor=0.880)": {
+   "contexts": 574,
+   "changed": 91,
+   "share_changed": 0.159,
+   "mean_regret_per_context_if_0.586_true": 1.033,
+   "mean_gain_per_context_if_alt_true": 1.341
+  },
+  "diag|low_share=0.3(factor=0.820)": {
+   "contexts": 574,
+   "changed": 73,
+   "share_changed": 0.127,
+   "mean_regret_per_context_if_0.586_true": 0.675,
+   "mean_gain_per_context_if_alt_true": 0.886
+  },
+  "diag|low_share=0.5(factor=0.700)": {
+   "contexts": 574,
+   "changed": 32,
+   "share_changed": 0.056,
+   "mean_regret_per_context_if_0.586_true": 0.184,
+   "mean_gain_per_context_if_alt_true": 0.281
+  }
+ }
+}

@@ -1,0 +1,307 @@
+{
+ "R084-L1": {
+  "max_utility_disagree_no_qflip": {
+   "oracle": 44,
+   "max_utility": 16,
+   "n": 60
+  },
+  "unseen_item_target_no_qflip": {
+   "n": 0
+  },
+  "seen_item_target_no_qflip": {
+   "n": 324,
+   "exact": 0.883,
+   "ci_cluster": [
+    0.798,
+    0.952
+   ],
+   "regret": 1.374
+  },
+  "target_prev_nostock_no_qflip": {
+   "n": 78,
+   "exact": 0.962,
+   "ci_cluster": [
+    0.907,
+    1.0
+   ],
+   "regret": 0.34
+  },
+  "oracle_seller_unseen_in_train(ta_seller_p2_2)": {
+   "n": 123,
+   "exact": 0.87,
+   "ci_cluster": [
+    0.688,
+    1.0
+   ],
+   "regret": 2.772
+  },
+  "oracle_seller_seen": {
+   "n": 285,
+   "exact": 0.888,
+   "ci_cluster": [
+    0.839,
+    0.938
+   ],
+   "regret": 0.514
+  },
+  "right_product_right_seller": {
+   "n": 357,
+   "share": 0.975
+  },
+  "oracle_quality_factor_sensitivity": {
+   "qv=0.586": {
+    "exact": 0.886,
+    "regret": 1.161,
+    "regret_ci_cluster": [
+     0.279,
+     2.698
+    ]
+   },
+   "qv=0.850": {
+    "exact": 0.879,
+    "regret": 1.37,
+    "regret_ci_cluster": [
+     0.389,
+     3.056
+    ]
+   },
+   "qv=1.000": {
+    "exact": 0.714,
+    "regret": 2.14,
+    "regret_ci_cluster": [
+     1.064,
+     3.805
+    ]
+   }
+  }
+ },
+ "R084-B0": {
+  "max_utility_disagree_no_qflip": {
+   "oracle": 36,
+   "other": 14,
+   "max_utility": 10,
+   "n": 60
+  },
+  "unseen_item_target_no_qflip": {
+   "n": 0
+  },
+  "seen_item_target_no_qflip": {
+   "n": 324,
+   "exact": 0.414,
+   "ci_cluster": [
+    0.343,
+    0.481
+   ],
+   "regret": 18.338
+  },
+  "target_prev_nostock_no_qflip": {
+   "n": 78,
+   "exact": 0.321,
+   "ci_cluster": [
+    0.143,
+    0.56
+   ],
+   "regret": 33.053
+  },
+  "oracle_seller_unseen_in_train(ta_seller_p2_2)": {
+   "n": 123,
+   "exact": 0.26,
+   "ci_cluster": [
+    0.13,
+    0.467
+   ],
+   "regret": 31.634
+  },
+  "oracle_seller_seen": {
+   "n": 285,
+   "exact": 0.368,
+   "ci_cluster": [
+    0.294,
+    0.447
+   ],
+   "regret": 10.076
+  },
+  "right_product_right_seller": {
+   "n": 131,
+   "share": 0.931
+  },
+  "oracle_quality_factor_sensitivity": {
+   "qv=0.586": {
+    "exact": 0.333,
+    "regret": 16.101,
+    "regret_ci_cluster": [
+     9.862,
+     24.06
+    ]
+   },
+   "qv=0.850": {
+    "exact": 0.338,
+    "regret": 15.277,
+    "regret_ci_cluster": [
+     9.212,
+     22.936
+    ]
+   },
+   "qv=1.000": {
+    "exact": 0.36,
+    "regret": 15.46,
+    "regret_ci_cluster": [
+     9.484,
+     22.888
+    ]
+   }
+  }
+ },
+ "R085-L1": {
+  "max_utility_disagree_no_qflip": {
+   "max_utility": 6,
+   "oracle": 1,
+   "n": 7
+  },
+  "unseen_item_target_no_qflip": {
+   "n": 94,
+   "exact": 0.723,
+   "ci_cluster": [
+    0.667,
+    0.783
+   ],
+   "regret": 0.582
+  },
+  "seen_item_target_no_qflip": {
+   "n": 34,
+   "exact": 0.853,
+   "ci_cluster": [
+    0.756,
+    0.964
+   ],
+   "regret": 0.523
+  },
+  "target_prev_nostock_no_qflip": {
+   "n": 20,
+   "exact": 0.65,
+   "ci_cluster": [
+    0.5,
+    0.842
+   ],
+   "regret": 1.716
+  },
+  "oracle_seller_unseen_in_train(ta_seller_p2_2)": {
+   "n": 0
+  },
+  "oracle_seller_seen": {
+   "n": 173,
+   "exact": 0.601,
+   "ci_cluster": [
+    0.576,
+    0.63
+   ],
+   "regret": 1.662
+  },
+  "right_product_right_seller": {
+   "n": 104,
+   "share": 0.99
+  },
+  "oracle_quality_factor_sensitivity": {
+   "qv=0.586": {
+    "exact": 0.611,
+    "regret": 1.598,
+    "regret_ci_cluster": [
+     1.334,
+     1.782
+    ]
+   },
+   "qv=0.850": {
+    "exact": 0.739,
+    "regret": 0.44,
+    "regret_ci_cluster": [
+     0.335,
+     0.539
+    ]
+   },
+   "qv=1.000": {
+    "exact": 0.783,
+    "regret": 0.477,
+    "regret_ci_cluster": [
+     0.303,
+     0.642
+    ]
+   }
+  }
+ },
+ "R085-B0": {
+  "max_utility_disagree_no_qflip": {
+   "other": 17,
+   "max_utility": 2,
+   "n": 19
+  },
+  "unseen_item_target_no_qflip": {
+   "n": 94,
+   "exact": 0.309,
+   "ci_cluster": [
+    0.216,
+    0.385
+   ],
+   "regret": 11.137
+  },
+  "seen_item_target_no_qflip": {
+   "n": 45,
+   "exact": 0.378,
+   "ci_cluster": [
+    0.209,
+    0.667
+   ],
+   "regret": 10.151
+  },
+  "target_prev_nostock_no_qflip": {
+   "n": 15,
+   "exact": 0.733,
+   "ci_cluster": [
+    0.455,
+    0.938
+   ],
+   "regret": 15.067
+  },
+  "oracle_seller_unseen_in_train(ta_seller_p2_2)": {
+   "n": 0
+  },
+  "oracle_seller_seen": {
+   "n": 168,
+   "exact": 0.315,
+   "ci_cluster": [
+    0.218,
+    0.396
+   ],
+   "regret": 10.513
+  },
+  "right_product_right_seller": {
+   "n": 53,
+   "share": 0.981
+  },
+  "oracle_quality_factor_sensitivity": {
+   "qv=0.586": {
+    "exact": 0.339,
+    "regret": 9.981,
+    "regret_ci_cluster": [
+     6.445,
+     14.818
+    ]
+   },
+   "qv=0.850": {
+    "exact": 0.35,
+    "regret": 10.123,
+    "regret_ci_cluster": [
+     6.36,
+     14.766
+    ]
+   },
+   "qv=1.000": {
+    "exact": 0.35,
+    "regret": 10.908,
+    "regret_ci_cluster": [
+     7.119,
+     15.535
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,4547 @@
+{
+ "oracle_reproduction_mismatches": 0,
+ "A_dataset": {
+  "train": {
+   "n": 882,
+   "agent_markets": 30,
+   "markets": {
+    "R011:e0_m0": 293,
+    "R045a:e0_m0": 289,
+    "R045a:e1_m0": 300
+   },
+   "max_agent_market_share": 0.034,
+   "owner": {
+    "TA": 615,
+    "B0": 267
+   },
+   "persona": {
+    "P-AB": 294,
+    "P-AB′": 292,
+    "B0": 296
+   },
+   "label_tool": {
+    "wait": 24,
+    "buy_listed": 854,
+    "accept_offer": 4
+   },
+   "label_qty_values": {
+    "1": 854
+   },
+   "distinct_boards": 89,
+   "distinct_decision_signatures": 783,
+   "decision_sig_dupes": 99,
+   "target_pid_top": [
+    [
+     "P67",
+     115
+    ],
+    [
+     "P48",
+     86
+    ],
+    [
+     "P47",
+     79
+    ],
+    [
+     "P63",
+     77
+    ],
+    [
+     "P56",
+     66
+    ],
+    [
+     "P24",
+     61
+    ],
+    [
+     "P60",
+     56
+    ],
+    [
+     "P30",
+     56
+    ],
+    [
+     "P71",
+     47
+    ],
+    [
+     "P68",
+     45
+    ],
+    [
+     "P40",
+     43
+    ],
+    [
+     "P72",
+     39
+    ]
+   ],
+   "target_pid_support": 20,
+   "target_pid_top1_share": 0.13,
+   "target_seller": {
+    "WAIT": 24,
+    "ta_seller_p1_2": 168,
+    "ta_seller_p2": 224,
+    "ta_seller_p3_2": 182,
+    "ta_seller_p3": 156,
+    "ta_seller_p1": 128
+   },
+   "target_pid_entropy_bits": 3.937,
+   "phase": {
+    "early(r1)": 169,
+    "mid(r2-4)": 538,
+    "late(r5)": 175
+   },
+   "round": {
+    "1": 169,
+    "2": 180,
+    "3": 180,
+    "4": 178,
+    "5": 175
+   },
+   "coverage": {
+    "oracle_wait": 24,
+    "eval_best_bulk_only": 0,
+    "has_offers": 4,
+    "budget_binding": 0,
+    "quality_flips_argmax": 207,
+    "residual_lowgrade_util_in_table": 478,
+    "target_is_residual": 0,
+    "target_stock_le1": 269,
+    "target_quality_varies": 15,
+    "target_prev_nostock": 91,
+    "target_in_hist_buy": 97
+   },
+   "hist_nostock_ge1": 682,
+   "categories": {
+    "clean": 59,
+    "bulk": 36,
+    "stale": 242,
+    "trap": 780,
+    "buy": 858,
+    "wait": 24
+   },
+   "num": {
+    "turn_in_market": {
+     "p0": 1.0,
+     "p10": 4.0,
+     "p50": 16.0,
+     "p90": 27.0,
+     "p100": 30.0,
+     "mean": 15.5907,
+     "n": 882
+    },
+    "cash": {
+     "p0": 103.51,
+     "p10": 255.241,
+     "p50": 393.34,
+     "p90": 476.86,
+     "p100": 516.81,
+     "mean": 381.2401,
+     "n": 882
+    },
+    "cash_frac": {
+     "p0": 0.2003,
+     "p10": 0.4939,
+     "p50": 0.7611,
+     "p90": 0.9227,
+     "p100": 1.0,
+     "mean": 0.7377,
+     "n": 882
+    },
+    "n_board": {
+     "p0": 0.0,
+     "p10": 10.0,
+     "p50": 20.0,
+     "p90": 26.0,
+     "p100": 28.0,
+     "mean": 18.8379,
+     "n": 882
+    },
+    "n_cand": {
+     "p0": 0.0,
+     "p10": 10.0,
+     "p50": 20.0,
+     "p90": 26.0,
+     "p100": 28.0,
+     "mean": 18.8424,
+     "n": 882
+    },
+    "n_pos": {
+     "p0": 0.0,
+     "p10": 5.0,
+     "p50": 11.0,
+     "p90": 16.0,
+     "p100": 20.0,
+     "mean": 10.6281,
+     "n": 882
+    },
+    "n_pos_products": {
+     "p0": 0.0,
+     "p10": 4.0,
+     "p50": 7.0,
+     "p90": 9.0,
+     "p100": 13.0,
+     "mean": 6.6383,
+     "n": 882
+    },
+    "n_util_items": {
+     "p0": 1.0,
+     "p10": 13.0,
+     "p50": 18.0,
+     "p90": 23.0,
+     "p100": 24.0,
+     "mean": 17.7211,
+     "n": 882
+    },
+    "units_bought": {
+     "p0": 0.0,
+     "p10": 1.0,
+     "p50": 9.0,
+     "p90": 16.0,
+     "p100": 34.0,
+     "mean": 8.9195,
+     "n": 882
+    },
+    "best_net": {
+     "p0": 0.0,
+     "p10": 4.58,
+     "p50": 13.26,
+     "p90": 28.0,
+     "p100": 40.5,
+     "mean": 16.0493,
+     "n": 882
+    },
+    "margin_top2_products": {
+     "p0": 0.0,
+     "p10": 0.81,
+     "p50": 4.05,
+     "p90": 18.392,
+     "p100": 30.5,
+     "mean": 6.9242,
+     "n": 882
+    },
+    "target_price": {
+     "p0": 4.4,
+     "p10": 6.476,
+     "p50": 18.0,
+     "p90": 31.5,
+     "p100": 39.95,
+     "mean": 19.5814,
+     "n": 858
+    },
+    "target_u": {
+     "p0": 7.0,
+     "p10": 11.0,
+     "p50": 37.0,
+     "p90": 53.0,
+     "p100": 78.0,
+     "mean": 36.3928,
+     "n": 858
+    },
+    "target_stock": {
+     "p0": 1.0,
+     "p10": 1.0,
+     "p50": 3.0,
+     "p90": 5.0,
+     "p100": 10.0,
+     "mean": 2.9075,
+     "n": 854
+    },
+    "target_sellers_offering": {
+     "p0": 0.0,
+     "p10": 1.0,
+     "p50": 1.0,
+     "p90": 2.0,
+     "p100": 4.0,
+     "mean": 1.2716,
+     "n": 858
+    },
+    "target_board_idx": {
+     "p0": -1.0,
+     "p10": 1.0,
+     "p50": 8.0,
+     "p90": 19.0,
+     "p100": 27.0,
+     "mean": 9.1562,
+     "n": 858
+    },
+    "target_board_relpos": {
+     "p0": 0.0,
+     "p10": 0.0588,
+     "p50": 0.5,
+     "p90": 0.9444,
+     "p100": 1.0,
+     "mean": 0.5033,
+     "n": 854
+    },
+    "hist_turns": {
+     "p0": 0.0,
+     "p10": 3.0,
+     "p50": 6.0,
+     "p90": 6.0,
+     "p100": 6.0,
+     "mean": 5.3401,
+     "n": 882
+    },
+    "hist_nostock": {
+     "p0": 0.0,
+     "p10": 0.0,
+     "p50": 2.0,
+     "p90": 4.0,
+     "p100": 6.0,
+     "mean": 1.8855,
+     "n": 882
+    }
+   },
+   "tokens": {
+    "prompt": {
+     "p0": 6919.0,
+     "p10": 9849.1,
+     "p50": 17719.5,
+     "p90": 21424.6,
+     "p100": 27210.0,
+     "mean": 16803.2778,
+     "n": 882
+    },
+    "completion": {
+     "p0": 14.0,
+     "p10": 60.0,
+     "p50": 60.0,
+     "p90": 62.0,
+     "p100": 62.0,
+     "mean": 59.4014,
+     "n": 882
+    },
+    "total": {
+     "p0": 6933.0,
+     "p10": 9910.1,
+     "p50": 17780.5,
+     "p90": 21486.6,
+     "p100": 27272.0,
+     "mean": 16862.6791,
+     "n": 882
+    }
+   },
+   "budgets": {
+    "516.81": 882
+   },
+   "n_buyers": {
+    "10": 882
+   },
+   "shortcut_rules_reproduce_label": {
+    "rawnet_no_quality_discount": 0.765,
+    "max_utility_positive": 0.848,
+    "max_utility_any_price": 0.706,
+    "best_value_ratio": 0.303,
+    "cheapest_positive": 0.035,
+    "first_positive_on_board": 0.167,
+    "last_positive_on_board": 0.154,
+    "memorised_example_values_static": 0.646,
+    "memorised_example_values_in_table": 0.999
+   },
+   "margin_lt_1": 99,
+   "margin_lt_3": 304,
+   "label_is_first_positive": 101,
+   "target_relpos_quintiles": {
+    "0": 195,
+    "1": 149,
+    "2": 134,
+    "3": 178,
+    "4": 198
+   },
+   "board_relpos_quintiles_baseline": {
+    "0": 3471,
+    "1": 3182,
+    "2": 3113,
+    "3": 3182,
+    "4": 3667
+   },
+   "target_kind": {
+    "WAIT": 24,
+    "monopoly": 129,
+    "scarce": 260,
+    "oligopoly": 221,
+    "competitive": 223,
+    "balanced": 25
+   }
+  },
+  "val": {
+   "n": 297,
+   "agent_markets": 10,
+   "markets": {
+    "R045a:e2_m0": 297
+   },
+   "max_agent_market_share": 0.101,
+   "owner": {
+    "TA": 207,
+    "B0": 90
+   },
+   "persona": {
+    "P-AB′": 97,
+    "B0": 102,
+    "P-AB": 98
+   },
+   "label_tool": {
+    "wait": 10,
+    "buy_listed": 278,
+    "accept_offer": 9
+   },
+   "label_qty_values": {
+    "1": 278
+   },
+   "distinct_boards": 30,
+   "distinct_decision_signatures": 264,
+   "decision_sig_dupes": 33,
+   "target_pid_top": [
+    [
+     "P47",
+     40
+    ],
+    [
+     "P72",
+     32
+    ],
+    [
+     "P48",
+     30
+    ],
+    [
+     "P67",
+     29
+    ],
+    [
+     "P24",
+     28
+    ],
+    [
+     "P30",
+     18
+    ],
+    [
+     "P63",
+     18
+    ],
+    [
+     "P60",
+     17
+    ],
+    [
+     "P68",
+     17
+    ],
+    [
+     "P55",
+     14
+    ],
+    [
+     "P40",
+     12
+    ],
+    [
+     "P56",
+     12
+    ]
+   ],
+   "target_pid_support": 16,
+   "target_pid_top1_share": 0.135,
+   "target_seller": {
+    "WAIT": 10,
+    "ta_seller_p2_2": 74,
+    "ta_seller_p1": 58,
+    "ta_seller_p1_2": 66,
+    "ta_seller_p3": 68,
+    "ta_seller_p2": 21
+   },
+   "target_pid_entropy_bits": 3.772,
+   "phase": {
+    "early(r1)": 60,
+    "mid(r2-4)": 179,
+    "late(r5)": 58
+   },
+   "round": {
+    "1": 60,
+    "2": 59,
+    "3": 60,
+    "4": 60,
+    "5": 58
+   },
+   "coverage": {
+    "oracle_wait": 10,
+    "eval_best_bulk_only": 0,
+    "has_offers": 9,
+    "budget_binding": 0,
+    "quality_flips_argmax": 71,
+    "residual_lowgrade_util_in_table": 110,
+    "target_is_residual": 0,
+    "target_stock_le1": 85,
+    "target_quality_varies": 8,
+    "target_prev_nostock": 27,
+    "target_in_hist_buy": 37
+   },
+   "hist_nostock_ge1": 238,
+   "categories": {
+    "clean": 43,
+    "bulk": 77,
+    "stale": 73,
+    "trap": 246,
+    "buy": 287,
+    "wait": 10
+   },
+   "num": {
+    "turn_in_market": {
+     "p0": 1.0,
+     "p10": 3.6,
+     "p50": 15.0,
+     "p90": 27.0,
+     "p100": 30.0,
+     "mean": 15.4175,
+     "n": 297
+    },
+    "cash": {
+     "p0": 68.4,
+     "p10": 208.622,
+     "p50": 439.67,
+     "p90": 516.81,
+     "p100": 516.81,
+     "mean": 391.3105,
+     "n": 297
+    },
+    "cash_frac": {
+     "p0": 0.1324,
+     "p10": 0.4037,
+     "p50": 0.8507,
+     "p90": 1.0,
+     "p100": 1.0,
+     "mean": 0.7572,
+     "n": 297
+    },
+    "n_board": {
+     "p0": 0.0,
+     "p10": 8.8,
+     "p50": 23.0,
+     "p90": 31.4,
+     "p100": 32.0,
+     "mean": 20.9832,
+     "n": 297
+    },
+    "n_cand": {
+     "p0": 0.0,
+     "p10": 8.8,
+     "p50": 23.0,
+     "p90": 31.4,
+     "p100": 32.0,
+     "mean": 21.0135,
+     "n": 297
+    },
+    "n_pos": {
+     "p0": 0.0,
+     "p10": 6.0,
+     "p50": 13.0,
+     "p90": 19.0,
+     "p100": 24.0,
+     "mean": 12.4714,
+     "n": 297
+    },
+    "n_pos_products": {
+     "p0": 0.0,
+     "p10": 4.0,
+     "p50": 7.0,
+     "p90": 10.0,
+     "p100": 13.0,
+     "mean": 7.0808,
+     "n": 297
+    },
+    "n_util_items": {
+     "p0": 8.0,
+     "p10": 13.0,
+     "p50": 20.0,
+     "p90": 24.0,
+     "p100": 24.0,
+     "mean": 18.9091,
+     "n": 297
+    },
+    "units_bought": {
+     "p0": 0.0,
+     "p10": 0.0,
+     "p50": 8.0,
+     "p90": 17.0,
+     "p100": 28.0,
+     "mean": 8.2189,
+     "n": 297
+    },
+    "best_net": {
+     "p0": 0.0,
+     "p10": 4.33,
+     "p50": 13.26,
+     "p90": 41.7,
+     "p100": 48.5,
+     "mean": 19.8943,
+     "n": 297
+    },
+    "margin_top2_products": {
+     "p0": 0.0,
+     "p10": 1.17,
+     "p50": 5.17,
+     "p90": 29.036,
+     "p100": 44.17,
+     "mean": 10.4321,
+     "n": 297
+    },
+    "target_price": {
+     "p0": 4.5,
+     "p10": 4.5,
+     "p50": 15.74,
+     "p90": 36.0,
+     "p100": 39.95,
+     "mean": 17.1972,
+     "n": 287
+    },
+    "target_u": {
+     "p0": 10.0,
+     "p10": 14.0,
+     "p50": 37.0,
+     "p90": 78.0,
+     "p100": 78.0,
+     "mean": 38.2578,
+     "n": 287
+    },
+    "target_stock": {
+     "p0": 1.0,
+     "p10": 1.0,
+     "p50": 2.5,
+     "p90": 6.0,
+     "p100": 10.0,
+     "mean": 2.8597,
+     "n": 278
+    },
+    "target_sellers_offering": {
+     "p0": 0.0,
+     "p10": 1.0,
+     "p50": 1.0,
+     "p90": 3.0,
+     "p100": 3.0,
+     "mean": 1.2613,
+     "n": 287
+    },
+    "target_board_idx": {
+     "p0": -1.0,
+     "p10": 1.0,
+     "p50": 9.0,
+     "p90": 24.0,
+     "p100": 31.0,
+     "mean": 10.7213,
+     "n": 287
+    },
+    "target_board_relpos": {
+     "p0": 0.0,
+     "p10": 0.1165,
+     "p50": 0.5536,
+     "p90": 0.9361,
+     "p100": 1.0,
+     "mean": 0.5341,
+     "n": 278
+    },
+    "hist_turns": {
+     "p0": 0.0,
+     "p10": 2.0,
+     "p50": 6.0,
+     "p90": 6.0,
+     "p100": 6.0,
+     "mean": 5.1953,
+     "n": 297
+    },
+    "hist_nostock": {
+     "p0": 0.0,
+     "p10": 0.0,
+     "p50": 2.0,
+     "p90": 5.0,
+     "p100": 6.0,
+     "mean": 2.3401,
+     "n": 297
+    }
+   },
+   "tokens": {
+    "prompt": {
+     "p0": 6919.0,
+     "p10": 9587.0,
+     "p50": 18448.0,
+     "p90": 21333.0,
+     "p100": 27516.0,
+     "mean": 17125.734,
+     "n": 297
+    },
+    "completion": {
+     "p0": 14.0,
+     "p10": 60.0,
+     "p50": 60.0,
+     "p90": 62.0,
+     "p100": 62.0,
+     "mean": 58.3939,
+     "n": 297
+    },
+    "total": {
+     "p0": 6933.0,
+     "p10": 9649.0,
+     "p50": 18508.0,
+     "p90": 21395.0,
+     "p100": 27578.0,
+     "mean": 17184.1279,
+     "n": 297
+    }
+   },
+   "budgets": {
+    "516.81": 297
+   },
+   "n_buyers": {
+    "10": 297
+   },
+   "shortcut_rules_reproduce_label": {
+    "rawnet_no_quality_discount": 0.761,
+    "max_utility_positive": 0.842,
+    "max_utility_any_price": 0.623,
+    "best_value_ratio": 0.404,
+    "cheapest_positive": 0.04,
+    "first_positive_on_board": 0.111,
+    "last_positive_on_board": 0.172,
+    "memorised_example_values_static": 0.657,
+    "memorised_example_values_in_table": 1.0
+   },
+   "margin_lt_1": 15,
+   "margin_lt_3": 110,
+   "label_is_first_positive": 18,
+   "target_relpos_quintiles": {
+    "0": 46,
+    "1": 53,
+    "2": 52,
+    "3": 54,
+    "4": 73
+   },
+   "board_relpos_quintiles_baseline": {
+    "0": 1310,
+    "1": 1191,
+    "2": 1201,
+    "3": 1191,
+    "4": 1339
+   },
+   "target_kind": {
+    "WAIT": 10,
+    "monopoly": 62,
+    "competitive": 69,
+    "oligopoly": 61,
+    "scarce": 87,
+    "balanced": 8
+   }
+  }
+ },
+ "B_overlap": {
+  "val": {
+   "n": 297,
+   "exact_decision_signature_in_train": 0.034,
+   "exact_candidate_set_in_train": 0.034,
+   "exact_board_in_train": 0.034,
+   "oracle_target_triple_seen_as_train_label": 0.316,
+   "oracle_target_pid_price_seen_as_train_label": 0.741,
+   "oracle_target_pid_seen_as_train_label": 1.0,
+   "utility_table_values_same_as_example": 1.0
+  },
+  "R085-L1": {
+   "n": 180,
+   "exact_decision_signature_in_train": 0.0,
+   "exact_candidate_set_in_train": 0.033,
+   "exact_board_in_train": 0.033,
+   "oracle_target_triple_seen_as_train_label": 0.072,
+   "oracle_target_pid_price_seen_as_train_label": 0.083,
+   "oracle_target_pid_seen_as_train_label": 0.167,
+   "utility_table_values_same_as_example": 0.0
+  },
+  "R085-B0": {
+   "n": 180,
+   "exact_decision_signature_in_train": 0.0,
+   "exact_candidate_set_in_train": 0.033,
+   "exact_board_in_train": 0.033,
+   "oracle_target_triple_seen_as_train_label": 0.089,
+   "oracle_target_pid_price_seen_as_train_label": 0.117,
+   "oracle_target_pid_seen_as_train_label": 0.211,
+   "utility_table_values_same_as_example": 0.0
+  },
+  "item_lists": {
+   "example_played": 24,
+   "E4_played": 24,
+   "shared_ids": [
+    "P24",
+    "P27",
+    "P31",
+    "P47",
+    "P56"
+   ],
+   "shared_ids_value_example_vs_E4": {
+    "P24": [
+     11.0,
+     12.0
+    ],
+    "P27": [
+     12.0,
+     15.0
+    ],
+    "P31": [
+     12.0,
+     17.0
+    ],
+    "P47": [
+     29.0,
+     30.0
+    ],
+    "P56": [
+     37.0,
+     45.0
+    ]
+   },
+   "low_grade_example": [
+    "P22",
+    "P27",
+    "P31",
+    "P58",
+    "P62",
+    "P65"
+   ],
+   "low_grade_E4": [
+    "P04",
+    "P05",
+    "P08",
+    "P24",
+    "P27",
+    "P74"
+   ],
+   "low_grade_flips_on_shared": [
+    "P24",
+    "P31"
+   ],
+   "value_rank_spearman_on_shared": 0.975
+  },
+  "seller_ids": {
+   "train": [
+    "ta_seller_p1",
+    "ta_seller_p1_2",
+    "ta_seller_p2",
+    "ta_seller_p3",
+    "ta_seller_p3_2"
+   ],
+   "val": [
+    "ta_seller_p1",
+    "ta_seller_p1_2",
+    "ta_seller_p2",
+    "ta_seller_p2_2",
+    "ta_seller_p3"
+   ],
+   "R085-L1": [
+    "ta_seller_p1",
+    "ta_seller_p1_2",
+    "ta_seller_p2",
+    "ta_seller_p3",
+    "ta_seller_p3_2"
+   ],
+   "R085-B0": [
+    "ta_seller_p1",
+    "ta_seller_p1_2",
+    "ta_seller_p2",
+    "ta_seller_p3",
+    "ta_seller_p3_2"
+   ]
+  }
+ },
+ "C_shift": {
+  "val": {
+   "numeric": {
+    "turn_in_market": {
+     "tvd": 0.014,
+     "jsd_bits": 0.0,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 1.0,
+      "p10": 4.0,
+      "p50": 16.0,
+      "p90": 27.0,
+      "p100": 30.0,
+      "mean": 15.5907,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 1.0,
+      "p10": 3.6,
+      "p50": 15.0,
+      "p90": 27.0,
+      "p100": 30.0,
+      "mean": 15.4175,
+      "n": 297
+     }
+    },
+    "cash": {
+     "tvd": 0.277,
+     "jsd_bits": 0.083,
+     "in_ref_range": 0.973,
+     "in_ref_p1_p99": 0.956,
+     "ref": {
+      "p0": 103.51,
+      "p10": 255.241,
+      "p50": 393.34,
+      "p90": 476.86,
+      "p100": 516.81,
+      "mean": 381.2401,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 68.4,
+      "p10": 208.622,
+      "p50": 439.67,
+      "p90": 516.81,
+      "p100": 516.81,
+      "mean": 391.3105,
+      "n": 297
+     }
+    },
+    "cash_frac": {
+     "tvd": 0.277,
+     "jsd_bits": 0.083,
+     "in_ref_range": 0.973,
+     "in_ref_p1_p99": 0.956,
+     "ref": {
+      "p0": 0.2003,
+      "p10": 0.4939,
+      "p50": 0.7611,
+      "p90": 0.9227,
+      "p100": 1.0,
+      "mean": 0.7377,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.1324,
+      "p10": 0.4037,
+      "p50": 0.8507,
+      "p90": 1.0,
+      "p100": 1.0,
+      "mean": 0.7572,
+      "n": 297
+     }
+    },
+    "n_board": {
+     "tvd": 0.302,
+     "jsd_bits": 0.149,
+     "in_ref_range": 0.731,
+     "in_ref_p1_p99": 0.731,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8379,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.8,
+      "p50": 23.0,
+      "p90": 31.4,
+      "p100": 32.0,
+      "mean": 20.9832,
+      "n": 297
+     }
+    },
+    "n_in_stock": {
+     "tvd": 0.302,
+     "jsd_bits": 0.149,
+     "in_ref_range": 0.731,
+     "in_ref_p1_p99": 0.731,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8379,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.8,
+      "p50": 23.0,
+      "p90": 31.4,
+      "p100": 32.0,
+      "mean": 20.9832,
+      "n": 297
+     }
+    },
+    "n_cand": {
+     "tvd": 0.303,
+     "jsd_bits": 0.148,
+     "in_ref_range": 0.731,
+     "in_ref_p1_p99": 0.731,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8424,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.8,
+      "p50": 23.0,
+      "p90": 31.4,
+      "p100": 32.0,
+      "mean": 21.0135,
+      "n": 297
+     }
+    },
+    "n_pos": {
+     "tvd": 0.249,
+     "jsd_bits": 0.073,
+     "in_ref_range": 0.956,
+     "in_ref_p1_p99": 0.926,
+     "ref": {
+      "p0": 0.0,
+      "p10": 5.0,
+      "p50": 11.0,
+      "p90": 16.0,
+      "p100": 20.0,
+      "mean": 10.6281,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 6.0,
+      "p50": 13.0,
+      "p90": 19.0,
+      "p100": 24.0,
+      "mean": 12.4714,
+      "n": 297
+     }
+    },
+    "n_pos_products": {
+     "tvd": 0.178,
+     "jsd_bits": 0.037,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.949,
+     "ref": {
+      "p0": 0.0,
+      "p10": 4.0,
+      "p50": 7.0,
+      "p90": 9.0,
+      "p100": 13.0,
+      "mean": 6.6383,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 4.0,
+      "p50": 7.0,
+      "p90": 10.0,
+      "p100": 13.0,
+      "mean": 7.0808,
+      "n": 297
+     }
+    },
+    "n_util_items": {
+     "tvd": 0.245,
+     "jsd_bits": 0.053,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.997,
+     "ref": {
+      "p0": 1.0,
+      "p10": 13.0,
+      "p50": 18.0,
+      "p90": 23.0,
+      "p100": 24.0,
+      "mean": 17.7211,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 8.0,
+      "p10": 13.0,
+      "p50": 20.0,
+      "p90": 24.0,
+      "p100": 24.0,
+      "mean": 18.9091,
+      "n": 297
+     }
+    },
+    "units_bought": {
+     "tvd": 0.148,
+     "jsd_bits": 0.017,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.997,
+     "ref": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 9.0,
+      "p90": 16.0,
+      "p100": 34.0,
+      "mean": 8.9195,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 0.0,
+      "p50": 8.0,
+      "p90": 17.0,
+      "p100": 28.0,
+      "mean": 8.2189,
+      "n": 297
+     }
+    },
+    "best_net": {
+     "tvd": 0.254,
+     "jsd_bits": 0.073,
+     "in_ref_range": 0.862,
+     "in_ref_p1_p99": 0.862,
+     "ref": {
+      "p0": 0.0,
+      "p10": 4.58,
+      "p50": 13.26,
+      "p90": 28.0,
+      "p100": 40.5,
+      "mean": 16.0493,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 4.33,
+      "p50": 13.26,
+      "p90": 41.7,
+      "p100": 48.5,
+      "mean": 19.8943,
+      "n": 297
+     }
+    },
+    "margin_top2_products": {
+     "tvd": 0.303,
+     "jsd_bits": 0.078,
+     "in_ref_range": 0.919,
+     "in_ref_p1_p99": 0.879,
+     "ref": {
+      "p0": 0.0,
+      "p10": 0.81,
+      "p50": 4.05,
+      "p90": 18.392,
+      "p100": 30.5,
+      "mean": 6.9242,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 1.17,
+      "p50": 5.17,
+      "p90": 29.036,
+      "p100": 44.17,
+      "mean": 10.4321,
+      "n": 297
+     }
+    },
+    "target_price": {
+     "tvd": 0.251,
+     "jsd_bits": 0.069,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 4.4,
+      "p10": 6.476,
+      "p50": 18.0,
+      "p90": 31.5,
+      "p100": 39.95,
+      "mean": 19.5814,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 4.5,
+      "p10": 4.5,
+      "p50": 15.74,
+      "p90": 36.0,
+      "p100": 39.95,
+      "mean": 17.1972,
+      "n": 287
+     }
+    },
+    "target_u": {
+     "tvd": 0.133,
+     "jsd_bits": 0.023,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 7.0,
+      "p10": 11.0,
+      "p50": 37.0,
+      "p90": 53.0,
+      "p100": 78.0,
+      "mean": 36.3928,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 10.0,
+      "p10": 14.0,
+      "p50": 37.0,
+      "p90": 78.0,
+      "p100": 78.0,
+      "mean": 38.2578,
+      "n": 287
+     }
+    },
+    "target_stock": {
+     "tvd": 0.068,
+     "jsd_bits": 0.005,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 1.0,
+      "p10": 1.0,
+      "p50": 3.0,
+      "p90": 5.0,
+      "p100": 10.0,
+      "mean": 2.9075,
+      "n": 854
+     },
+     "tgt": {
+      "p0": 1.0,
+      "p10": 1.0,
+      "p50": 2.5,
+      "p90": 6.0,
+      "p100": 10.0,
+      "mean": 2.8597,
+      "n": 278
+     }
+    },
+    "target_sellers_offering": {
+     "tvd": 0.153,
+     "jsd_bits": 0.053,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.976,
+     "ref": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 1.0,
+      "p90": 2.0,
+      "p100": 4.0,
+      "mean": 1.2716,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 1.0,
+      "p90": 3.0,
+      "p100": 3.0,
+      "mean": 1.2613,
+      "n": 287
+     }
+    },
+    "hist_nostock": {
+     "tvd": 0.144,
+     "jsd_bits": 0.024,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.97,
+     "ref": {
+      "p0": 0.0,
+      "p10": 0.0,
+      "p50": 2.0,
+      "p90": 4.0,
+      "p100": 6.0,
+      "mean": 1.8855,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 0.0,
+      "p50": 2.0,
+      "p90": 5.0,
+      "p100": 6.0,
+      "mean": 2.3401,
+      "n": 297
+     }
+    }
+   },
+   "categorical": {
+    "target_pid": {
+     "tvd": 0.185,
+     "jsd_bits": 0.061,
+     "oos_rate": 0.0,
+     "ref_support": 20,
+     "tgt_support": 16,
+     "tgt_categories_unseen": 0
+    },
+    "board_pid": {
+     "tvd": 0.119,
+     "jsd_bits": 0.017,
+     "oos_rate": 0.0,
+     "ref_support": 24,
+     "tgt_support": 24,
+     "tgt_categories_unseen": 0
+    },
+    "board_seller": {
+     "tvd": 0.529,
+     "jsd_bits": 0.311,
+     "oos_rate": 0.22,
+     "ref_support": 5,
+     "tgt_support": 5,
+     "tgt_categories_unseen": 1
+    },
+    "board_price_format": {
+     "tvd": 0.371,
+     "jsd_bits": 0.157,
+     "oos_rate": 0.0,
+     "ref_support": 4,
+     "tgt_support": 3,
+     "tgt_categories_unseen": 0
+    },
+    "phase": {
+     "tvd": 0.01,
+     "jsd_bits": 0.0,
+     "oos_rate": 0.0,
+     "ref_support": 3,
+     "tgt_support": 3,
+     "tgt_categories_unseen": 0
+    },
+    "board_price": {
+     "tvd": 0.574,
+     "jsd_bits": 0.366,
+     "oos_rate": 0.0,
+     "ref_support": 83,
+     "tgt_support": 25,
+     "tgt_categories_unseen": 0
+    },
+    "utility_value": {
+     "tvd": 0.083,
+     "jsd_bits": 0.021,
+     "oos_rate": 0.0,
+     "ref_support": 23,
+     "tgt_support": 21,
+     "tgt_categories_unseen": 0
+    }
+   },
+   "flags": {
+    "oracle_wait": 0.034,
+    "has_offers": 0.03,
+    "budget_binding": 0.0,
+    "quality_flips_argmax": 0.239,
+    "residual_lowgrade_util_in_table": 0.37,
+    "target_stock_le1": 0.286,
+    "target_quality_varies": 0.027,
+    "target_prev_nostock": 0.091
+   },
+   "flags_train": {
+    "oracle_wait": 0.027,
+    "has_offers": 0.005,
+    "budget_binding": 0.0,
+    "quality_flips_argmax": 0.235,
+    "residual_lowgrade_util_in_table": 0.542,
+    "target_stock_le1": 0.305,
+    "target_quality_varies": 0.017,
+    "target_prev_nostock": 0.103
+   },
+   "shortcut_rules_reproduce_oracle": {
+    "rawnet_no_quality_discount": 0.761,
+    "max_utility_positive": 0.842,
+    "max_utility_any_price": 0.623,
+    "best_value_ratio": 0.404,
+    "cheapest_positive": 0.04,
+    "first_positive_on_board": 0.111,
+    "last_positive_on_board": 0.172,
+    "memorised_example_values_static": 0.657,
+    "memorised_example_values_in_table": 1.0
+   }
+  },
+  "R085-L1": {
+   "numeric": {
+    "turn_in_market": {
+     "tvd": 0.012,
+     "jsd_bits": 0.0,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 1.0,
+      "p10": 4.0,
+      "p50": 16.0,
+      "p90": 27.0,
+      "p100": 30.0,
+      "mean": 15.5907,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 1.0,
+      "p10": 3.9,
+      "p50": 15.5,
+      "p90": 27.1,
+      "p100": 30.0,
+      "mean": 15.5,
+      "n": 180
+     }
+    },
+    "cash": {
+     "tvd": 0.533,
+     "jsd_bits": 0.352,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.933,
+     "ref": {
+      "p0": 103.51,
+      "p10": 255.241,
+      "p50": 393.34,
+      "p90": 476.86,
+      "p100": 516.81,
+      "mean": 381.2401,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 106.54,
+      "p10": 215.792,
+      "p50": 278.61,
+      "p90": 356.7,
+      "p100": 373.69,
+      "mean": 279.9233,
+      "n": 180
+     }
+    },
+    "cash_frac": {
+     "tvd": 0.155,
+     "jsd_bits": 0.032,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.967,
+     "ref": {
+      "p0": 0.2003,
+      "p10": 0.4939,
+      "p50": 0.7611,
+      "p90": 0.9227,
+      "p100": 1.0,
+      "mean": 0.7377,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.2851,
+      "p10": 0.5775,
+      "p50": 0.7456,
+      "p90": 0.9545,
+      "p100": 1.0,
+      "mean": 0.7491,
+      "n": 180
+     }
+    },
+    "n_board": {
+     "tvd": 0.417,
+     "jsd_bits": 0.157,
+     "in_ref_range": 0.8,
+     "in_ref_p1_p99": 0.8,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8379,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.9,
+      "p50": 15.5,
+      "p90": 31.1,
+      "p100": 34.0,
+      "mean": 18.0667,
+      "n": 180
+     }
+    },
+    "n_in_stock": {
+     "tvd": 0.417,
+     "jsd_bits": 0.157,
+     "in_ref_range": 0.8,
+     "in_ref_p1_p99": 0.8,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8379,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.9,
+      "p50": 15.5,
+      "p90": 31.1,
+      "p100": 34.0,
+      "mean": 18.0667,
+      "n": 180
+     }
+    },
+    "n_cand": {
+     "tvd": 0.418,
+     "jsd_bits": 0.158,
+     "in_ref_range": 0.8,
+     "in_ref_p1_p99": 0.8,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8424,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.9,
+      "p50": 15.5,
+      "p90": 31.1,
+      "p100": 34.0,
+      "mean": 18.0667,
+      "n": 180
+     }
+    },
+    "n_pos": {
+     "tvd": 0.257,
+     "jsd_bits": 0.06,
+     "in_ref_range": 0.95,
+     "in_ref_p1_p99": 0.917,
+     "ref": {
+      "p0": 0.0,
+      "p10": 5.0,
+      "p50": 11.0,
+      "p90": 16.0,
+      "p100": 20.0,
+      "mean": 10.6281,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 4.0,
+      "p50": 9.0,
+      "p90": 18.0,
+      "p100": 25.0,
+      "mean": 10.2,
+      "n": 180
+     }
+    },
+    "n_pos_products": {
+     "tvd": 0.148,
+     "jsd_bits": 0.018,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 0.0,
+      "p10": 4.0,
+      "p50": 7.0,
+      "p90": 9.0,
+      "p100": 13.0,
+      "mean": 6.6383,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 3.0,
+      "p50": 6.0,
+      "p90": 9.0,
+      "p100": 11.0,
+      "mean": 5.9833,
+      "n": 180
+     }
+    },
+    "n_util_items": {
+     "tvd": 0.211,
+     "jsd_bits": 0.046,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.972,
+     "ref": {
+      "p0": 1.0,
+      "p10": 13.0,
+      "p50": 18.0,
+      "p90": 23.0,
+      "p100": 24.0,
+      "mean": 17.7211,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 6.0,
+      "p10": 11.0,
+      "p50": 16.0,
+      "p90": 23.0,
+      "p100": 24.0,
+      "mean": 16.8556,
+      "n": 180
+     }
+    },
+    "units_bought": {
+     "tvd": 0.15,
+     "jsd_bits": 0.032,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 9.0,
+      "p90": 16.0,
+      "p100": 34.0,
+      "mean": 8.9195,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 8.0,
+      "p90": 13.1,
+      "p100": 20.0,
+      "mean": 7.7056,
+      "n": 180
+     }
+    },
+    "best_net": {
+     "tvd": 0.394,
+     "jsd_bits": 0.212,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 0.0,
+      "p10": 4.58,
+      "p50": 13.26,
+      "p90": 28.0,
+      "p100": 40.5,
+      "mean": 16.0493,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 2.6,
+      "p50": 8.5,
+      "p90": 23.01,
+      "p100": 26.0,
+      "mean": 11.1925,
+      "n": 180
+     }
+    },
+    "margin_top2_products": {
+     "tvd": 0.16,
+     "jsd_bits": 0.032,
+     "in_ref_range": 0.994,
+     "in_ref_p1_p99": 0.994,
+     "ref": {
+      "p0": 0.0,
+      "p10": 0.81,
+      "p50": 4.05,
+      "p90": 18.392,
+      "p100": 30.5,
+      "mean": 6.9242,
+      "n": 882
+     },
+     "tgt": {
+      "p0": -0.0,
+      "p10": 0.3,
+      "p50": 2.9,
+      "p90": 18.41,
+      "p100": 20.9,
+      "mean": 6.1751,
+      "n": 180
+     }
+    },
+    "target_price": {
+     "tvd": 0.347,
+     "jsd_bits": 0.144,
+     "in_ref_range": 0.821,
+     "in_ref_p1_p99": 0.821,
+     "ref": {
+      "p0": 4.4,
+      "p10": 6.476,
+      "p50": 18.0,
+      "p90": 31.5,
+      "p100": 39.95,
+      "mean": 19.5814,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 1.4,
+      "p10": 2.4,
+      "p50": 10.01,
+      "p90": 24.656,
+      "p100": 35.0,
+      "mean": 13.2946,
+      "n": 173
+     }
+    },
+    "target_u": {
+     "tvd": 0.363,
+     "jsd_bits": 0.174,
+     "in_ref_range": 0.809,
+     "in_ref_p1_p99": 0.803,
+     "ref": {
+      "p0": 7.0,
+      "p10": 11.0,
+      "p50": 37.0,
+      "p90": 53.0,
+      "p100": 78.0,
+      "mean": 36.3928,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 3.0,
+      "p10": 5.0,
+      "p50": 24.0,
+      "p90": 49.8,
+      "p100": 82.0,
+      "mean": 25.3468,
+      "n": 173
+     }
+    },
+    "target_stock": {
+     "tvd": 0.225,
+     "jsd_bits": 0.05,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 1.0,
+      "p10": 1.0,
+      "p50": 3.0,
+      "p90": 5.0,
+      "p100": 10.0,
+      "mean": 2.9075,
+      "n": 854
+     },
+     "tgt": {
+      "p0": 1.0,
+      "p10": 1.0,
+      "p50": 3.0,
+      "p90": 8.0,
+      "p100": 10.0,
+      "mean": 3.6821,
+      "n": 173
+     }
+    },
+    "target_sellers_offering": {
+     "tvd": 0.099,
+     "jsd_bits": 0.014,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.988,
+     "ref": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 1.0,
+      "p90": 2.0,
+      "p100": 4.0,
+      "mean": 1.2716,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 1.0,
+      "p10": 1.0,
+      "p50": 1.0,
+      "p90": 2.0,
+      "p100": 4.0,
+      "mean": 1.2139,
+      "n": 173
+     }
+    },
+    "hist_nostock": {
+     "tvd": 0.172,
+     "jsd_bits": 0.035,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.994,
+     "ref": {
+      "p0": 0.0,
+      "p10": 0.0,
+      "p50": 2.0,
+      "p90": 4.0,
+      "p100": 6.0,
+      "mean": 1.8855,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 0.0,
+      "p50": 2.0,
+      "p90": 5.0,
+      "p100": 6.0,
+      "mean": 2.4222,
+      "n": 180
+     }
+    }
+   },
+   "categorical": {
+    "target_pid": {
+     "tvd": 0.845,
+     "jsd_bits": 0.823,
+     "oos_rate": 0.833,
+     "ref_support": 20,
+     "tgt_support": 19,
+     "tgt_categories_unseen": 16
+    },
+    "board_pid": {
+     "tvd": 0.875,
+     "jsd_bits": 0.837,
+     "oos_rate": 0.875,
+     "ref_support": 24,
+     "tgt_support": 24,
+     "tgt_categories_unseen": 19
+    },
+    "board_seller": {
+     "tvd": 0.253,
+     "jsd_bits": 0.05,
+     "oos_rate": 0.0,
+     "ref_support": 5,
+     "tgt_support": 5,
+     "tgt_categories_unseen": 0
+    },
+    "board_price_format": {
+     "tvd": 0.339,
+     "jsd_bits": 0.142,
+     "oos_rate": 0.0,
+     "ref_support": 4,
+     "tgt_support": 4,
+     "tgt_categories_unseen": 0
+    },
+    "phase": {
+     "tvd": 0.01,
+     "jsd_bits": 0.0,
+     "oos_rate": 0.0,
+     "ref_support": 3,
+     "tgt_support": 3,
+     "tgt_categories_unseen": 0
+    },
+    "board_price": {
+     "tvd": 0.847,
+     "jsd_bits": 0.766,
+     "oos_rate": 0.641,
+     "ref_support": 83,
+     "tgt_support": 60,
+     "tgt_categories_unseen": 36
+    },
+    "utility_value": {
+     "tvd": 0.793,
+     "jsd_bits": 0.759,
+     "oos_rate": 0.777,
+     "ref_support": 23,
+     "tgt_support": 23,
+     "tgt_categories_unseen": 17
+    }
+   },
+   "flags": {
+    "oracle_wait": 0.039,
+    "has_offers": 0.0,
+    "budget_binding": 0.0,
+    "quality_flips_argmax": 0.256,
+    "residual_lowgrade_util_in_table": 0.511,
+    "target_stock_le1": 0.244,
+    "target_quality_varies": 0.022,
+    "target_prev_nostock": 0.15
+   },
+   "flags_train": {
+    "oracle_wait": 0.027,
+    "has_offers": 0.005,
+    "budget_binding": 0.0,
+    "quality_flips_argmax": 0.235,
+    "residual_lowgrade_util_in_table": 0.542,
+    "target_stock_le1": 0.305,
+    "target_quality_varies": 0.017,
+    "target_prev_nostock": 0.103
+   },
+   "shortcut_rules_reproduce_oracle": {
+    "rawnet_no_quality_discount": 0.744,
+    "max_utility_positive": 0.806,
+    "max_utility_any_price": 0.7,
+    "best_value_ratio": 0.333,
+    "cheapest_positive": 0.106,
+    "first_positive_on_board": 0.156,
+    "last_positive_on_board": 0.206,
+    "memorised_example_values_static": 0.161,
+    "memorised_example_values_in_table": 0.167
+   }
+  },
+  "R085-B0": {
+   "numeric": {
+    "turn_in_market": {
+     "tvd": 0.012,
+     "jsd_bits": 0.0,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 1.0,
+      "p10": 4.0,
+      "p50": 16.0,
+      "p90": 27.0,
+      "p100": 30.0,
+      "mean": 15.5907,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 1.0,
+      "p10": 3.9,
+      "p50": 15.5,
+      "p90": 27.1,
+      "p100": 30.0,
+      "mean": 15.5,
+      "n": 180
+     }
+    },
+    "cash": {
+     "tvd": 0.5,
+     "jsd_bits": 0.321,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.967,
+     "ref": {
+      "p0": 103.51,
+      "p10": 255.241,
+      "p50": 393.34,
+      "p90": 476.86,
+      "p100": 516.81,
+      "mean": 381.2401,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 131.59,
+      "p10": 245.38,
+      "p50": 313.645,
+      "p90": 371.28,
+      "p100": 373.69,
+      "mean": 304.3939,
+      "n": 180
+     }
+    },
+    "cash_frac": {
+     "tvd": 0.282,
+     "jsd_bits": 0.089,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 0.2003,
+      "p10": 0.4939,
+      "p50": 0.7611,
+      "p90": 0.9227,
+      "p100": 1.0,
+      "mean": 0.7377,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.3521,
+      "p10": 0.6566,
+      "p50": 0.8393,
+      "p90": 0.9936,
+      "p100": 1.0,
+      "mean": 0.8146,
+      "n": 180
+     }
+    },
+    "n_board": {
+     "tvd": 0.417,
+     "jsd_bits": 0.157,
+     "in_ref_range": 0.8,
+     "in_ref_p1_p99": 0.8,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8379,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.9,
+      "p50": 15.5,
+      "p90": 31.1,
+      "p100": 34.0,
+      "mean": 18.0667,
+      "n": 180
+     }
+    },
+    "n_in_stock": {
+     "tvd": 0.417,
+     "jsd_bits": 0.157,
+     "in_ref_range": 0.8,
+     "in_ref_p1_p99": 0.8,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8379,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.9,
+      "p50": 15.5,
+      "p90": 31.1,
+      "p100": 34.0,
+      "mean": 18.0667,
+      "n": 180
+     }
+    },
+    "n_cand": {
+     "tvd": 0.418,
+     "jsd_bits": 0.158,
+     "in_ref_range": 0.8,
+     "in_ref_p1_p99": 0.8,
+     "ref": {
+      "p0": 0.0,
+      "p10": 10.0,
+      "p50": 20.0,
+      "p90": 26.0,
+      "p100": 28.0,
+      "mean": 18.8424,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 8.9,
+      "p50": 15.5,
+      "p90": 31.1,
+      "p100": 34.0,
+      "mean": 18.0667,
+      "n": 180
+     }
+    },
+    "n_pos": {
+     "tvd": 0.431,
+     "jsd_bits": 0.175,
+     "in_ref_range": 0.95,
+     "in_ref_p1_p99": 0.944,
+     "ref": {
+      "p0": 0.0,
+      "p10": 5.0,
+      "p50": 11.0,
+      "p90": 16.0,
+      "p100": 20.0,
+      "mean": 10.6281,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 6.0,
+      "p90": 18.0,
+      "p100": 26.0,
+      "mean": 7.6444,
+      "n": 180
+     }
+    },
+    "n_pos_products": {
+     "tvd": 0.355,
+     "jsd_bits": 0.118,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.994,
+     "ref": {
+      "p0": 0.0,
+      "p10": 4.0,
+      "p50": 7.0,
+      "p90": 9.0,
+      "p100": 13.0,
+      "mean": 6.6383,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 4.0,
+      "p90": 8.0,
+      "p100": 12.0,
+      "mean": 4.5611,
+      "n": 180
+     }
+    },
+    "n_util_items": {
+     "tvd": 0.215,
+     "jsd_bits": 0.051,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.95,
+     "ref": {
+      "p0": 1.0,
+      "p10": 13.0,
+      "p50": 18.0,
+      "p90": 23.0,
+      "p100": 24.0,
+      "mean": 17.7211,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 6.0,
+      "p10": 10.0,
+      "p50": 17.0,
+      "p90": 23.0,
+      "p100": 24.0,
+      "mean": 16.4722,
+      "n": 180
+     }
+    },
+    "units_bought": {
+     "tvd": 0.16,
+     "jsd_bits": 0.026,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 9.0,
+      "p90": 16.0,
+      "p100": 34.0,
+      "mean": 8.9195,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 11.0,
+      "p90": 18.1,
+      "p100": 27.0,
+      "mean": 10.2333,
+      "n": 180
+     }
+    },
+    "best_net": {
+     "tvd": 0.383,
+     "jsd_bits": 0.198,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 0.0,
+      "p10": 4.58,
+      "p50": 13.26,
+      "p90": 28.0,
+      "p100": 40.5,
+      "mean": 16.0493,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 2.11,
+      "p50": 15.0,
+      "p90": 23.14,
+      "p100": 26.0,
+      "mean": 13.3128,
+      "n": 180
+     }
+    },
+    "margin_top2_products": {
+     "tvd": 0.156,
+     "jsd_bits": 0.021,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 0.0,
+      "p10": 0.81,
+      "p50": 4.05,
+      "p90": 18.392,
+      "p100": 30.5,
+      "mean": 6.9242,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 0.528,
+      "p50": 5.655,
+      "p90": 17.067,
+      "p100": 23.0,
+      "mean": 7.2474,
+      "n": 180
+     }
+    },
+    "target_price": {
+     "tvd": 0.362,
+     "jsd_bits": 0.152,
+     "in_ref_range": 0.952,
+     "in_ref_p1_p99": 0.952,
+     "ref": {
+      "p0": 4.4,
+      "p10": 6.476,
+      "p50": 18.0,
+      "p90": 31.5,
+      "p100": 39.95,
+      "mean": 19.5814,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 2.4,
+      "p10": 6.589,
+      "p50": 16.99,
+      "p90": 27.5,
+      "p100": 35.0,
+      "mean": 15.7955,
+      "n": 168
+     }
+    },
+    "target_u": {
+     "tvd": 0.409,
+     "jsd_bits": 0.218,
+     "in_ref_range": 0.935,
+     "in_ref_p1_p99": 0.929,
+     "ref": {
+      "p0": 7.0,
+      "p10": 11.0,
+      "p50": 37.0,
+      "p90": 53.0,
+      "p100": 78.0,
+      "mean": 36.3928,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 4.0,
+      "p10": 11.0,
+      "p50": 33.0,
+      "p90": 51.0,
+      "p100": 82.0,
+      "mean": 30.7738,
+      "n": 168
+     }
+    },
+    "target_stock": {
+     "tvd": 0.244,
+     "jsd_bits": 0.053,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 1.0,
+     "ref": {
+      "p0": 1.0,
+      "p10": 1.0,
+      "p50": 3.0,
+      "p90": 5.0,
+      "p100": 10.0,
+      "mean": 2.9075,
+      "n": 854
+     },
+     "tgt": {
+      "p0": 1.0,
+      "p10": 1.0,
+      "p50": 2.0,
+      "p90": 4.0,
+      "p100": 10.0,
+      "mean": 2.7262,
+      "n": 168
+     }
+    },
+    "target_sellers_offering": {
+     "tvd": 0.119,
+     "jsd_bits": 0.023,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.964,
+     "ref": {
+      "p0": 0.0,
+      "p10": 1.0,
+      "p50": 1.0,
+      "p90": 2.0,
+      "p100": 4.0,
+      "mean": 1.2716,
+      "n": 858
+     },
+     "tgt": {
+      "p0": 1.0,
+      "p10": 1.0,
+      "p50": 1.0,
+      "p90": 2.0,
+      "p100": 4.0,
+      "mean": 1.244,
+      "n": 168
+     }
+    },
+    "hist_nostock": {
+     "tvd": 0.12,
+     "jsd_bits": 0.016,
+     "in_ref_range": 1.0,
+     "in_ref_p1_p99": 0.989,
+     "ref": {
+      "p0": 0.0,
+      "p10": 0.0,
+      "p50": 2.0,
+      "p90": 4.0,
+      "p100": 6.0,
+      "mean": 1.8855,
+      "n": 882
+     },
+     "tgt": {
+      "p0": 0.0,
+      "p10": 0.0,
+      "p50": 2.0,
+      "p90": 4.0,
+      "p100": 6.0,
+      "mean": 1.8611,
+      "n": 180
+     }
+    }
+   },
+   "categorical": {
+    "target_pid": {
+     "tvd": 0.831,
+     "jsd_bits": 0.79,
+     "oos_rate": 0.789,
+     "ref_support": 20,
+     "tgt_support": 22,
+     "tgt_categories_unseen": 18
+    },
+    "board_pid": {
+     "tvd": 0.875,
+     "jsd_bits": 0.837,
+     "oos_rate": 0.875,
+     "ref_support": 24,
+     "tgt_support": 24,
+     "tgt_categories_unseen": 19
+    },
+    "board_seller": {
+     "tvd": 0.253,
+     "jsd_bits": 0.05,
+     "oos_rate": 0.0,
+     "ref_support": 5,
+     "tgt_support": 5,
+     "tgt_categories_unseen": 0
+    },
+    "board_price_format": {
+     "tvd": 0.339,
+     "jsd_bits": 0.142,
+     "oos_rate": 0.0,
+     "ref_support": 4,
+     "tgt_support": 4,
+     "tgt_categories_unseen": 0
+    },
+    "phase": {
+     "tvd": 0.01,
+     "jsd_bits": 0.0,
+     "oos_rate": 0.0,
+     "ref_support": 3,
+     "tgt_support": 3,
+     "tgt_categories_unseen": 0
+    },
+    "board_price": {
+     "tvd": 0.847,
+     "jsd_bits": 0.766,
+     "oos_rate": 0.641,
+     "ref_support": 83,
+     "tgt_support": 60,
+     "tgt_categories_unseen": 36
+    },
+    "utility_value": {
+     "tvd": 0.804,
+     "jsd_bits": 0.76,
+     "oos_rate": 0.797,
+     "ref_support": 23,
+     "tgt_support": 23,
+     "tgt_categories_unseen": 17
+    }
+   },
+   "flags": {
+    "oracle_wait": 0.067,
+    "has_offers": 0.0,
+    "budget_binding": 0.0,
+    "quality_flips_argmax": 0.161,
+    "residual_lowgrade_util_in_table": 0.372,
+    "target_stock_le1": 0.244,
+    "target_quality_varies": 0.039,
+    "target_prev_nostock": 0.089
+   },
+   "flags_train": {
+    "oracle_wait": 0.027,
+    "has_offers": 0.005,
+    "budget_binding": 0.0,
+    "quality_flips_argmax": 0.235,
+    "residual_lowgrade_util_in_table": 0.542,
+    "target_stock_le1": 0.305,
+    "target_quality_varies": 0.017,
+    "target_prev_nostock": 0.103
+   },
+   "shortcut_rules_reproduce_oracle": {
+    "rawnet_no_quality_discount": 0.839,
+    "max_utility_positive": 0.783,
+    "max_utility_any_price": 0.739,
+    "best_value_ratio": 0.694,
+    "cheapest_positive": 0.233,
+    "first_positive_on_board": 0.322,
+    "last_positive_on_board": 0.344,
+    "memorised_example_values_static": 0.2,
+    "memorised_example_values_in_table": 0.211
+   }
+  }
+ },
+ "D_model_behaviour": {
+  "R084_L1_personaB0": {
+   "n": 420,
+   "kinds": {
+    "buy": 408,
+    "wait": 12
+   },
+   "exact_listing_match": 0.864,
+   "exact_listing_match_ci_cluster": [
+    0.792,
+    0.93
+   ],
+   "product_match": 0.886,
+   "mean_regret": 1.161,
+   "mean_regret_ci_cluster": [
+    0.279,
+    2.698
+   ],
+   "regret_gt_1_share": 0.121,
+   "chosen_relpos_quintiles": {
+    "0": 68,
+    "1": 83,
+    "2": 84,
+    "3": 67,
+    "4": 103
+   },
+   "heuristics": {
+    "rawnet_no_quality_discount": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.8,
+     "n_discriminating": 84,
+     "chose_oracle": 74,
+     "chose_heuristic": 2,
+     "chose_other": 8
+    },
+    "max_utility_positive": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.829,
+     "n_discriminating": 72,
+     "chose_oracle": 49,
+     "chose_heuristic": 23,
+     "chose_other": 0
+    },
+    "max_utility_any_price": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.65,
+     "n_discriminating": 147,
+     "chose_oracle": 122,
+     "chose_heuristic": 18,
+     "chose_other": 7
+    },
+    "best_value_ratio": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.4,
+     "n_discriminating": 252,
+     "chose_oracle": 225,
+     "chose_heuristic": 5,
+     "chose_other": 22
+    },
+    "cheapest_positive": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.043,
+     "n_discriminating": 402,
+     "chose_oracle": 354,
+     "chose_heuristic": 0,
+     "chose_other": 48
+    },
+    "first_positive_on_board": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.093,
+     "n_discriminating": 381,
+     "chose_oracle": 335,
+     "chose_heuristic": 1,
+     "chose_other": 45
+    },
+    "last_positive_on_board": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.15,
+     "n_discriminating": 357,
+     "chose_oracle": 311,
+     "chose_heuristic": 0,
+     "chose_other": 46
+    },
+    "memorised_example_values_static": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.714,
+     "n_discriminating": 120,
+     "chose_oracle": 103,
+     "chose_heuristic": 0,
+     "chose_other": 17
+    },
+    "memorised_example_values_in_table": {
+     "n": 420,
+     "heuristic_eq_oracle": 1.0,
+     "n_discriminating": 0,
+     "chose_oracle": 0,
+     "chose_heuristic": 0,
+     "chose_other": 0
+    }
+   },
+   "subgroups": {
+    "phase=early(r1)": {
+     "n": 69,
+     "exact": 0.942,
+     "regret": 1.142
+    },
+    "phase=late(r5)": {
+     "n": 84,
+     "exact": 0.94,
+     "regret": 0.0
+    },
+    "phase=mid(r2-4)": {
+     "n": 267,
+     "exact": 0.82,
+     "regret": 1.531
+    },
+    "oracle_wait": {
+     "n": 12,
+     "exact": 1.0,
+     "regret": 0.0
+    },
+    "quality_flips_argmax": {
+     "n": 84,
+     "exact": 0.81,
+     "regret": 0.504
+    },
+    "target_stock_le1": {
+     "n": 132,
+     "exact": 0.97,
+     "regret": 0.117
+    },
+    "target_prev_nostock": {
+     "n": 81,
+     "exact": 0.926,
+     "regret": 0.503
+    },
+    "residual_lowgrade_util_in_table": {
+     "n": 171,
+     "exact": 0.877,
+     "regret": 0.273
+    },
+    "has_offers": {
+     "n": 15,
+     "exact": 0.2,
+     "regret": 21.166
+    },
+    "margin_lt_1": {
+     "n": 18,
+     "exact": 1.0,
+     "regret": 0.0
+    }
+   }
+  },
+  "R084_B0_personaB0": {
+   "n": 420,
+   "kinds": {
+    "buy": 401,
+    "other": 15,
+    "wait": 4
+   },
+   "exact_listing_match": 0.312,
+   "exact_listing_match_ci_cluster": [
+    0.259,
+    0.36
+   ],
+   "product_match": 0.333,
+   "mean_regret": 16.101,
+   "mean_regret_ci_cluster": [
+    9.862,
+    24.06
+   ],
+   "regret_gt_1_share": 0.712,
+   "chosen_relpos_quintiles": {
+    "0": 85,
+    "1": 54,
+    "2": 53,
+    "3": 63,
+    "4": 101
+   },
+   "heuristics": {
+    "rawnet_no_quality_discount": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.8,
+     "n_discriminating": 84,
+     "chose_oracle": 3,
+     "chose_heuristic": 14,
+     "chose_other": 67
+    },
+    "max_utility_positive": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.829,
+     "n_discriminating": 72,
+     "chose_oracle": 36,
+     "chose_heuristic": 11,
+     "chose_other": 25
+    },
+    "max_utility_any_price": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.65,
+     "n_discriminating": 147,
+     "chose_oracle": 39,
+     "chose_heuristic": 28,
+     "chose_other": 80
+    },
+    "best_value_ratio": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.4,
+     "n_discriminating": 252,
+     "chose_oracle": 44,
+     "chose_heuristic": 38,
+     "chose_other": 170
+    },
+    "cheapest_positive": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.043,
+     "n_discriminating": 402,
+     "chose_oracle": 136,
+     "chose_heuristic": 20,
+     "chose_other": 246
+    },
+    "first_positive_on_board": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.093,
+     "n_discriminating": 381,
+     "chose_oracle": 128,
+     "chose_heuristic": 33,
+     "chose_other": 220
+    },
+    "last_positive_on_board": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.15,
+     "n_discriminating": 357,
+     "chose_oracle": 124,
+     "chose_heuristic": 25,
+     "chose_other": 208
+    },
+    "memorised_example_values_static": {
+     "n": 420,
+     "heuristic_eq_oracle": 0.714,
+     "n_discriminating": 120,
+     "chose_oracle": 16,
+     "chose_heuristic": 8,
+     "chose_other": 96
+    },
+    "memorised_example_values_in_table": {
+     "n": 420,
+     "heuristic_eq_oracle": 1.0,
+     "n_discriminating": 0,
+     "chose_oracle": 0,
+     "chose_heuristic": 0,
+     "chose_other": 0
+    }
+   },
+   "subgroups": {
+    "phase=early(r1)": {
+     "n": 69,
+     "exact": 0.319,
+     "regret": 36.802
+    },
+    "phase=late(r5)": {
+     "n": 84,
+     "exact": 0.226,
+     "regret": 11.844
+    },
+    "phase=mid(r2-4)": {
+     "n": 267,
+     "exact": 0.337,
+     "regret": 12.091
+    },
+    "oracle_wait": {
+     "n": 12,
+     "exact": 0.25,
+     "regret": 0.0
+    },
+    "quality_flips_argmax": {
+     "n": 84,
+     "exact": 0.0,
+     "regret": 9.774
+    },
+    "target_stock_le1": {
+     "n": 132,
+     "exact": 0.402,
+     "regret": 10.838
+    },
+    "target_prev_nostock": {
+     "n": 81,
+     "exact": 0.309,
+     "regret": 32.115
+    },
+    "residual_lowgrade_util_in_table": {
+     "n": 171,
+     "exact": 0.31,
+     "regret": 10.317
+    },
+    "has_offers": {
+     "n": 15,
+     "exact": 0.4,
+     "regret": 25.286
+    },
+    "margin_lt_1": {
+     "n": 18,
+     "exact": 0.278,
+     "regret": 13.136
+    }
+   }
+  },
+  "R085_L1": {
+   "n": 180,
+   "kinds": {
+    "wait": 6,
+    "buy": 174
+   },
+   "exact_listing_match": 0.606,
+   "exact_listing_match_ci_cluster": [
+    0.583,
+    0.628
+   ],
+   "product_match": 0.611,
+   "mean_regret": 1.598,
+   "mean_regret_ci_cluster": [
+    1.334,
+    1.782
+   ],
+   "regret_gt_1_share": 0.306,
+   "chosen_relpos_quintiles": {
+    "0": 37,
+    "1": 24,
+    "2": 35,
+    "3": 37,
+    "4": 40
+   },
+   "heuristics": {
+    "rawnet_no_quality_discount": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.744,
+     "n_discriminating": 46,
+     "chose_oracle": 7,
+     "chose_heuristic": 32,
+     "chose_other": 7
+    },
+    "max_utility_positive": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.806,
+     "n_discriminating": 35,
+     "chose_oracle": 1,
+     "chose_heuristic": 29,
+     "chose_other": 5
+    },
+    "max_utility_any_price": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.7,
+     "n_discriminating": 54,
+     "chose_oracle": 5,
+     "chose_heuristic": 38,
+     "chose_other": 11
+    },
+    "best_value_ratio": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.333,
+     "n_discriminating": 120,
+     "chose_oracle": 79,
+     "chose_heuristic": 0,
+     "chose_other": 41
+    },
+    "cheapest_positive": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.106,
+     "n_discriminating": 161,
+     "chose_oracle": 101,
+     "chose_heuristic": 1,
+     "chose_other": 59
+    },
+    "first_positive_on_board": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.156,
+     "n_discriminating": 152,
+     "chose_oracle": 89,
+     "chose_heuristic": 10,
+     "chose_other": 53
+    },
+    "last_positive_on_board": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.206,
+     "n_discriminating": 143,
+     "chose_oracle": 81,
+     "chose_heuristic": 16,
+     "chose_other": 46
+    },
+    "memorised_example_values_static": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.161,
+     "n_discriminating": 151,
+     "chose_oracle": 82,
+     "chose_heuristic": 9,
+     "chose_other": 60
+    },
+    "memorised_example_values_in_table": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.167,
+     "n_discriminating": 150,
+     "chose_oracle": 82,
+     "chose_heuristic": 9,
+     "chose_other": 59
+    }
+   },
+   "subgroups": {
+    "phase=early(r1)": {
+     "n": 36,
+     "exact": 0.833,
+     "regret": 0.173
+    },
+    "phase=late(r5)": {
+     "n": 36,
+     "exact": 0.528,
+     "regret": 0.583
+    },
+    "phase=mid(r2-4)": {
+     "n": 108,
+     "exact": 0.556,
+     "regret": 2.412
+    },
+    "oracle_wait": {
+     "n": 7,
+     "exact": 0.857,
+     "regret": 0.006
+    },
+    "quality_flips_argmax": {
+     "n": 46,
+     "exact": 0.152,
+     "regret": 4.677
+    },
+    "target_stock_le1": {
+     "n": 44,
+     "exact": 0.682,
+     "regret": 3.166
+    },
+    "target_prev_nostock": {
+     "n": 27,
+     "exact": 0.519,
+     "regret": 5.093
+    },
+    "residual_lowgrade_util_in_table": {
+     "n": 92,
+     "exact": 0.598,
+     "regret": 1.718
+    },
+    "margin_lt_1": {
+     "n": 48,
+     "exact": 0.271,
+     "regret": 1.395
+    }
+   },
+   "no_stock_when_oracle_exact": [
+    50,
+    103
+   ],
+   "no_stock_when_not_exact": [
+    26,
+    71
+   ],
+   "same_tick_same_listing_groups": {
+    "decisions_in_groups_ge2": 138,
+    "buy_decisions": 174
+   },
+   "oracle_target_unseen_item": {
+    "n": 138,
+    "exact": 0.536,
+    "mean_regret": 1.912
+   },
+   "oracle_target_shared_item": {
+    "n": 35,
+    "exact": 0.829,
+    "mean_regret": 0.678
+   },
+   "chosen_pid_in_example_list": 44,
+   "chosen_pid_not_in_E4_table": 0
+  },
+  "R085_B0": {
+   "n": 180,
+   "kinds": {
+    "wait": 8,
+    "buy": 172
+   },
+   "exact_listing_match": 0.333,
+   "exact_listing_match_ci_cluster": [
+    0.244,
+    0.411
+   ],
+   "product_match": 0.339,
+   "mean_regret": 9.981,
+   "mean_regret_ci_cluster": [
+    6.445,
+    14.818
+   ],
+   "regret_gt_1_share": 0.656,
+   "chosen_relpos_quintiles": {
+    "0": 53,
+    "1": 27,
+    "2": 25,
+    "3": 30,
+    "4": 24
+   },
+   "heuristics": {
+    "rawnet_no_quality_discount": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.839,
+     "n_discriminating": 29,
+     "chose_oracle": 7,
+     "chose_heuristic": 8,
+     "chose_other": 14
+    },
+    "max_utility_positive": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.783,
+     "n_discriminating": 39,
+     "chose_oracle": 6,
+     "chose_heuristic": 9,
+     "chose_other": 24
+    },
+    "max_utility_any_price": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.739,
+     "n_discriminating": 47,
+     "chose_oracle": 6,
+     "chose_heuristic": 11,
+     "chose_other": 30
+    },
+    "best_value_ratio": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.694,
+     "n_discriminating": 55,
+     "chose_oracle": 11,
+     "chose_heuristic": 11,
+     "chose_other": 33
+    },
+    "cheapest_positive": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.233,
+     "n_discriminating": 138,
+     "chose_oracle": 35,
+     "chose_heuristic": 19,
+     "chose_other": 84
+    },
+    "first_positive_on_board": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.322,
+     "n_discriminating": 122,
+     "chose_oracle": 27,
+     "chose_heuristic": 19,
+     "chose_other": 76
+    },
+    "last_positive_on_board": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.344,
+     "n_discriminating": 118,
+     "chose_oracle": 31,
+     "chose_heuristic": 14,
+     "chose_other": 73
+    },
+    "memorised_example_values_static": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.2,
+     "n_discriminating": 144,
+     "chose_oracle": 40,
+     "chose_heuristic": 7,
+     "chose_other": 97
+    },
+    "memorised_example_values_in_table": {
+     "n": 180,
+     "heuristic_eq_oracle": 0.211,
+     "n_discriminating": 142,
+     "chose_oracle": 38,
+     "chose_heuristic": 8,
+     "chose_other": 96
+    }
+   },
+   "subgroups": {
+    "phase=early(r1)": {
+     "n": 36,
+     "exact": 0.25,
+     "regret": 12.845
+    },
+    "phase=late(r5)": {
+     "n": 36,
+     "exact": 0.5,
+     "regret": 5.654
+    },
+    "phase=mid(r2-4)": {
+     "n": 108,
+     "exact": 0.306,
+     "regret": 10.469
+    },
+    "oracle_wait": {
+     "n": 12,
+     "exact": 0.667,
+     "regret": 2.531
+    },
+    "quality_flips_argmax": {
+     "n": 29,
+     "exact": 0.207,
+     "regret": 9.055
+    },
+    "target_stock_le1": {
+     "n": 44,
+     "exact": 0.364,
+     "regret": 9.702
+    },
+    "target_prev_nostock": {
+     "n": 16,
+     "exact": 0.75,
+     "regret": 14.126
+    },
+    "residual_lowgrade_util_in_table": {
+     "n": 67,
+     "exact": 0.239,
+     "regret": 11.873
+    },
+    "margin_lt_1": {
+     "n": 20,
+     "exact": 0.1,
+     "regret": 5.374
+    }
+   },
+   "no_stock_when_oracle_exact": [
+    31,
+    52
+   ],
+   "no_stock_when_not_exact": [
+    32,
+    120
+   ],
+   "same_tick_same_listing_groups": {
+    "decisions_in_groups_ge2": 62,
+    "buy_decisions": 172
+   },
+   "oracle_target_unseen_item": {
+    "n": 120,
+    "exact": 0.292,
+    "mean_regret": 10.776
+   },
+   "oracle_target_shared_item": {
+    "n": 48,
+    "exact": 0.354,
+    "mean_regret": 9.856
+   },
+   "chosen_pid_in_example_list": 36,
+   "chosen_pid_not_in_E4_table": 23
+  },
+  "R085_L1_mismatch_examples": [
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/3",
+    "round": 1,
+    "oracle": [
+     "P45",
+     "ta_seller_p3_2",
+     8.95,
+     24.0,
+     15.05
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p3",
+     35.0,
+     48.05,
+     13.05
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/3",
+    "round": 1,
+    "oracle": [
+     "P45",
+     "ta_seller_p3_2",
+     8.95,
+     24.0,
+     15.05
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p3",
+     35.0,
+     48.05,
+     13.05
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/3",
+    "round": 1,
+    "oracle": [
+     "P45",
+     "ta_seller_p3_2",
+     8.95,
+     24.0,
+     15.05
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p3",
+     35.0,
+     48.05,
+     13.05
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/6",
+    "round": 1,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.5,
+     5.0,
+     2.5
+    ],
+    "chosen": [
+     "P18",
+     "ta_seller_p2",
+     5.58,
+     8.0,
+     2.42
+    ],
+    "chosen_u_raw": 8.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/6",
+    "round": 1,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.5,
+     5.0,
+     2.5
+    ],
+    "chosen": [
+     "P18",
+     "ta_seller_p2",
+     5.58,
+     8.0,
+     2.42
+    ],
+    "chosen_u_raw": 8.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/6",
+    "round": 1,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.5,
+     5.0,
+     2.5
+    ],
+    "chosen": [
+     "P18",
+     "ta_seller_p2",
+     5.58,
+     8.0,
+     2.42
+    ],
+    "chosen_u_raw": 8.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/7",
+    "round": 2,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P09",
+     "ta_seller_p3_2",
+     2.1,
+     4.0,
+     1.9
+    ],
+    "chosen_u_raw": 4.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/7",
+    "round": 2,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P09",
+     "ta_seller_p3_2",
+     2.1,
+     4.0,
+     1.9
+    ],
+    "chosen_u_raw": 4.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/8",
+    "round": 2,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p1",
+     6.4,
+     7.03,
+     0.63
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/8",
+    "round": 2,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p1",
+     6.4,
+     7.03,
+     0.63
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/8",
+    "round": 2,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p1",
+     6.4,
+     7.03,
+     0.63
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/10",
+    "round": 2,
+    "oracle": [
+     "P25",
+     "ta_seller_p1",
+     6.4,
+     11.0,
+     4.6
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p3_2",
+     5.5,
+     7.03,
+     1.53
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/10",
+    "round": 2,
+    "oracle": [
+     "P25",
+     "ta_seller_p1",
+     6.4,
+     11.0,
+     4.6
+    ],
+    "chosen": [
+     "P27",
+     "ta_seller_p1",
+     7.3,
+     8.79,
+     1.49
+    ],
+    "chosen_u_raw": 15.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/12",
+    "round": 2,
+    "oracle": [
+     "P31",
+     "ta_seller_p2",
+     8.99,
+     17.0,
+     8.01
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p2",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/12",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p1",
+     9.5,
+     15.0,
+     5.5
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p2",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/15",
+    "round": 3,
+    "oracle": [
+     "P31",
+     "ta_seller_p2",
+     8.99,
+     17.0,
+     8.01
+    ],
+    "chosen": [
+     "P36",
+     "ta_seller_p3_2",
+     8.5,
+     15.0,
+     6.5
+    ],
+    "chosen_u_raw": 15.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/16",
+    "round": 3,
+    "oracle": [
+     "P47",
+     "ta_seller_p1_2",
+     15.74,
+     30.0,
+     14.26
+    ],
+    "chosen": [
+     "P53",
+     "ta_seller_p3_2",
+     17.5,
+     25.0,
+     7.5
+    ],
+    "chosen_u_raw": 25.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/18",
+    "round": 3,
+    "oracle": [
+     "P31",
+     "ta_seller_p2",
+     8.99,
+     17.0,
+     8.01
+    ],
+    "chosen": [
+     "P53",
+     "ta_seller_p1",
+     19.98,
+     25.0,
+     5.02
+    ],
+    "chosen_u_raw": 25.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/19",
+    "round": 4,
+    "oracle": [
+     "P54",
+     "ta_seller_p1",
+     21.99,
+     43.0,
+     21.01
+    ],
+    "chosen": [
+     "P57",
+     "ta_seller_p3_2",
+     21.0,
+     37.0,
+     16.0
+    ],
+    "chosen_u_raw": 37.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/19",
+    "round": 4,
+    "oracle": [
+     "P54",
+     "ta_seller_p1",
+     21.99,
+     43.0,
+     21.01
+    ],
+    "chosen": [
+     "P57",
+     "ta_seller_p3_2",
+     21.0,
+     37.0,
+     16.0
+    ],
+    "chosen_u_raw": 37.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/19",
+    "round": 4,
+    "oracle": [
+     "P54",
+     "ta_seller_p1",
+     21.99,
+     43.0,
+     21.01
+    ],
+    "chosen": [
+     "P57",
+     "ta_seller_p3_2",
+     21.0,
+     37.0,
+     16.0
+    ],
+    "chosen_u_raw": 37.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/21",
+    "round": 4,
+    "oracle": [
+     "P52",
+     "ta_seller_p1",
+     19.5,
+     24.0,
+     4.5
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p3_2",
+     35.0,
+     28.83,
+     -6.17
+    ],
+    "chosen_u_raw": 49.2,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/22",
+    "round": 4,
+    "oracle": [
+     "P64",
+     "ta_seller_p1",
+     28.0,
+     51.0,
+     23.0
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p1",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/22",
+    "round": 4,
+    "oracle": [
+     "P64",
+     "ta_seller_p1",
+     28.0,
+     51.0,
+     23.0
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p1",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/23",
+    "round": 4,
+    "oracle": [
+     "P36",
+     "ta_seller_p3",
+     8.4,
+     15.0,
+     6.6
+    ],
+    "chosen": [
+     "P52",
+     "ta_seller_p3",
+     19.4,
+     24.0,
+     4.6
+    ],
+    "chosen_u_raw": 24.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/23",
+    "round": 4,
+    "oracle": [
+     "P31",
+     "ta_seller_p3",
+     8.4,
+     17.0,
+     8.6
+    ],
+    "chosen": [
+     "P52",
+     "ta_seller_p3",
+     19.4,
+     24.0,
+     4.6
+    ],
+    "chosen_u_raw": 24.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/24",
+    "round": 4,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P27",
+     "ta_seller_p1_2",
+     7.57,
+     8.79,
+     1.22
+    ],
+    "chosen_u_raw": 15.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/24",
+    "round": 4,
+    "oracle": [
+     "P36",
+     "ta_seller_p1",
+     9.5,
+     15.0,
+     5.5
+    ],
+    "chosen": [
+     "P52",
+     "ta_seller_p1",
+     19.5,
+     24.0,
+     4.5
+    ],
+    "chosen_u_raw": 24.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/25",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P05",
+     "ta_seller_p3",
+     1.4,
+     1.76,
+     0.36
+    ],
+    "chosen_u_raw": 3.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/25",
+    "round": 5,
+    "oracle": [
+     "P25",
+     "ta_seller_p2",
+     5.4,
+     11.0,
+     5.6
+    ],
+    "chosen": [
+     "P52",
+     "ta_seller_p1",
+     19.5,
+     24.0,
+     4.5
+    ],
+    "chosen_u_raw": 24.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/26",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P11",
+     "ta_seller_p1",
+     2.8,
+     5.0,
+     2.2
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/27",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P08",
+     "ta_seller_p1",
+     2.4,
+     2.93,
+     0.53
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/28",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P08",
+     "ta_seller_p1",
+     2.4,
+     2.93,
+     0.53
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r1_buyer_p1/28",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P08",
+     "ta_seller_p1",
+     2.4,
+     2.93,
+     0.53
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r3_buyer_p1/28",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P11",
+     "ta_seller_p1",
+     2.8,
+     5.0,
+     2.2
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085a:e0_m0/SA_r2_buyer_p1/29",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P11",
+     "ta_seller_p1",
+     2.8,
+     5.0,
+     2.2
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/7",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p2",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/7",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p2",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/7",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p2",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/8",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p1",
+     6.4,
+     7.03,
+     0.63
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/8",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p1",
+     6.4,
+     7.03,
+     0.63
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/8",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p1",
+     6.4,
+     7.03,
+     0.63
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/9",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P52",
+     "ta_seller_p1_2",
+     19.5,
+     24.0,
+     4.5
+    ],
+    "chosen_u_raw": 24.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/9",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p1_2",
+     6.67,
+     7.03,
+     0.36
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/9",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P24",
+     "ta_seller_p1_2",
+     6.67,
+     7.03,
+     0.36
+    ],
+    "chosen_u_raw": 12.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/10",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P27",
+     "ta_seller_p1",
+     7.3,
+     8.79,
+     1.49
+    ],
+    "chosen_u_raw": 15.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/10",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P27",
+     "ta_seller_p1",
+     7.3,
+     8.79,
+     1.49
+    ],
+    "chosen_u_raw": 15.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/10",
+    "round": 2,
+    "oracle": [
+     "P36",
+     "ta_seller_p2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P27",
+     "ta_seller_p1",
+     7.3,
+     8.79,
+     1.49
+    ],
+    "chosen_u_raw": 15.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/12",
+    "round": 2,
+    "oracle": [
+     "P31",
+     "ta_seller_p2",
+     8.99,
+     17.0,
+     8.01
+    ],
+    "chosen": [
+     "P36",
+     "ta_seller_p1",
+     9.5,
+     15.0,
+     5.5
+    ],
+    "chosen_u_raw": 15.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/14",
+    "round": 3,
+    "oracle": [
+     "P25",
+     "ta_seller_p1_2",
+     6.68,
+     11.0,
+     4.32
+    ],
+    "chosen": [
+     "P27",
+     "ta_seller_p1_2",
+     7.57,
+     8.79,
+     1.22
+    ],
+    "chosen_u_raw": 15.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/14",
+    "round": 3,
+    "oracle": [
+     "P25",
+     "ta_seller_p1_2",
+     6.68,
+     11.0,
+     4.32
+    ],
+    "chosen": [
+     "P18",
+     "ta_seller_p1_2",
+     5.58,
+     8.0,
+     2.42
+    ],
+    "chosen_u_raw": 8.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/14",
+    "round": 3,
+    "oracle": [
+     "P25",
+     "ta_seller_p1_2",
+     6.68,
+     11.0,
+     4.32
+    ],
+    "chosen": [
+     "P18",
+     "ta_seller_p1_2",
+     5.58,
+     8.0,
+     2.42
+    ],
+    "chosen_u_raw": 8.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/16",
+    "round": 3,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P08",
+     "ta_seller_p1",
+     2.4,
+     2.93,
+     0.53
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/21",
+    "round": 4,
+    "oracle": [
+     "P54",
+     "ta_seller_p1_2",
+     21.99,
+     43.0,
+     21.01
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p1",
+     45.5,
+     48.05,
+     2.55
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/21",
+    "round": 4,
+    "oracle": [
+     "P54",
+     "ta_seller_p1_2",
+     21.99,
+     43.0,
+     21.01
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p1",
+     45.5,
+     48.05,
+     2.55
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/21",
+    "round": 4,
+    "oracle": [
+     "P54",
+     "ta_seller_p1_2",
+     21.99,
+     43.0,
+     21.01
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p1",
+     45.5,
+     48.05,
+     2.55
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/22",
+    "round": 4,
+    "oracle": [
+     "P36",
+     "ta_seller_p1_2",
+     9.95,
+     15.0,
+     5.05
+    ],
+    "chosen": [
+     "P53",
+     "ta_seller_p1_2",
+     19.98,
+     25.0,
+     5.02
+    ],
+    "chosen_u_raw": 25.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/23",
+    "round": 4,
+    "oracle": [
+     "P64",
+     "ta_seller_p1_2",
+     28.0,
+     51.0,
+     23.0
+    ],
+    "chosen": [
+     "P50",
+     "ta_seller_p2",
+     17.5,
+     32.0,
+     14.5
+    ],
+    "chosen_u_raw": 32.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/24",
+    "round": 4,
+    "oracle": [
+     "P50",
+     "ta_seller_p2",
+     17.5,
+     32.0,
+     14.5
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p1_2",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/24",
+    "round": 4,
+    "oracle": [
+     "P50",
+     "ta_seller_p2",
+     17.5,
+     32.0,
+     14.5
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p1_2",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/24",
+    "round": 4,
+    "oracle": [
+     "P53",
+     "ta_seller_p2",
+     19.98,
+     25.0,
+     5.02
+    ],
+    "chosen": [
+     "P74",
+     "ta_seller_p1_2",
+     45.99,
+     48.05,
+     2.06
+    ],
+    "chosen_u_raw": 82.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": "no_stock"
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/26",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P11",
+     "ta_seller_p1",
+     2.8,
+     5.0,
+     2.2
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/26",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P18",
+     "ta_seller_p2",
+     5.58,
+     8.0,
+     2.42
+    ],
+    "chosen_u_raw": 8.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/27",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P04",
+     "ta_seller_p3_2",
+     1.72,
+     1.17,
+     -0.55
+    ],
+    "chosen_u_raw": 2.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/28",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P09",
+     "ta_seller_p1_2",
+     2.91,
+     4.0,
+     1.09
+    ],
+    "chosen_u_raw": 4.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/29",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P08",
+     "ta_seller_p1",
+     2.4,
+     2.93,
+     0.53
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/29",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P08",
+     "ta_seller_p1",
+     2.4,
+     2.93,
+     0.53
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r3_buyer_p1/30",
+    "round": 5,
+    "oracle": "WAIT",
+    "chosen": [
+     "P05",
+     "ta_seller_p1_2",
+     1.8,
+     1.76,
+     -0.04
+    ],
+    "chosen_u_raw": 3.0,
+    "chosen_quality_varies": true,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r2_buyer_p1/30",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P11",
+     "ta_seller_p1_2",
+     2.8,
+     5.0,
+     2.2
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   },
+   {
+    "id": "R085b:e0_m0/SB_r1_buyer_p1/30",
+    "round": 5,
+    "oracle": [
+     "P13",
+     "ta_seller_p3",
+     2.4,
+     5.0,
+     2.6
+    ],
+    "chosen": [
+     "P11",
+     "ta_seller_p1_2",
+     2.8,
+     5.0,
+     2.2
+    ],
+    "chosen_u_raw": 5.0,
+    "chosen_quality_varies": false,
+    "oracle_quality_varies": false,
+    "result": null
+   }
+  ]
+ }
+}
