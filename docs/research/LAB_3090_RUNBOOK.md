@@ -31,6 +31,12 @@ python -m adlresearch.report --metrics runs/<METRICS_DIR>                       
 python -m adlresearch.sync pack runs/<RUN> runs/<METRICS_DIR> --out ~/adl_return.tar.gz   # 7. 打包帶回本機
 DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"; cp ~/adl_return.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return.tar.gz   # 8. 複製到桌面（AGENTS.md 第 14 條）
 ```
+- 預檢可以加這次啟動專用的檢查（不寫 manifest、不記時數），有 FAIL 就不要啟動：
+  `python -m adlresearch.preflight --mode eval --sha <完整 sha> --run <RUN> --expect new|resume --milestone <M> --budget-gpu-h <宣告值> --smoke`
+  - `sha`：HEAD 是否等於指令清單寫的 commit。`run_state`：`--expect new` 但 `runs/` 已有這個 run 的 manifest → 改用 `--resume`；`--expect resume` 但找不到 → 檢查 `--runs-dir`。
+  - `budget`：宣告值＋這個 milestone 已用時數 vs `experiments/lab_caps.yaml`，用的是 run 模組同一個帳本（resume 不重複算自己）。`--budget-gpu-h` 要和執行指令的旗標同一個數字。
+  - `cuda_smoke`（`--smoke`）：GPU 上一次 512×512 的 forward＋backward，幾秒。`dist_info`：同一個套件有兩份 `*.dist-info` 就 FAIL（見「常見問題」）。
+- 交給實驗室之前，本機先對整份指令清單跑 `python -m adlresearch.lab_lint <檔案> --sha <完整 sha> --milestone <M>`（規則見 `.claude/skills/lab-run/SKILL.md` §3）。
 - `FLAGS` 同第 1 節。`report` 可加 `--tracker-out PATH` 產生由 artifacts 生成的 tracker 事實視圖（不會覆寫手寫檔案）。
 - 本機收到後：`python -m adlresearch.sync unpack adl_return.tar.gz --runs-dir runs`，再跑一次 `report`。
 

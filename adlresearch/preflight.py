@@ -1,11 +1,17 @@
 """Environment preflight (Phase A ticket 05): list every environment problem BEFORE spending GPU-h.
 
     python -m adlresearch.preflight [--mode eval|sft] [--json] [--repo .]
+        [--sha <40-char sha>] [--run <RUN> --expect new|resume] [--milestone <M> --budget-gpu-h <h>] [--smoke]
 
 Each check prints PASS / WARN / FAIL with a fix hint; any FAIL -> exit 1. Every external call has a
 timeout and a missing tool degrades to WARN (runs on a GPU-less Windows laptop too: the report then
 shows what it could not check). The failures it targets are the ones Round 1 actually hit (see
 docs/research/LAB_3090_RUNBOOK.md): missing nvcc, a busy GPU, too little WSL RAM, old driver.
+
+The optional launch flags check the things a command list got wrong before (AGENTS.md #15): the checked-out
+commit, whether the run already exists (new vs --resume), and whether the declared GPU-h fits the lab cap
+together with what is already spent. --smoke runs one tiny forward/backward on the GPU. None of them writes
+a manifest or spends ledger hours.
 
 All thresholds live in the constants below, each with its source.
 """
@@ -35,6 +41,11 @@ TA_LORA_FILES = ("agents/_ta/seller/checkpoint/adapter_model.safetensors",
 PINNED_FALLBACK = {"vllm": "0.25.1", "transformers": "5.22.1", "peft": "0.21.2", "trl": "1.17.1"}
 REQUIRED = {"eval": ("torch", "vllm"), "sft": ("torch", "transformers", "peft", "trl")}
 OPTIONAL_KERNELS = ("fla", "causal_conv1d")     # runbook section 0 WSL: fast Qwen3.5 linear attention (WARN only)
+LAB_DESKTOP = "/mnt/c/Users/oplab/Desktop"      # AGENTS.md #14: return archives are copied here
+SMOKE_TIMEOUT_S = 180.0
+SMOKE_CODE = ("import torch;x=torch.randn(512,512,device='cuda',requires_grad=True);"
+              "(x@x).sum().backward();assert x.grad is not None;torch.cuda.synchronize();"
+              "print('ok',round(torch.cuda.max_memory_allocated()/2**20,1))")
 CMD_TIMEOUT_S = 20.0
 IMPORT_TIMEOUT_S = 120.0
 
@@ -122,6 +133,28 @@ class Probes:
         r = self.run(["git", "-C", str(repo), "status", "--porcelain"])
         return bool(r.out.strip()) if r.ok else None
 
+    def git_head(self, repo: Path) -> str | None:
+        r = self.run(["git", "-C", str(repo), "rev-parse", "HEAD"])
+        return r.out.strip() if r.ok else None
+
+    def dist_infos(self, name: str) -> list[str]:
+        """Every installed metadata directory for ``name`` (two of them = a leftover from an old install)."""
+        want, found = re.sub(r"[-_.]+", "-", name).lower(), set()
+        for d in md.distributions():
+            try:
+                n = d.metadata["Name"]
+            except Exception:
+                continue
+            if n and re.sub(r"[-_.]+", "-", n).lower() == want:
+                found.add(str(getattr(d, "_path", n)))
+        return sorted(found)
+
+    def path_exists(self, path: str) -> bool:
+        return Path(path).exists()
+
+    def cuda_smoke(self) -> CmdResult:
+        return self.run([sys.executable, "-c", SMOKE_CODE], SMOKE_TIMEOUT_S)
+
 
 # --------------------------------------------------------------------------------- checks --
 def load_pins(repo: Path) -> dict[str, str]:
@@ -161,10 +194,12 @@ def check_packages(p: Probes, mode: str, pins: dict[str, str]) -> list[Check]:
         want = TORCH_PREFIX if n == "torch" else pins.get(n)
         if v is None:
             out.append(Check(f"pkg:{n}", FAIL if required else WARN, "not installed",
-                             "pip install -e .  (see runbook section 0)" if required else "not needed for this mode"))
+                             f'pip install "{n}=={want}"  (see runbook section 0)' if required and want and n != "torch"
+                             else "see runbook section 0" if required else "not needed for this mode"))
         elif want and not _version_matches(n, v, want):
             out.append(Check(f"pkg:{n}", FAIL if required else WARN, f"{v} (pinned {want})",
-                             f"pip install -e .  to restore the pinned {n}=={want}"))
+                             f'pip install --force-reinstall --no-deps "{n}=={want}"  (do not re-resolve the other '
+                             f'pins)' if n != "torch" else f"reinstall torch {want} (runbook section 0)"))
         else:
             out.append(Check(f"pkg:{n}", PASS, f"{v}" + (f" (pinned {want})" if want else "")))
     return out
@@ -242,7 +277,8 @@ def check_gpu_processes(p: Probes) -> Check:
     procs = [l.strip() for l in r.out.splitlines() if l.strip()]
     if procs:
         return Check("gpu_processes", WARN, f"{len(procs)} compute process(es): " + "; ".join(procs[:3]),
-                     "leftover vLLM / python from an earlier run? stop it (pkill -f vllm) before starting")
+                     "leftover vLLM / python from an earlier run? check `ps -o pid,ppid,etime,cmd -p <PID>` and that "
+                     "no other experiment is running, then `kill <PID>` (for `vllm serve` kill the parent)")
     return Check("gpu_processes", PASS, "no compute processes")
 
 
@@ -279,12 +315,128 @@ def check_git(p: Probes, repo: Path) -> Check:
                  "commit or stash: the manifest records git_dirty=true" if d else "")
 
 
+def check_dist_info(p: Probes, mode: str) -> Check:
+    dup = {n: d for n in ("torch", "vllm", "transformers", "peft", "trl") if len(d := p.dist_infos(n)) > 1}
+    if not dup:
+        return Check("dist_info", PASS, "one metadata directory per package")
+    bad = FAIL if any(n in REQUIRED[mode] for n in dup) else WARN
+    return Check("dist_info", bad, "duplicate metadata: " + "; ".join(", ".join(d) for d in dup.values()),
+                 "delete the extra *.dist-info, then pip install --force-reinstall --no-deps \"<pkg>==<pinned>\" "
+                 "(runbook FAQ 2026-12-13)")
+
+
+def check_desktop(p: Probes) -> Check | None:
+    """WSL only: the Windows desktop the return archive is copied to (AGENTS.md #14)."""
+    if not p.path_exists("/mnt/c"):
+        return None
+    if p.path_exists(LAB_DESKTOP):
+        return Check("desktop", PASS, LAB_DESKTOP)
+    return Check("desktop", WARN, f"{LAB_DESKTOP} not found",
+                 'the copy step falls back to "$(xdg-user-dir DESKTOP)"; tell the user where the archive went')
+
+
+def check_sha(p: Probes, repo: str | Path, sha: str) -> Check:
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return Check("sha", FAIL, f"--sha {sha!r} is not a full 40-character sha", "pass the full sha")
+    head = p.git_head(Path(repo))
+    if head is None:
+        return Check("sha", WARN, "HEAD unknown (git missing or not a repository)")
+    ok = head == sha
+    return Check("sha", PASS if ok else FAIL, f"HEAD {head[:12]}" + ("" if ok else f", expected {sha[:12]}"),
+                 "" if ok else f"git fetch origin && git checkout {sha}")
+
+
+def _run_manifests(runs_dir: Path, run_id: str) -> list[Path]:
+    found = set()
+    if (runs_dir / run_id / "manifest.json").is_file():
+        found.add(runs_dir / run_id / "manifest.json")
+    if runs_dir.exists():
+        for f in runs_dir.rglob("manifest.json"):
+            try:
+                m = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(m, dict) and m.get("run_id") == run_id:
+                found.add(f)
+    return sorted(found)
+
+
+def check_run_state(runs_dir: str | Path, run_id: str, expect: str | None) -> Check:
+    found = _run_manifests(Path(runs_dir), run_id)
+    where = ", ".join(str(f) for f in found[:2])
+    if expect is None:
+        return Check("run_state", WARN if found else PASS,
+                     f"{run_id} already has a manifest: {where}" if found else f"{run_id}: no manifest yet",
+                     "continue it with --resume, do not start it again" if found else "")
+    if expect == "new":
+        return Check("run_state", FAIL if found else PASS,
+                     f"{run_id} already exists: {where}" if found else f"{run_id}: no manifest, new run",
+                     "use the run's --resume command (a second start is refused or double-counted)" if found else "")
+    return Check("run_state", PASS if found else FAIL,
+                 f"{run_id} found: {where}" if found else f"{run_id}: no manifest under {runs_dir}",
+                 "" if found else "nothing to resume: start it without --resume, or check --runs-dir")
+
+
+def check_budget(runs_dir: str | Path, caps_path: str | Path, milestone: str, declared: float | None, *,
+                 run: str | None = None, expect: str | None = None) -> Check:
+    """Declared GPU-h + spent on this milestone vs the user's cap, with the run modules' own ledger."""
+    from .budget import LabLedger
+    from .errors import ConfigError
+    try:
+        led = LabLedger(runs_dir, milestone, caps_path, (run,) if run and expect == "resume" else ())
+    except ConfigError as e:
+        return Check("budget", FAIL, str(e), f"fix {caps_path} (the user edits it)")
+    if led.cap is None:
+        return Check("budget", FAIL, f"no cap for milestone {milestone!r} in {caps_path}",
+                     f"the user adds `{milestone}: <GPU-h>` under milestones: in lab_caps.yaml")
+    spent = led.spent()
+    if declared is None:
+        return Check("budget", WARN, f"{milestone}: spent {spent:g} of cap {led.cap:g}; no --budget-gpu-h to check",
+                     "pass the same value the run command declares")
+    ok = spent + declared <= led.cap + 1e-9
+    return Check("budget", PASS if ok else FAIL,
+                 f"{milestone}: declared {declared:g} + spent {spent:g} = {spent + declared:g} vs cap {led.cap:g}"
+                 + (" (this run's own hours excluded: resume)" if run and expect == "resume" else ""),
+                 "" if ok else "the run would be refused and still log start-up hours; lower the declared value, or "
+                 "the user raises the cap in lab_caps.yaml and the run command uses the same number")
+
+
+def check_cuda_smoke(p: Probes) -> Check:
+    if p.pkg_version("torch") is None:
+        return Check("cuda_smoke", WARN, "torch not installed, smoke not run")
+    r = p.cuda_smoke()
+    if r.ok:
+        return Check("cuda_smoke", PASS, "forward + backward on the GPU: " + r.out.strip()[-60:])
+    why = "timed out" if r.timed_out else "could not start python" if r.missing else \
+        (r.out.strip().splitlines()[-1][:160] if r.out.strip() else f"exit {r.rc}")
+    return Check("cuda_smoke", FAIL, why, "the GPU cannot run a 512x512 matmul: fix this before any run")
+
+
+def launch_checks(*, repo: str | Path = ".", probes: Probes | None = None, sha: str | None = None,
+                  run: str | None = None, expect: str | None = None, runs_dir: str | Path = "runs",
+                  milestone: str | None = None, budget_gpu_h: float | None = None,
+                  caps_path: str | Path = "experiments/lab_caps.yaml", smoke: bool = False) -> list[Check]:
+    """Opt-in checks for one launch; each runs only when its flag is given."""
+    p, out = probes or Probes(), []
+    if sha:
+        out.append(check_sha(p, repo, sha))
+    if run:
+        out.append(check_run_state(runs_dir, run, expect))
+    if milestone:
+        out.append(check_budget(runs_dir, caps_path, milestone, budget_gpu_h, run=run, expect=expect))
+    if smoke:
+        out.append(check_cuda_smoke(p))
+    return out
+
+
 def run_checks(mode: str, *, repo: str | Path = ".", probes: Probes | None = None) -> list[Check]:
     p, repo = probes or Probes(), Path(repo)
     smi = _smi(p)
     checks = [check_python(p), *check_packages(p, mode, load_pins(repo)), check_cuda(p),
-              check_driver(p, smi), check_nvcc(p), check_vram(p, mode, smi), check_gpu_processes(p),
-              check_ram(p)]
+              check_dist_info(p, mode), check_driver(p, smi), check_nvcc(p), check_vram(p, mode, smi),
+              check_gpu_processes(p), check_ram(p)]
+    if (d := check_desktop(p)) is not None:
+        checks.append(d)
     if mode == "sft":
         checks += check_kernels(p)
     else:
@@ -310,8 +462,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", choices=["eval", "sft"], default="eval")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--repo", default=".")
+    ap.add_argument("--sha", help="full commit sha the command list checked out; HEAD must equal it")
+    ap.add_argument("--run", help="RUN id about to start or resume")
+    ap.add_argument("--expect", choices=["new", "resume"], help="with --run: FAIL if the run's state disagrees")
+    ap.add_argument("--runs-dir", default="runs")
+    ap.add_argument("--milestone", help="lab_caps.yaml milestone of the run")
+    ap.add_argument("--budget-gpu-h", type=float, help="the value the run command declares")
+    ap.add_argument("--lab-caps", default="experiments/lab_caps.yaml")
+    ap.add_argument("--smoke", action="store_true", help="one tiny forward/backward on the GPU (seconds)")
     a = ap.parse_args(argv)
-    checks = run_checks(a.mode, repo=a.repo)
+    if a.expect and not a.run:
+        ap.error("--expect needs --run")
+    if a.budget_gpu_h is not None and not a.milestone:
+        ap.error("--budget-gpu-h needs --milestone")
+    probes, repo = Probes(), Path(a.repo)
+    rel = lambda x: x if Path(x).is_absolute() else repo / x
+    checks = run_checks(a.mode, repo=repo, probes=probes) + launch_checks(
+        repo=repo, probes=probes, sha=a.sha, run=a.run, expect=a.expect, runs_dir=rel(a.runs_dir),
+        milestone=a.milestone, budget_gpu_h=a.budget_gpu_h, caps_path=rel(a.lab_caps), smoke=a.smoke)
     if a.json:
         print(json.dumps({"mode": a.mode, "checks": [asdict(c) for c in checks],
                           "ok": not any(c.status == FAIL for c in checks)}, indent=1, ensure_ascii=False))
