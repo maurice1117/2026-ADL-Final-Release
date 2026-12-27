@@ -1379,3 +1379,65 @@ tar czf ~/adl_return_r105_files.tar.gz -C runs $(cd runs && ls -d R105[a-h] R105
 DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
 cp ~/adl_return_r105*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r105*.tar.gz
 ```
+
+## 16. R108（seller 組合在 E6 的確認）（計畫 `refine-logs/EXPERIMENT_PLAN_NEXT_PHASE_04.md` §3.13；ticket `.scratch/next-phase/issues/13`）——2026-12-27 使用者核准
+
+- **R108**：R106 換經濟體（E6，只做評估）、換一個席位。5 個 seller 席位（identity LoRA，thinking 全關）× 10 個混合 buyer（5 公開 TA ＋ 3 R093 ＋ 2 未訓練 base），Phase 1、`ta_anchors: false`、5 次 rotation。里程碑 `NP2-CONFIRM`（上限 5.0），config 宣告 5.0。預估約 4.3–4.5（R106 實測 4.278）。
+
+| 席位 | persona | round 1–3／4／5 的倍數 |
+|---|---|---|
+| S-B0 | 官方 `persona_1` | — |
+| S-D3 | `np_sp_d3` | 1.3／0.95／0.85 |
+| S-F3 | `np_sp_f3` | 1.2／0.95／0.85 |
+| S-E3 | `np_sp_e3` | 1.15／0.95／0.85 |
+| S-G3 | `np_sp_g3` | 1.05／0.95／0.85 |
+
+- **分段 gate：有**（看結果前已登記）：先跑 rotation 0，`sellermarket analyze --gate --study R108`；受測者 S-D3、S-F3、S-E3、S-G3，比較對象 S-B0，門檻沿用（no_call ≤ 20%；X1、X2 的受測 − S-B0 ≤ +2 個百分點），至少一個通過才 GO。INVALID 是工程問題。GO 不代表有效，NO-GO 不代表無效。
+- `materialize` 沒有 `--budget-gpu-h` 旗標，宣告值是 config 的 `compute_budget_gpu_h`。**`NP2-CONFIRM: 5.0` 要由使用者在實驗室機的 `lab_caps.yaml` 加上**，和 config 的 5.0 一致。
+- R093 的 adapter 已在實驗室機的 `runs/sft/R093_buyer_full/adapter`，第 1 步仍保留 `cp -rn`（已存在就不覆蓋）。
+- 引擎自己啟動 vLLM；開始前 GPU 必須是空的。**不讀 R045b。**
+
+**1. 實驗室 WSL bash：更新程式碼、放 R093 adapter、CPU 檢查（不耗 GPU），貼回輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -nE "NP2-CONFIRM:" experiments/lab_caps.yaml || echo "NO CAP"
+grep -E '"status"|"gpu_h"' runs/R108/manifest.json 2>/dev/null || echo "R108 not started"
+mkdir -p runs/sft/R093_buyer_full && cp -rn ~/adl_work/sft/R093_buyer_full/adapter runs/sft/R093_buyer_full/
+python -m adlresearch.sellermarket check --study R108
+python -m adlresearch.preflight --mode eval
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+```
+- `NO CAP` 時使用者自己在 `milestones:` 底下加上 `  NP2-CONFIRM: 5.0`（兩個空格縮排）。
+- 預期：`[r108] config OK; 5 markets (rotations 0-4), 5 seller seats + 5 TA + 3 R093 + 2 base buyers each, no TA seller; ...`，每個席位 5 組不同庫存。
+- `R108 not started` 才用下一步的 `--real`；已存在就改用 `--resume`，不確定時先回報狀態。
+- 殘留的 `VLLM::EngineCore` 先查 PPID、確認沒有別的實驗在跑才 `kill <PID>`，不用 `pkill`。
+
+**2. 實驗室 WSL bash（tmux `np2`）：rotation 0 與 gate（約 0.9 h），貼回 gate 輸出與 `gpu_h`**
+```bash
+tmux new -s np2
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R108_seller_persona.yaml --expect-students 5 --real --stop-after-markets 1
+python -m adlresearch.sellermarket analyze --gate --study R108
+grep -E '"status"|"gpu_h"' runs/R108/manifest.json
+```
+- 回到視窗：`tmux attach -t np2`；`np2` 已存在時用 attach，不要再 `new`。
+- GO → 先回報 `gpu_h`；推估總量（× 5）≤ 5.0 才做第 3 步，超過就停下回報。NO-GO → 停，做第 4 步打包並回報。INVALID → 貼回訊息，修好再跑。
+
+**3. 實驗室 WSL bash（同一個 tmux `np2`）：其餘 4 次 rotation（只在 GO 且推估 ≤ 5.0 時）**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.materialize experiments/R108_seller_persona.yaml --expect-students 5 --resume
+python -m adlresearch.sellermarket analyze --study R108
+```
+
+**4. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R108 --include-transcripts --out ~/adl_return_r108.tar.gz
+tar czf ~/adl_return_r108_files.tar.gz -C runs $(cd runs && ls -d R108 R108_gate R108_analysis 2>/dev/null)
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r108*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r108*.tar.gz
+```
+- 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 75 分鐘 → 停下回報。
+- 暫停中的 run 的市場在引擎輸出（manifest 的 `engine_out`），`analyze --gate` 會從那裡讀。

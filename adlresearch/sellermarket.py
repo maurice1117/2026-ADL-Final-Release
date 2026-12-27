@@ -22,6 +22,9 @@ R106 (E7, seats S-B0 / S-D3 / S-E3 / S-G3 / S-L3; NEXT_PHASE_04 §3.5, ticket 12
 10 buyer seats are mixed (5 public TA, 3 R093, 2 untrained base; config ``buyer_mix``), and the report adds per-seat sales to
 each buyer type, S-L3 (delivers the low grade) against S-D3, and the plan's usage numbers.
 
+R108 (E6, seats S-B0 / S-D3 / S-F3 / S-E3 / S-G3; NEXT_PHASE_04 §3.13, ticket 13) is ``--study R108``: R106's mixed buyers
+in the second economy; the report adds the per-seat surplus of each buyer type and the plan's two confirmation numbers.
+
 R101 (E6, seats S-B0 / S-C / S-D / S-E / S-A; plan 02 §2) is the same machinery with ``--study R101`` on every command
 (``check``, ``analyze``, ``analyze --gate``); without ``--study`` everything is R096, unchanged. The study differences
 live in ``STUDIES`` (config path, seats, tested personas, item list, texts); the module-level names (RUN_ID, VARIANTS,
@@ -80,9 +83,11 @@ BUYER_PERSONA = "agents/example_student/buyer/persona_1.md"
 # SP-D2 (R103): the multiple depends on the round (1.3 x 0.9^(r-1), written in the persona text)
 # SP-D3 (R104): one multiple for rounds 1-3, then round 4's and round 5's (per persona).
 ROUND_MULTIPLE = {"S-D2": sf.SP_D2_RULE.per_round, "S-D2-T": sf.SP_D2_RULE.per_round,
-                  "S-G3": sf.SP_G3_RULE.per_round, "S-L3": sf.SP_D3_RULES["S-D3"].per_round,
+                  "S-F3": sf.SP_F3_RULE.per_round, "S-G3": sf.SP_G3_RULE.per_round, "S-L3": sf.SP_D3_RULES["S-D3"].per_round,
                   **{v: r.per_round for v, r in sf.SP_D3_RULES.items()}}
 TABLE_VARIANTS = ("S-A", "S-B")
+CONFIRM_GAP_USD = 25                                   # plan 04 §3.13: best of the three minus S-B0 >= $25
+CONFIRM_WINS = 4                                       # plan 04 §3.13: S-G3 above S-F3 in >= 4 of the 5 rotations
 N_SELLERS, N_BUYERS, N_ROTATIONS = 5, 10, 5            # plan §2.2
 DECISIONS_PER_SELLER_MARKET = 30                       # 5 rounds x 6 turns (plan §2.5: "每個 seller 30 個決策")
 NO_CALL_MAX = 0.20                                     # plan §2.5 (M4 gate floor)
@@ -131,6 +136,10 @@ class Study:
     buyer_types: tuple = ()
     low_pair: tuple = ()                    # (low-grade variant, reference) compared descriptively
     half_rule: tuple = ()                   # variants whose per-seat sales to R093 are compared with half those to TA
+    # R108 (plan 04 §3.13)
+    buyer_surplus: bool = False             # report the per-seat surplus of each buyer type
+    confirm_top: tuple = ()                 # the best of these (mean profit) minus S-B0; all of them within the gate floor
+    confirm_pair: tuple = ()                # (challenger, incumbent): rotations in which the challenger earns more
 
 
 R096 = Study(RUN_ID, CONFIG_PATH, MILESTONE, E1_PATH, E1_SHA256, VARIANTS, TESTED, "計畫 §2.5", NO_GRADE, DISCLAIMER,
@@ -218,7 +227,27 @@ R106 = Study("R106", "experiments/R106_seller_persona.yaml", "NP2-SELLER", "scen
              ("S-D3", "S-E3", "S-G3", "S-L3"), "計畫 04 §3.5", R106_NO_GRADE, R106_DISCLAIMER, R106_LIMITS, fidelity=True,
              buyer_types=(("TA", "ta", 5), ("R093", "BR93", 3), ("base", "BB0", 2)), low_pair=("S-L3", "S-D3"),
              half_rule=("S-D3", "S-E3", "S-G3", "S-L3"))
-STUDIES = {"R096": R096, "R101": R101, "R103": R103, "R104": R104, "R106": R106}
+R108_NO_GRADE = "R108 沒有 TA 錨點（ta_anchors: false，沒有 TA seller），grade 不適用；本模組不讀 standings。"
+R108_DISCLAIMER = R104_DISCLAIMER.replace("計畫 03 §7.3", "計畫 04 §3.13")
+R108_LIMITS = (
+    R106_LIMITS[0],
+    "buyer 是 5 個公開 TA ＋ 3 個 R093 ＋ 2 個未訓練 base：R093 與 base 只是代表「會挑的」與「沒練好的」同學，不是正式對手。"
+    "E6 只用於評估；與 R106（E7）比較時，經濟體和一個席位（S-L3 換成 S-F3）都不同。",
+    R106_LIMITS[2],
+    "每席單位數與每席 surplus 的分母是（該類 buyer 的席位數 × 市場數）；TA 5 席、R093 3 席、base 2 席，base 的樣本最小。",
+    "buyer surplus =（gained_utility − spent）÷ 100；同一個市場裡的 10 席面對同一組 seller，不能當獨立樣本。",
+    *R106_LIMITS[5:],
+)
+R108 = Study("R108", "experiments/R108_seller_persona.yaml", "NP2-CONFIRM", R101.item_path, R101.item_sha256,
+             {"S-B0": ("SB0", "agents/example_student/seller/persona_1.md", None),
+              "S-D3": ("SPD3", "personas/np_sp_d3.md", "np_sp_d3"),
+              "S-F3": ("SPF3", "personas/np_sp_f3.md", "np_sp_f3"),
+              "S-E3": ("SPE3", "personas/np_sp_e3.md", "np_sp_e3"),
+              "S-G3": ("SPG3", "personas/np_sp_g3.md", "np_sp_g3")},
+             ("S-D3", "S-F3", "S-E3", "S-G3"), "計畫 04 §3.13", R108_NO_GRADE, R108_DISCLAIMER, R108_LIMITS, fidelity=True,
+             buyer_types=R106.buyer_types, buyer_surplus=True, confirm_top=("S-D3", "S-F3", "S-E3"),
+             confirm_pair=("S-G3", "S-F3"))
+STUDIES = {"R096": R096, "R101": R101, "R103": R103, "R104": R104, "R106": R106, "R108": R108}
 # the student buyer groups of a mixed study: type -> (LoRA path, pinned hash); the persona is the official one
 BUYER_LORAS = {"R093": (R093_ADAPTER, R093_ADAPTER_SHA256), "base": (B0_ADAPTER, B0_ADAPTER_SHA256)}
 
@@ -633,6 +662,53 @@ def half_rule(mixed: dict[str, dict[str, Any]], variants: tuple) -> dict[str, An
     return out
 
 
+def buyer_surplus(mdirs: list[Path], study: "Study | str") -> dict[str, Any]:
+    """R108: surplus = (gained_utility - spent) / 100 of every buyer seat (``final.json`` is in cents), averaged per seat
+    of each type: within each rotation, and over all the rotations' seat-markets."""
+    st = get_study(study)
+    types = [t for t, _, _ in st.buyer_types]
+    total = {t: [0, 0] for t in types}                        # type -> [surplus cents, seat-markets]
+    per: dict[int, dict[str, Any]] = {}
+    for m in sorted(mdirs, key=lambda p: rotation_of(p.name)):
+        cur = {t: [0, 0] for t in types}
+        for b in json.loads((m / "final.json").read_text(encoding="utf-8"))["buyers"]:
+            kind = buyer_type_of(b["id"], st)
+            if kind is None:
+                raise SellerMarketError(f"{m.name}: a buyer of no registered type: {b['id']}")
+            cur[kind][0] += b["gained_utility"] - b["spent"]
+            cur[kind][1] += 1
+        for t in types:
+            total[t] = [total[t][0] + cur[t][0], total[t][1] + cur[t][1]]
+        per[rotation_of(m.name)] = {t: {"seat_markets": n, "surplus_per_seat": _rate(c / 100, n)}
+                                    for t, (c, n) in cur.items()}
+    return {"total": {t: {"seat_markets": n, "surplus_per_seat": _rate(c / 100, n)} for t, (c, n) in total.items()},
+            "per_rotation": per}
+
+
+def confirm_reading(recs: list[dict[str, Any]], by_variant: dict[str, dict[str, Any]], study: "Study | str"
+                    ) -> dict[str, Any]:
+    """Plan 04 §3.13, over all 5 rotations: numbers and whether each condition holds, no conclusion. Profits are compared
+    in whole cents, so a gap of exactly $25 counts and a tie in a rotation is not "higher"."""
+    st = get_study(study)
+    cents = {(r["variant"], rotation_of(r["market"])): round(r["profit"] * 100) for r in recs}
+    rots = sorted({k for _, k in cents})
+    n = len(rots)
+    total = {v: sum(cents[v, k] for k in rots) for v in (*st.confirm_top, BASELINE)}
+    best = max(st.confirm_top, key=lambda v: total[v])        # a tie keeps the first one listed
+    gap = total[best] - total[BASELINE]
+    floor = gate_rule({v: by_variant[v] for v in st.confirm_top}, by_variant[BASELINE])["per_persona"]
+    top = {"candidates": list(st.confirm_top), "best": best, "rotations": n,
+           "profit_mean": {v: total[v] / 100 / n for v in total}, "gap": gap / 100 / n,
+           "gap_ok": gap >= CONFIRM_GAP_USD * 100 * n, "floor": floor,
+           "all_in_floor": all(r["pass"] for r in floor.values())}
+    top["both"] = top["gap_ok"] and top["all_in_floor"]
+    a, b = st.confirm_pair
+    wins = [k for k in rots if cents[a, k] > cents[b, k]]
+    return {"top": top, "pair": {"challenger": a, "incumbent": b, "rotations": rots,
+                                 "profit": {v: [cents[v, k] / 100 for k in rots] for v in (a, b)},
+                                 "higher_in": wins, "wins": len(wins), "enough": len(wins) >= CONFIRM_WINS}}
+
+
 def mixed_buyer_checks(mdirs: list[Path], manifests: dict[str, Any], cfg: ExperimentConfig, repo_root: Path,
                        study: "Study | str") -> list[str]:
     """The student buyers of a mixed study: the manifest records them with the pinned LoRA / persona hashes, and every
@@ -872,6 +948,10 @@ def analyze(*, runs_dir: Path, repo_root: Path, gate: bool = False, allow_mock: 
             s["low_pair"] = list(st.low_pair)
         if st.half_rule and not gate:
             s["half_rule"] = half_rule(s["mixed"], st.half_rule)
+    if st.buyer_surplus:
+        s["buyer_surplus"] = buyer_surplus(mdirs, st)
+    if st.confirm_top and not gate:
+        s["confirm_reading"] = confirm_reading(recs, by_variant, st)
     if st.usage_pair and not gate:
         s["usage_reading"] = usage_reading(by_variant, s["fidelity"]["per_variant"], st)
     if gate:
@@ -953,6 +1033,43 @@ def mixed_markdown(s: dict[str, Any]) -> list[str]:
     return L
 
 
+def surplus_markdown(u: dict[str, Any]) -> list[str]:
+    """R108: the per-seat surplus of each buyer type, over the rotations and per rotation."""
+    types = list(u["total"])
+    L = ["", "## 三種 buyer 的每席 surplus（美元；只描述）", "",
+         "surplus =（gained_utility − spent）÷ 100；每席平均 = 該類 buyer 的 surplus 合計 ÷（該類席位數 × 市場數）。", "",
+         "| rotation | " + " | ".join(f"{t}（席次）" for t in types) + " |", "|---|" + "---|" * len(types)]
+    for k, row in [("合計", u["total"]), *u["per_rotation"].items()]:
+        L.append(f"| {k} | " + " | ".join(f"{_f(row[t]['surplus_per_seat'], 2)}（{row[t]['seat_markets']}）"
+                                         for t in types) + " |")
+    return L
+
+
+def confirm_markdown(u: dict[str, Any], engineering_ok: bool) -> list[str]:
+    t, p = u["top"], u["pair"]
+    yes = lambda b: "是" if b else "**否**"
+    L = ["", "## 用途判讀（計畫 04 §3.13；只列數字與是否符合）", ""]
+    if not engineering_ok:
+        L += ["> 工程檢查不通過，以下數字不能用來判讀。", ""]
+    L += [f"### 1. {'、'.join(t['candidates'])} 中最高的一席減 {BASELINE}", "",
+          f"{t['rotations']} 次 rotation 的利潤平均（美元）：" +
+          "、".join(f"{v} {x:.2f}" for v, x in t["profit_mean"].items()) + "。", "",
+          f"- 最高：{t['best']}，減 {BASELINE} = {t['gap']:.2f}；≥ ${CONFIRM_GAP_USD}：{yes(t['gap_ok'])}",
+          f"- 三席都在 gate 門檻內：{yes(t['all_in_floor'])}", f"- 兩項都符合：{yes(t['both'])}", "",
+          f"| persona（合計） | no_call（≤ {NO_CALL_MAX:.0%}） | X1 − S-B0（≤ +{TOL_PP * 100:.0f} 點） | "
+          f"X2 − S-B0（≤ +{TOL_PP * 100:.0f} 點） | 在 gate 門檻內 |", "|---|---|---|---|---|"]
+    for v, r in t["floor"].items():
+        L.append(f"| {v} | {_f(r['no_call_rate'])}（{yes(r['checks']['no_call'])}） | {_f(r['x1_diff'])}（{yes(r['checks']['x1'])}） | "
+                 f"{_f(r['x2_diff'])}（{yes(r['checks']['x2'])}） | {yes(r['pass'])} |")
+    a, b = p["challenger"], p["incumbent"]
+    L += ["", f"### 2. 同一個 rotation 內 {a} 利潤高於 {b}", "",
+          "| seller | " + " | ".join(f"rot {k}" for k in p["rotations"]) + " |", "|---|" + "---|" * len(p["rotations"])]
+    for v in (a, b):
+        L.append(f"| {v} | " + " | ".join(f"{x:.2f}" for x in p["profit"][v]) + " |")
+    L += ["", f"{a} 高於 {b}：{p['wins']}／{len(p['rotations'])} 次；≥ {CONFIRM_WINS}：{yes(p['enough'])}。"]
+    return L
+
+
 def summary_markdown(s: dict[str, Any]) -> str:
     L = [f"# {s['run_id']} seller persona pilot（{'rotation 0 gate' if s['mode'] == 'gate' else '5 次 rotation'}）：**{s['verdict']}**",
          "", f"> {s['no_grade']}", "", f"> {s['disclaimer']}", ""]
@@ -1019,6 +1136,10 @@ def summary_markdown(s: dict[str, Any]) -> str:
                      f"{_f(f['t2_mean'], 0)}／{_f(f['t2_max'])} | {_f(f['invalid_share'])} |")
     if s.get("mixed"):
         L += mixed_markdown(s)
+    if s.get("buyer_surplus"):
+        L += surplus_markdown(s["buyer_surplus"])
+    if s.get("confirm_reading"):
+        L += confirm_markdown(s["confirm_reading"], s["engineering"]["ok"])
     if s.get("usage_reading"):
         L += usage_markdown(s["usage_reading"], s["engineering"]["ok"])
     L += ["", "## 工程檢查", ""]
@@ -1043,7 +1164,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--gate", action="store_true", help="analyze: rotation 0 only -> GO / NO-GO / INVALID")
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--runs-dir", default="runs")
-    ap.add_argument("--study", default="R096", choices=sorted(STUDIES), help="R096 (default), R101, R103, R104 or R106")
+    ap.add_argument("--study", default="R096", choices=sorted(STUDIES), help="R096 (default), R101, R103, R104, R106 or R108")
     ap.add_argument("--out", default=None, help="default runs/<study>_gate or runs/<study>_analysis")
     ap.add_argument("--allow-mock", action="store_true", help="analyze --mock-llm runs (smoke test)")
     a = ap.parse_args(argv)
