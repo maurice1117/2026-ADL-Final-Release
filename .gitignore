@@ -21,9 +21,13 @@ agents/**/checkpoint/*
 !agents/example_student/*/checkpoint/
 !agents/example_student/*/checkpoint/*
 
-# Local agent skills
+# Local agent skills. Only the project's own skill is tracked: the other entries under
+# .claude/skills/ are symlinks into .agents/ (installed from skills-lock.json, absolute local paths).
 .agents/
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/lab-run/
 skills-lock.json
 
 # --- local research toolkit (adlresearch) ---

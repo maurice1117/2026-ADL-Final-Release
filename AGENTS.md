@@ -43,6 +43,7 @@
     - **先查 run 狀態：** 開新 run 之前確認它是否已存在（例如 `runs/<RUN>/manifest.json`）。已存在就用 `--resume`，不確定就先請使用者回報。
     - **先查環境：** 要用 GPU 的 run，第一段指令先跑 preflight 並請使用者貼回。殘留的 `VLLM::EngineCore` 要先查 PPID、確認沒有別的實驗在跑才 `kill <PID>`，不用 `pkill`。site-packages 有多份 `*.dist-info` 時，刪掉多的那份，再用 `pip install --force-reinstall --no-deps` 固定版本，不用 `pip install -e .`。
     - **標明執行位置：** 每段指令標出在哪裡執行（本機 PowerShell／實驗室 Windows PowerShell／實驗室 WSL bash），不同位置的指令不放在同一個程式碼區塊。
+    - **用工具核對，不靠目視：** 交出去之前，本機對整份指令清單跑 `python -m adlresearch.lab_lint <檔案> --sha <完整 sha> --milestone <M>`，有 FAIL 就修到沒有。實驗室的 preflight 指令帶上這次啟動的旗標：`--sha <完整 sha> --run <RUN> --expect new|resume --milestone <M> --budget-gpu-h <宣告值> --smoke`，數字與執行指令的預算旗標相同。兩者都不寫 manifest、不記時數。
     - **預算上限兩處一致：** `experiments/lab_caps.yaml` 只有使用者能改。使用者提高上限後，啟動或 `--resume` 指令裡的 `--budget-gpu-h` 要一起調整，交出去前核對兩處數字；只改一處會讓 run 一啟動就停，還被記一筆啟動時數。
 
 ## 程式與測試
