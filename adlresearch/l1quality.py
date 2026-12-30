@@ -45,11 +45,23 @@ def p_low(ratio: float, last: Optional[str]) -> float:
     return next(p for top, p in P_BY_PRICE if ratio < top)
 
 
+def last_grades(obs: dict[str, Any]) -> dict[str, str]:
+    """Seller -> grade of the last unit bought from it. ``your_unreviewed_trades`` holds every trade with its grade as
+    long as the buyer posts no review."""
+    return {t["seller"]: t["grade"] for t in obs.get("your_unreviewed_trades", []) or [] if t.get("grade")}
+
+
+def unit_value(obs: dict[str, Any], pid: str, price: float, seller: Optional[str], varies,
+               list_price: dict[str, float], last: dict[str, str]) -> float:
+    """Rule Q's expected value of the next unit of ``pid`` at ``price`` from ``seller`` (0 if it is not needed)."""
+    ev = float((obs.get("you", {}).get("utility_of_next_unit", {}) or {}).get(pid, 0.0))
+    return ev * (1 - LOW_LOSS * p_low(price / list_price[pid], last.get(seller))) if pid in varies else ev
+
+
 def candidates(obs: dict[str, Any], varies, list_price: dict[str, float]) -> list[dict[str, Any]]:
     """Affordable one-unit listings and offers with rule Q's expected value and net gain. Uses only what the buyer
-    sees; ``your_unreviewed_trades`` holds every trade with its grade as long as the buyer posts no review."""
-    nxt = obs.get("you", {}).get("utility_of_next_unit", {}) or {}
-    last = {t["seller"]: t["grade"] for t in obs.get("your_unreviewed_trades", []) or [] if t.get("grade")}
+    sees."""
+    last = last_grades(obs)
     offer_seller = {o["offer_id"]: o.get("seller") for o in obs.get("offers_to_you", []) or []}
     out = []
     for c in diag.oracle_candidates(obs, varies):
@@ -57,9 +69,7 @@ def candidates(obs: dict[str, Any], varies, list_price: dict[str, float]) -> lis
             continue
         pid = c["product_id"]
         seller = c["seller"] if c["kind"] == "listing" else offer_seller.get(c["offer_id"])
-        ev = float(nxt.get(pid, 0.0))
-        if pid in varies:
-            ev *= 1 - LOW_LOSS * p_low(c["price"] / list_price[pid], last.get(seller))
+        ev = unit_value(obs, pid, c["price"], seller, varies, list_price, last)
         out.append({**c, "ev": ev, "net": ev - c["price"], "contested": l1data.is_contested(obs, c)})
     return out
 

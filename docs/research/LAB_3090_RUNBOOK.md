@@ -1472,3 +1472,43 @@ tar czf ~/adl_return_r110_files.tar.gz -C runs R109 -C ~/adl_work R110/sft_run.l
 DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
 cp ~/adl_return_r110*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r110*.tar.gz
 ```
+
+## 18. R111（R110 對 R093 的離線 gate）（計畫 `refine-logs/EXPERIMENT_PLAN_BUYER_Q_01.md` §5、§8；`adlresearch/l1qgate.py`）
+
+- R110 完成後才跑。2,088 次生成，估計 2.0 GPU-h，宣告 2.5，里程碑 `NP3-BUYER`。
+- 需要的 run：R045a、R081、R085a–b、R087a–d、R088a–f、R093、R105a–h、R110。
+- **分段 gate：無**（它本身就是 R112 的 gate）。GO → 準備 R112；NO-GO → 停止，維持 R093；INVALID → 修好重跑。
+
+**1. 實驗室 WSL bash：更新與檢查（CPU），貼回輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+grep -E '"status"|"gpu_h"' runs/R110/manifest.json
+python -m adlresearch.preflight --mode eval --sha <完整 sha> --run R111 --expect new --milestone NP3-BUYER --budget-gpu-h 2.5 --smoke
+python -m adlresearch.l1qgate prepare
+python -m adlresearch.l1qgate precheck --tokenizer ~/adl_cache/model/Qwen3.5-4B
+```
+- `prepare` 應印出 `2088 generations`、selection `sha256:68316f39…`，Q regret 為 5.63／3.09／4.72。
+- `precheck` 應印出 `precheck PASSED: main ok, endgame ok, diff ok; token check on`。
+
+**2. 實驗室 WSL bash（tmux 視窗 1）：vLLM，等到 `Application startup complete`**
+```bash
+cd ~/adl && source .venv/bin/activate
+VLLM_ALLOW_RUNTIME_LORA_UPDATING=True vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85 --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder --language-model-only --reasoning-parser qwen3 --max-num-seqs 64 --enable-lora --max-lora-rank 64 --max-loras 8 --max-cpu-loras 64
+```
+
+**3. 實驗室 WSL bash（tmux 視窗 2）：R111；中斷後加 `--resume --vllm-startup-min 0`**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.l1qgate run --r093-adapter ~/adl_work/sft/R093_buyer_full/adapter --r110-adapter ~/adl_work/sft/R110_buyer_full/adapter --budget-gpu-h 2.5 --vllm-cmd "VLLM_ALLOW_RUNTIME_LORA_UPDATING=True vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.85 --max-model-len 64000 --enable-auto-tool-choice --tool-call-parser qwen3_coder --language-model-only --reasoning-parser qwen3 --max-num-seqs 64 --enable-lora --max-lora-rank 64 --max-loras 8 --max-cpu-loras 64"
+```
+- 印出 `[r111] GO|NO-GO|INVALID`。跑完在視窗 1 按 Ctrl-C 關掉 vLLM。
+
+**4. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R111 --out ~/adl_return_r111.tar.gz
+tar czf ~/adl_return_r111_files.tar.gz -C runs R111
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r111*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r111*.tar.gz
+```
