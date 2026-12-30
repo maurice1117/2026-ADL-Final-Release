@@ -1441,3 +1441,34 @@ cp ~/adl_return_r108*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r108*.tar.gz
 ```
 - 工程停止條件：infra 失敗 ≥ 1%、單一市場 > 75 分鐘 → 停下回報。
 - 暫停中的 run 的市場在引擎輸出（manifest 的 `engine_out`），`analyze --gate` 會從那裡讀。
+
+## 17. R109、R110（buyer 用品質判斷標籤再訓練一次）（計畫 `refine-logs/EXPERIMENT_PLAN_BUYER_Q_01.md`；`adlresearch/l1quality.py`）——2026-12-30 使用者核准
+
+- **R109**：CPU。R092 的情境改用 Q 標籤，其他不變。1,242／297 筆，改變 147／48 筆；數字不符時 `build` 會停下。
+- **R110**：`sft_run --mode quality`，設定同 R093（offload、512 步、約 4.43 GPU-h），宣告 5.0。里程碑 `NP3-BUYER`（上限 13.0，由使用者加在實驗室的 `lab_caps.yaml`），不用 `L1` 的上限。
+- **分段 gate：有**，在訓練之後：R111 離線 gate，GO 才跑 R112（計畫 §5）。訓練中途沒有 gate；資料的 G-B 不是 PASS 時不會開始。
+- **重現短測**：從 `handin/b12305010.zip` 解開，用 `sft.train --mode smoke` 跑 30 步，約 0.45 GPU-h，不經過帳本。`step 0 val_loss` 應該是 0.1956（R093 是 0.19558）。
+
+**1. 實驗室 WSL bash：更新、檢查、產生 R109（CPU）**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+python -m adlresearch.preflight --mode sft --sha <完整 sha> --run R110 --expect new --milestone NP3-BUYER --budget-gpu-h 5.0 --smoke
+python -m adlresearch.l1quality build --base runs/R092 --out runs/R109
+python -m adlresearch.l1quality tokcheck --out runs/R109 --tokenizer ~/adl_cache/model/Qwen3.5-4B
+```
+
+**2. 實驗室 WSL bash（tmux `r110`）：訓練；中斷後重跑同一行會接著做**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sft_run --milestone NP3-BUYER --mode quality --l1-config offload --approved-full --declared-gpu-h 5.0 --cache-dir ~/adl_cache --work-dir ~/adl_work --skip-download
+```
+
+**3. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack runs/R110 --out ~/adl_return_r110.tar.gz
+tar czf ~/adl_return_r110_files.tar.gz -C runs R109 -C ~/adl_work R110/sft_run.log sft/R110_buyer_full
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r110*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r110*.tar.gz
+```

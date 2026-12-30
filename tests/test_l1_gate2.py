@@ -572,8 +572,8 @@ def test_l1_full_r083_needs_l1_config_and_trains_with_it(tmp_path, monkeypatch):
     INVALID), the offload config passed R082c (refine-logs/L1_MEMORY_E0_REPORT.md §11)."""
     monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
     _caps(tmp_path, "milestones:\n  L1: 12.0\n")
-    # R088 (plan §7.7) and R093 (plan §7.8) = the R083 recipe on another dataset
-    assert sft_run.L1_CONFIG_MODES == ("recheck_mem", "full", "relabel", "dagger")
+    # R088 (plan §7.7), R093 (plan §7.8) and R110 (plan BUYER_Q) = the R083 recipe on another dataset
+    assert sft_run.L1_CONFIG_MODES == ("recheck_mem", "full", "relabel", "dagger", "quality")
     with pytest.raises(ResearchError, match="needs --l1-config"):
         _l1(tmp_path, mode="full", declared_gpu_h=3.5, approved_full=True)
     assert not (tmp_path / "runs" / "R083" / "manifest.json").exists()      # refused before any manifest
@@ -707,3 +707,51 @@ def test_l1_cli_dagger(tmp_path, monkeypatch):
     assert sft_run.main(["--milestone", "L1", "--mode", "dagger", "--l1-config", "offload", "--approved-full",
                          "--declared-gpu-h", "5.0", *base]) == 0
     assert seen["mode"] == "dagger" and seen["declared_gpu_h"] == 5.0
+
+
+def test_l1_quality_r110_trains_on_a_passed_r109_under_its_own_milestone(tmp_path, monkeypatch):
+    """R110 (EXPERIMENT_PLAN_BUYER_Q_01) = the R093 recipe on runs/R109; it spends the NP3-BUYER cap, not the L1 one."""
+    monkeypatch.setattr(sft_run, "detect_gpu", lambda: GPU)
+    assert sft_run.L1_RUN_IDS["quality"] == "R110" and sft_run.L1_SAMPLES["quality"] == "R109"
+    assert sft_run.L1_STEPS["quality"] == sft_run.L1_STEPS["dagger"] and "quality" in sft_run.L1_TRAIN_MODES
+    kw = dict(mode="quality", declared_gpu_h=5.0, l1_config="offload")
+    _r088d(tmp_path, dirname="R109", run_id="R109")
+    _caps(tmp_path, "milestones:\n  L1: 50.0\n")
+    with pytest.raises(ResearchError, match="NP3-BUYER"):                  # an L1 cap does not cover it
+        _l1(tmp_path, approved_full=True, **kw)
+    _caps(tmp_path, "milestones:\n  NP3-BUYER: 13.0\n")
+    with pytest.raises(ResearchError, match="approved-full"):
+        _l1(tmp_path, **kw)
+    _r088d(tmp_path, dirname="R109", verdict="PENDING", run_id="R109")
+    with pytest.raises(ResearchError, match="not PASS"):
+        _l1(tmp_path, approved_full=True, **kw)
+    _r088d(tmp_path, dirname="R109", run_id="R092")
+    with pytest.raises(ResearchError, match="expected R109"):
+        _l1(tmp_path, approved_full=True, **kw)
+    assert not (tmp_path / "runs" / "R110" / "manifest.json").exists()     # all refused before any manifest
+    _r088d(tmp_path, dirname="R109", run_id="R109")
+    seen = []
+    monkeypatch.setattr(sft_run, "_sh", lambda argv, cwd, log: seen.append([str(a) for a in argv]))
+    with pytest.raises(FileNotFoundError):        # the fake trainer writes no metadata.json
+        _l1(tmp_path, approved_full=True, steps=("train",), **kw)
+    train = seen[0]
+    assert train[train.index("--samples-dir") + 1] == str(tmp_path / "runs" / "R109")
+    assert train[train.index("--config") + 1] == str(tmp_path / "training" / "configs" / "sft_l1_offload.json")
+    assert train[train.index("--out") + 1] == str(tmp_path / "work" / "sft" / "R110_buyer_full")
+    m = json.loads((tmp_path / "runs" / "R110" / "manifest.json").read_text(encoding="utf-8"))
+    assert m["run_id"] == "R110" and m["milestone"] == "NP3-BUYER" and m["inputs"]["dataset"]["run_id"] == "R109"
+
+
+def test_l1_cli_quality_needs_its_own_milestone(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sft_run, "run_l1", lambda mode, **k: seen.update(mode=mode, **k) or tmp_path)
+    rest = ["--mode", "quality", "--l1-config", "offload", "--approved-full", "--declared-gpu-h", "5.0",
+            "--cache-dir", str(tmp_path), "--work-dir", str(tmp_path)]
+    with pytest.raises(SystemExit):
+        sft_run.main(["--milestone", "L1", *rest])
+    with pytest.raises(SystemExit):
+        sft_run.main(["--role", "buyer", *rest])
+    with pytest.raises(SystemExit):
+        sft_run.main(["--milestone", "NP3-BUYER", "--mode", "dagger", *rest[2:]])
+    assert sft_run.main(["--milestone", "NP3-BUYER", *rest]) == 0
+    assert seen["mode"] == "quality" and seen["declared_gpu_h"] == 5.0
