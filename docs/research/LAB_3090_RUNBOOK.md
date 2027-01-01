@@ -1512,3 +1512,40 @@ tar czf ~/adl_return_r111_files.tar.gz -C runs R111
 DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
 cp ~/adl_return_r111*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r111*.tar.gz
 ```
+
+## 19. R112（R110 對 R093 的市場比較，E1 與 E7）（計畫 `refine-logs/EXPERIMENT_PLAN_BUYER_Q_01.md` §5、§10；`adlresearch/qmarket.py`）
+
+- R111 = GO 才跑；`qmarket check` 會檢查實驗室機上的 `runs/R111/summary.json`。
+- 8 個 run（R112a–h），配置同 R105，只換 LoRA：3 席 R093、3 席 R110。每個 run 宣告 0.625，合計 5.0，里程碑 `NP3-BUYER`（上限 13.0）。
+- **分段 gate：有**：先跑第一對（約 1.2 GPU-h）。工程檢查通過且 R110 的 no_call ≤ 20% → GO。`qmarket gate` 只在 GO 時回傳 0，所以第 2 步的指令會自動接著跑其餘 3 對，不用中途回報。
+- 引擎自己啟動 vLLM；開始前先關掉 R111 的 vLLM，GPU 必須是空的。8 個 run 要在同一個 commit 上跑。
+
+**1. 實驗室 WSL bash：更新、放 adapter、檢查，貼回輸出**
+```bash
+cd ~/adl && source .venv/bin/activate
+git fetch origin && git checkout <完整 sha> && git log --oneline -1
+for r in a b c d e f g h; do grep -E '"status"|"gpu_h"' runs/R112$r/manifest.json 2>/dev/null || echo "R112$r not started"; done
+for r in R093 R110; do mkdir -p runs/sft/${r}_buyer_full && cp -rn ~/adl_work/sft/${r}_buyer_full/adapter runs/sft/${r}_buyer_full/; done
+python -m adlresearch.preflight --mode eval --sha <完整 sha> --run R112a --expect new --milestone NP3-BUYER --budget-gpu-h 0.625 --smoke
+nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv
+python -m adlresearch.qmarket check
+```
+- 預期：四行 `[r112] ... pair OK`，最後是 `[r112] check OK; R111 GO`。
+
+**2. 實驗室 WSL bash（tmux `r112`）：第一對、gate、其餘 3 對、分析（約 5 小時）**
+```bash
+cd ~/adl && source .venv/bin/activate
+run() { for r in "$@"; do python -m adlresearch.materialize experiments/R112${r}_l1_market.yaml --expect-students 6 --real || return 1; done; }
+python -m adlresearch.qmarket check && run a b && python -m adlresearch.qmarket gate && run c d e f g h && python -m adlresearch.qmarket analyze
+```
+- 任何一步失敗就停在那裡。中斷的 run 用 `--resume` 取代 `--real` 跑完，再跑剩下的。被預算上限拒絕時停下回報。
+
+**3. 實驗室 WSL bash：打包並複製到 Windows 桌面**
+```bash
+cd ~/adl && source .venv/bin/activate
+python -m adlresearch.sync pack $(ls -d runs/R112[a-h]) --include-transcripts --out ~/adl_return_r112.tar.gz
+tar czf ~/adl_return_r112_files.tar.gz -C runs $(cd runs && ls -d R112[a-h] R112_gate R112_analysis 2>/dev/null)
+DESK=/mnt/c/Users/oplab/Desktop; [ -d "$DESK" ] || DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo ~/Desktop)"
+cp ~/adl_return_r112*.tar.gz "$DESK"/ && ls -lh "$DESK"/adl_return_r112*.tar.gz
+cat runs/R112_analysis/summary.md || cat runs/R112_gate/summary.md
+```

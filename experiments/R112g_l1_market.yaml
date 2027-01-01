@@ -1,0 +1,42 @@
+# R112 market comparison (EXPERIMENT_PLAN_BUYER_Q_01 §4, §5, §10), pair E7_s1: 3 focal buyer seats on R110 (rule-Q labels)
+# against 3 on R093 (the submitted adapter), same official persona_1; seat groups swapped between R112g and R112h. Phase 2,
+# public TA sellers and 4 public TA buyers, as R105. Runs only after the R111 gate is GO.
+# Check: python -m adlresearch.qmarket check
+#   python -m adlresearch.materialize experiments/R112g_l1_market.yaml --expect-students 6 --real
+run_id: R112g
+milestone: NP3-BUYER
+hypothesis: >
+  Plan BUYER_Q_01 §3: with only the training labels changed (rule Q), R110 stops buying quality-varying products from
+  sellers known to deliver low grades and values the others better, so its surplus against public TA sellers is higher.
+baseline: R093 (submitted buyer LoRA) in the same market, seat groups swapped between R112g and R112h
+variables:
+  - "LoRA of 3 focal buyer seats: R110 vs R093; same persona_1 on all 6 focal seats"
+  - "seat group (SA / SB), swapped between R112g and R112h"
+metrics:
+  - "final surplus: mean R110 - R093 over the 8 runs, and per economy (SE about $6.2 from R105)"
+  - "buys of quality-varying products from a seller whose last unit to this buyer was low grade"
+  - "no_call; wrong purchases in endgame turns; successful purchases, purchases lost to stock bought away"
+success_criteria: >
+  Replacement is suggested (the user decides) only if all hold over the 8 runs: mean surplus difference > 0 with neither E1
+  nor E7 below -$10; fewer buys from known low-grade sellers than R093; R110 no_call <= 20% and no wrong purchase in an
+  endgame turn. Stage gate after pair E1_s0: engineering OK and R110 no_call <= 20% -> GO. A choice of what to submit, not
+  a proof of effect.
+compute_budget_gpu_h: 0.625   # 8 runs x 0.625 = 5.0 (cap NP3-BUYER); R105 measured 0.486-0.799, mean 0.629
+role: buyer
+phase: 2
+item_list:
+  path: scenarios/generated/items_E7.json
+  sha256: "sha256:01b43c24183b54a66647eff490a9639a7a0f9a2447025b64cf35ba1354f47212"
+rotate: false
+seed: 1
+variants:
+  - name: R093
+    seat_name: SA
+    lora_ref: {path: runs/sft/R093_buyer_full/adapter, sha256: "sha256:a2a64764d2f4d7df60b43dfd56d3cf2cc6b8961c1b44cf47bf733f23c200418b"}
+    persona_ref: {path: agents/example_student/buyer/persona_1.md, sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"}
+    replicas: 3
+  - name: R110
+    seat_name: SB
+    lora_ref: {path: runs/sft/R110_buyer_full/adapter, sha256: "sha256:f5c2505bc57bff2e1faa16e574a42ed87380d6c277288d382a9c0390fb1605c3"}
+    persona_ref: {path: agents/example_student/buyer/persona_1.md, sha256: "sha256:2fe1d997c410d18e46d42ae868be43b6b26d72d1f44a3df943c0b2cdaa4a4652"}
+    replicas: 3

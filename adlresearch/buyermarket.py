@@ -299,10 +299,15 @@ def load_runs(runs_dir: Path, pairs: tuple) -> dict[str, dict[str, Any]]:
 
 
 def engineering(data: dict[str, dict[str, Any]], hashes: dict[str, str], pairs: tuple, repo_root: Path,
-                allow_mock: bool) -> dict[str, Any]:
+                allow_mock: bool, personas: Optional[dict[str, str]] = None,
+                loras: Optional[dict[str, str]] = None) -> dict[str, Any]:
+    """``personas`` {variant: persona file} and ``loras`` {variant: adapter hash}; default: R105's two personas on R093."""
     from .diag import extract_persona
-    ptext = {v: (repo_root / f).read_text(encoding="utf-8").strip() for v, f in PERSONAS.items()}
-    phash = {v: hash_path(repo_root / f) for v, f in PERSONAS.items()}
+    personas = personas or PERSONAS
+    loras = loras or {v: lm.R093_ADAPTER_SHA256 for v in personas}
+    base, tested = personas
+    ptext = {v: (repo_root / f).read_text(encoding="utf-8").strip() for v, f in personas.items()}
+    phash = {v: hash_path(repo_root / f) for v, f in personas.items()}
     checks = {k: True for k in ("status_ok", "one_market", "seats_6_focal_4_ta_buyers_5_ta_sellers",
                                 "turns_30_per_focal_seat", "persona_hash_verified", "lora_hash_verified",
                                 "persona_in_system_prompts", "infra_below_1pct", "config_hash_matches",
@@ -324,10 +329,10 @@ def engineering(data: dict[str, dict[str, Any]], hashes: dict[str, str], pairs: 
         if mf.get("config_hash") != hashes[rid]:
             fail("config_hash_matches", rid)
         focal = mf.get("agents") or []
-        if sorted(a["variant"] for a in focal) != sorted(VARIANTS * REPLICAS) or \
+        if sorted(a["variant"] for a in focal) != sorted(tuple(personas) * REPLICAS) or \
                 any(a["persona_hash"] != phash.get(a["variant"]) for a in focal):
             fail("persona_hash_verified", rid)
-        if not focal or any(a["lora_hash"] != lm.R093_ADAPTER_SHA256 for a in focal):
+        if not focal or any(a["lora_hash"] != loras.get(a["variant"]) for a in focal):
             fail("lora_hash_verified", rid)
         for m in d["markets"]:
             buyers = [a for a in m["agents"] if a.get("role") == "buyer"]
@@ -355,7 +360,7 @@ def engineering(data: dict[str, dict[str, Any]], hashes: dict[str, str], pairs: 
         if plan[ra] != plan[rb]:
             fail("seat_plans_identical", pair.label)
         seat = {rid: {a["owner"]: a["variant"] for a in data[rid]["manifest"].get("agents") or []} for rid in pair.runs}
-        swap = {BASE: TESTED, TESTED: BASE}
+        swap = {base: tested, tested: base}
         if sorted(seat[ra]) != sorted(seat[rb]) or any(seat[ra].get(o) != swap.get(v) for o, v in seat[rb].items()):
             fail("seat_groups_swapped", pair.label)
     if len(commits) != 1 or None in commits or "" in commits:
